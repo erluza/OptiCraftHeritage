@@ -10,6 +10,7 @@
 #include "platform/PlatformConfig.h" // PLATFORM_PS2, for the RAM reporter below
 #include "platform/PlatformTuning.h"
 #include "platform/RenderTerrainAPI.h" // RenderTerrainMeshRam, likewise
+#include "platform/world/EntityOcclusionCache.h"
 #include "java/Type.h"
 #include "java/String.h"
 #include "java/Random.h"
@@ -118,7 +119,7 @@ private:
 	void evictWiiMeshCache(EntityLiving *entityliving);
 #endif
 	void enqueueRendererUpdate(WorldRenderer *worldrenderer);
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM)
 	void enqueueRendererUpdatePriority(WorldRenderer *worldrenderer);
 #endif
 	void dequeueRendererUpdate(WorldRenderer *worldrenderer);
@@ -163,17 +164,24 @@ private:
 #if (PLATFORM_PS2 || PLATFORM_WII || PLATFORM_PSP) && PLATFORM_CENTER_VERTICAL_RENDERERS
 	bool verticalWindowInitialized = false;
 #endif
-#if PLATFORM_PC || PLATFORM_PSP
+#if PLATFORM_PC || PLATFORM_3DS || PLATFORM_PSP
 	int_t glRenderListBase = 0;
 #endif
 	Minecraft *mc = nullptr;
 	RenderBlocks *globalRenderBlocks = nullptr;
+	// EntityCulling-style occlusion answers for the entity pass. Lives here
+	// because its lifetime is the rendered world's: cleared alongside the
+	// renderers on every world change (entity ids are per-world).
+	EntityOcclusionCache entityOcclusionCache;
 #if PLATFORM_PC
 	std::vector<int_t> glOcclusionQueryBase;
 	bool occlusionEnabled = false;
 #endif
 	int_t cloudOffsetX = 0;
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+// The console sky path records the star/sky planes as backend-neutral static
+// meshes instead of retaining three GL display lists, and the 3DS joins it:
+// there is no display list to retain (see RenderAPI.h's PLATFORM_PC block).
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM)
 	RenderStaticMesh starMesh;
 	RenderStaticMesh skyMesh;
 	RenderStaticMesh skyMesh2;

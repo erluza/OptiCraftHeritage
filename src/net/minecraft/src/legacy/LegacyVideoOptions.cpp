@@ -43,6 +43,13 @@ void LegacyVideoOptions::initGui()
     const int_t rowCount = 7;
 #elif PLATFORM_PS2
     const int_t rowCount = 6;
+#elif defined(CTR_PLATFORM)
+    // Fancy Graphics is hidden on 3DS (it blacks the screen out), matching
+    // the common GuiVideoSettings menu, and the Brightness slider with it:
+    // the brightness table the slider writes never re-enters the mesh-baked
+    // lighting. The Fog checkbox is back -- the PICA fog unit is wired now
+    // -- so two rows fewer than the desktop layout.
+    const int_t rowCount = 6;
 #else
     const int_t rowCount = 8;
 #endif
@@ -52,14 +59,19 @@ void LegacyVideoOptions::initGui()
     const int_t h = legacyLayout.rowHeight;
     int_t row = 0;
 
+#if defined(CTR_PLATFORM)
+    // Fancy Graphics is hidden on 3DS (it blacks the screen out).
+    graphicsCheckbox = nullptr;
+#else
     graphicsCheckbox = new LegacyOptionCheckbox(BUTTON_GRAPHICS, x, legacyLayout.rowY(row++), w, h,
         uiText("Fancy Graphics"), settings->fancyGraphics);
+    controlList.push_back(graphicsCheckbox);
+#endif
     smoothLightingCheckbox = new LegacyOptionCheckbox(BUTTON_SMOOTH_LIGHTING, x, legacyLayout.rowY(row++), w, h,
         uiText("Smooth Lighting"), legacySmoothLightingChecked(settings->ofAoLevel));
     viewBobbingCheckbox = new LegacyOptionCheckbox(BUTTON_VIEW_BOBBING, x, legacyLayout.rowY(row++), w, h,
         uiText("View Bobbing"), settings->viewBobbing);
 
-    controlList.push_back(graphicsCheckbox);
     controlList.push_back(smoothLightingCheckbox);
     controlList.push_back(viewBobbingCheckbox);
 
@@ -72,6 +84,11 @@ void LegacyVideoOptions::initGui()
 #endif
 
 #if !(PLATFORM_PS2 || PLATFORM_WII)
+    // Live on the 3DS as of the PICA fog wiring (RenderAPI_CTR_3DS +
+    // DsRender.cpp): the checkbox flips ofFogOff, and setupFog pushes the
+    // fade out past the far plane when it is off -- the same OFF semantics
+    // the common GuiVideoSettings Fog button has. PS2/Wii keep their own
+    // console menus without the row.
     fogCheckbox = new LegacyOptionCheckbox(BUTTON_FOG, x, legacyLayout.rowY(row++), w, h,
         uiText("Fog"), legacyFogChecked(settings->ofFogOff));
     controlList.push_back(fogCheckbox);
@@ -91,14 +108,17 @@ void LegacyVideoOptions::initGui()
 
     controlList.push_back(new LegacyOptionSlider(BUTTON_RENDER_DISTANCE, x, legacyLayout.rowY(row++), w, h,
         settings, EnumOptions::RENDER_DISTANCE_FINE));
+#if !defined(CTR_PLATFORM)
     controlList.push_back(new LegacyOptionSlider(BUTTON_BRIGHTNESS, x, legacyLayout.rowY(row++), w, h,
         settings, EnumOptions::BRIGHTNESS));
+#endif
     controlList.push_back(new LegacyGuiButton(BUTTON_DONE, x, legacyLayout.rowY(row), w, h, uiText("Done")));
 }
 
 void LegacyVideoOptions::syncCheckboxes()
 {
-    graphicsCheckbox->setChecked(settings->fancyGraphics);
+    if (graphicsCheckbox != nullptr)
+        graphicsCheckbox->setChecked(settings->fancyGraphics);
     smoothLightingCheckbox->setChecked(legacySmoothLightingChecked(settings->ofAoLevel));
     viewBobbingCheckbox->setChecked(settings->viewBobbing);
     if (cloudsCheckbox != nullptr)

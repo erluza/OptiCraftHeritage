@@ -6,6 +6,13 @@
 #include <vector>
 #include <unordered_map>
 
+// minizip's opaque zip handle ("typedef void* unzFile" in unzip.h). minizip is
+// compiled into every target of this project -- desktop through the root
+// CMakeLists (OPTICRAFT_MINIZIP_SOURCES), 3DS/PS2/Wii through their cmake/
+// platform files, all for the mods system's OchPackReader -- so the texture
+// pack path shares it instead of vendoring a second zip library.
+#include "unzip.h"
+
 class BufferedImage;
 class Minecraft;
 
@@ -36,8 +43,8 @@ private:
 	std::string texturePackFile;
 
 	struct FilePosData {
-		unsigned long long pos_in_zip_directory = 0;
-		unsigned long long num_of_file = 0;
+		uint64_t pos_in_zip_directory;
+		uint64_t num_of_file;
 	};
 	std::unordered_map<std::string, FilePosData> entryIndex;
 	std::vector<std::string> allEntryNames;

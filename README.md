@@ -1,338 +1,222 @@
-# OptiCraft Heritage Edition — PlayStation Portable (PSP)
+# OptiCraft Heritage
 
-[![Build PlayStation Portable](https://github.com/erluza/OCHeritage-PSP/actions/workflows/psp.yml/badge.svg)](https://github.com/erluza/OCHeritage-PSP/actions/workflows/psp.yml)
-[![Platform](https://img.shields.io/badge/Platform-Sony%20PSP%20%2F%20PPSSPP-003791?logo=playstation)](https://github.com/erluza/OCHeritage-PSP)
-[![Language](https://img.shields.io/badge/C%2B%2B-17-blue.svg)](https://en.wikipedia.org/wiki/C%2B%2B17)
-[![License](https://img.shields.io/badge/License-GPL%20v3-green.svg)](LICENSE)
+[![Build](https://github.com/OptiJuegos/OptiCraftHeritageEdition/actions/workflows/build.yml/badge.svg)](https://github.com/OptiJuegos/OptiCraftHeritageEdition/actions/workflows/build.yml)
 
-*Read this in [English](#-english) | Leer en [Español](#-español)*
+OptiCraft Heritage is a heavily modified, clean-room C++ implementation of classic Minecraft-era gameplay designed around portability, low-end hardware, and console-specific optimization.
 
----
+This repository is not intended to be a line-for-line source translation. The runtime, platform layers, rendering paths, input backends, storage systems, user interface, asset loading, memory policies, and console support have been extensively reworked for the needs of this project.
 
-# 🇬🇧 English
+## Project goals
 
-## 📖 Overview
+- Keep the implementation portable across desktop PC, PlayStation 2, Nintendo Wii, and Nintendo 3DS.
+- Preserve the intended classic gameplay and visual behavior where practical while allowing platform-specific adaptations.
+- Run on constrained hardware through aggressive memory, rendering, chunk, and asset-loading optimizations.
+- Keep platform code isolated behind explicit backends instead of scattering host-specific logic through the game code.
+- Maintain a debuggable and production-oriented C++17 codebase.
 
-**OptiCraft Heritage Edition (PSP Port)** is an optimized, clean-room C++17 port of classic Minecraft-era gameplay specifically crafted for the **Sony PlayStation Portable (PSP)** and the **PPSSPP** emulator.
+## Clean-room implementation
 
-Built directly against the bare-metal **PSPSDK** and Allegrex MIPS architecture, this port brings the authentic classic sandbox experience to Sony's legendary handheld while strictly respecting its tight hardware limitations (MIPS R4000 @ 333 MHz, 32MB / 64MB RAM).
+OptiCraft Heritage is developed as a clean-room implementation. The project code is independently implemented in C/C++ and is heavily modified around its own runtime and platform architecture.
 
----
+The project does not rely on original proprietary game source code as part of its implementation. Compatibility-oriented behavior may be reproduced from observable behavior, documented formats, protocol behavior, and independently developed interfaces.
 
-## ✨ Features & Optimizations
+This project is not affiliated with, endorsed by, or sponsored by Mojang Studios or Microsoft.
 
-- **PS2-Parity 2D Heightmap World Generator**:
-  Uses the lightweight 2D heightmap generator (`ChunkProviderGenerateLite`) and fast biome sampling (`WorldChunkManagerFast`), mirroring the generation of the PlayStation 2 edition. Replaces heavy 3D double-precision Perlin noise with single-precision float mathematics for ultra-fast chunk generation on MIPS without CPU stalls.
-- **Optimized 256×256 Bounded Worlds**:
-  Authentic console-sized worlds (16×16 chunks) with seamless edge physics. Outward velocity decomposition ensures the player can smoothly slide along world borders and walk back towards the center with zero friction, eliminating the classic "glue" or stuck sensation.
-- **Custom Dual-Mode Control Layout**:
-  - **Gameplay Mode**: Smooth analog nub movement, responsive face-button camera look with exponential ramp curves, quick hotbar cycling, and dedicated trigger actions.
-  - **Menu Mode**: Dual navigation featuring both intuitive D-Pad grid jumping and a fast analog virtual pointer for inventories and crafting.
-- **Auto-Jump Built-In**:
-  Automatic single-block elevation step-up enabled by default, complete with an in-game toggle in **Heritage Options** and **Host Options**.
-- **Fixed-Function 16-bit Depth Optimization**:
-  Engineered specifically for the PSP Graphic Engine (GE) to avoid coplanar Z-fighting in 2D overlays, preserving vibrant full hearts, hunger icons, and pixel-perfect button glyphs.
-- **Memory Footprint & Chunk Streaming**:
-  Configured memory ring buffers and chunk load ceilings to guarantee rock-solid stability on both retail hardware and emulators.
+## Supported targets
 
----
+### PC (Windows, Linux, macOS)
 
-## 🎮 Controller Layout
+The desktop build uses GLFW (window, OpenGL context, keyboard/mouse), OpenAL-soft (audio output) and SDL3 (gamepad input only), plus OpenGL and the shared platform abstraction layer. It is continuously built on Windows (x64, x86, and ARM64, across GCC, Clang, and MSVC toolchains, including a legacy low-end x86 profile and CPU-tuned variants), Linux (x64, x86, ARM64, and ARMv7 with GCC, plus x86_64-v3/Zen-tuned profiles), and macOS (ARM64 and x64 with Clang).
 
-### Gameplay Controls
+A dedicated 32-bit legacy profile is available for older SSE2-class CPUs and legacy OpenGL hardware.
 
-| Button | Action |
-| :--- | :--- |
-| **Analog Stick** | Walk / Strafe (360° Movement) |
-| **△ (Triangle)** | Look Up |
-| **✕ (Cross)** | Look Down |
-| **□ (Square)** | Look Left |
-| **○ (Circle)** | Look Right |
-| **R Trigger** | Primary Action (Attack / Mine Block) |
-| **L Trigger** | Secondary Action (Use / Place Block) |
-| **D-Pad Up** | Jump |
-| **D-Pad Down** | Sneak / Crouch |
-| **D-Pad Left / Right** | Hotbar Item Selection (Previous / Next) |
-| **START** | Pause Menu / Host Options |
-| **SELECT** | Inventory / Crafting Menu |
-| **R + SELECT** | Open Host Options Directly |
+### PlayStation 2
 
-### Menu & Inventory Controls
+The PS2 build uses a native platform backend with PS2SDK support, GS-specific rendering, console-aware memory policies, asynchronous asset loading, platform storage, controller input, and optional VU-assisted terrain paths.
 
-| Button | Action |
-| :--- | :--- |
-| **D-Pad** | Navigate UI buttons and inventory slots |
-| **Analog Stick** | Move virtual pointer cursor |
-| **✕ (Cross)** | Select / Confirm / Left Click |
-| **□ (Square)** | Split Stack / Right Click |
-| **△ (Triangle)** | Quick-Move (Shift + Click) |
-| **○ (Circle)** | Back / Cancel / Exit Menu |
-| **L / R Triggers** | Scroll Container / Change Creative Tabs |
-
----
-
-## 📥 Installation
-
-### 1. Requirements
-- A **PlayStation Portable** (PSP 1000*, 2000, 3000, Go, or Street) running custom firmware (PRO, ME, or ARK-4), a **PS Vita** with Adrenaline, or the **PPSSPP** emulator.
-- *Note: On PSP-1000 (32MB RAM), limited 256×256 worlds are strongly recommended.*
-
-### 2. File Placement
-Copy the game folder to your Memory Stick under `PSP/GAME/`:
+The expected USB application directory is:
 
 ```text
-ms0:/
- └── PSP/
-      └── GAME/
-           └── OptiCraft/
-                ├── EBOOT.PBP
-                └── assets.pak
+mass:/OptiCraftHeritage/
 ```
 
-- **PPSSPP Path (Windows)**:
-  `C:\Users\<YourUser>\Documents\PPSSPP\PSP\GAME\OptiCraft\`
-- **PPSSPP Path (Android)**:
-  `/storage/emulated/0/PSP/GAME/OptiCraft/`
+### Nintendo Wii
 
----
-
-## 🛠️ Compiling from Scratch
-
-You can compile OptiCraft for PSP using Linux, WSL2 (Windows), or Docker.
-
-### Method A: Automated Build using Docker (Recommended)
-
-The easiest and cleanest method requires only [Docker](https://www.docker.com/):
-
-```bash
-# Clone the repository
-git clone https://github.com/erluza/OCHeritage-PSP.git
-cd OCHeritage-PSP
-
-# Run build using the official PSPSDK container
-docker run --rm -v "$(pwd):/work" -w /work pspdev/pspdev:latest bash -c "./build_psp.sh"
-```
-The compiled `EBOOT.PBP` will be generated in the project root.
-
----
-
-### Method B: Compiling on Windows with WSL2
-
-1. **Install Ubuntu on WSL2**:
-   Open PowerShell as Administrator:
-   ```powershell
-   wsl --install -d Ubuntu
-   ```
-
-2. **Install PSP Toolchain (PSPSDK)** inside WSL:
-   ```bash
-   sudo apt update
-   sudo apt install -y build-essential cmake ninja-build ccache git python3 curl libreadline-dev libusb-dev
-   
-   # Download and install precompiled PSP toolchain or build via pspdev
-   # Ensure PSPDEV is exported in your environment:
-   echo 'export PSPDEV=/usr/local/pspdev' >> ~/.bashrc
-   echo 'export PATH="$PSPDEV/bin:$PATH"' >> ~/.bashrc
-   source ~/.bashrc
-   ```
-
-3. **Compile using the provided script**:
-   From Windows PowerShell in the project directory, simply run:
-   ```bat
-   "build psp.bat"
-   ```
-   Or inside WSL:
-   ```bash
-   bash ./build_psp.sh
-   ```
-
----
-
-### Method C: Manual CMake Configuration (Linux / macOS)
-
-If you already have `pspdev` installed:
-
-```bash
-export PSPDEV=/usr/local/pspdev
-export PATH="$PSPDEV/bin:$PATH"
-
-mkdir -p build/psp && cd build/psp
-
-cmake ../.. \
-    -DCMAKE_TOOLCHAIN_FILE="${PSPDEV}/psp/share/pspdev.cmake" \
-    -DPLATFORM=PSP \
-    -DCMAKE_BUILD_TYPE=Release
-
-cmake --build . --parallel $(nproc)
-```
-
-The resulting `EBOOT.PBP` will be located at:
-`build/psp/bin/psp/EBOOT.PBP`
-
----
-
-# 🇪🇸 Español
-
-## 📖 Descripción General
-
-**OptiCraft Heritage Edition (Port PSP)** es un port limpio y altamente optimizado en C++17 de la era clásica de Minecraft, diseñado específicamente para la consola portátil **Sony PlayStation Portable (PSP)** y el emulador **PPSSPP**.
-
-Desarrollado directamente sobre el **PSPSDK** nativo y la arquitectura Allegrex MIPS, este port traslada la experiencia sandbox clásica a la legendaria consola de Sony respetando estrictamente sus limitaciones de hardware (CPU MIPS R4000 a 333 MHz y 32MB / 64MB de memoria RAM).
-
----
-
-## ✨ Características y Optimizaciones
-
-- **Generador de Terreno 2D Heightmap (Paridad con PS2)**:
-  Utiliza el generador de mapa de alturas (`ChunkProviderGenerateLite`) y muestreo rápido de biomas (`WorldChunkManagerFast`), exactamente igual a la versión de PlayStation 2. Reemplaza el pesado ruido 3D Perlin de doble precisión por matemáticas en coma flotante de precisión simple, logrando una generación de chunks instantánea sin congelamientos en la CPU MIPS.
-- **Mundos Delimitados de 256×256 Optimizados**:
-  Mundos auténticos de consola (16×16 chunks) con física de bordes suave. La descomposición de velocidad radial anula únicamente la componente de movimiento que intenta salir del mapa, permitiendo deslizarse por el borde y regresar hacia el interior con total fluidez, eliminando el clásico problema de quedarse "enganchado" o pegado en el límite.
-- **Sistema de Control Dual Adaptado**:
-  - **Modo En Juego**: Movimiento fluido en 360° con el joystick analógico, control de cámara suave mediante los botones frontales con curva de aceleración exponencial, cambio rápido de barra de acceso y gatillos de acción.
-  - **Modo Menús**: Navegación combinada mediante cruceta direccional (salto entre botones) y puntero virtual analógico para inventarios y crafteo.
-- **Salto Automático (Auto-Jump) Integrado**:
-  Detección y subida automática de obstáculos de un bloque activada por defecto, con interruptor de activación/desactivación en las opciones de pausa (**Host Options**) y de sistema (**Heritage Options**).
-- **Ajuste de Buffer de Profundidad de 16 bits**:
-  Optimizado para el Graphic Engine (GE) de la PSP para evitar colisiones coplanares en el buffer de profundidad, asegurando corazones y comida con relleno visible y tipografías/íconos nítidos.
-- **Presupuesto Estricto de Memoria**:
-  Administración dinámica de memoria y streaming acotado de chunks para garantizar estabilidad total tanto en consolas reales como en emuladores.
-
----
-
-## 🎮 Esquema de Controles
-
-### Durante la Partida
-
-| Botón | Acción |
-| :--- | :--- |
-| **Stick Analógico** | Caminar / Desplazarse (Movimiento 360°) |
-| **△ (Triángulo)** | Mirar hacia arriba |
-| **✕ (Cruz)** | Mirar hacia abajo |
-| **□ (Cuadrado)** | Mirar hacia la izquierda |
-| **○ (Círculo)** | Mirar hacia la derecha |
-| **Gatillo R** | Acción Principal (Atacar / Romper bloque) |
-| **Gatillo L** | Acción Secundaria (Usar / Colocar bloque) |
-| **Cruceta Arriba** | Saltar |
-| **Cruceta Abajo** | Agacharse / Sigilo |
-| **Cruceta Izq / Der** | Cambiar objeto en la barra rápida |
-| **START** | Menú de Pausa / Opciones de Anfitrión |
-| **SELECT** | Inventario / Crafteo |
-| **R + SELECT** | Abrir directamente Opciones de Anfitrión |
-
-### En Menús e Inventarios
-
-| Botón | Acción |
-| :--- | :--- |
-| **Cruceta** | Navegar botones y casillas de inventario |
-| **Stick Analógico** | Mover cursor puntero virtual |
-| **✕ (Cruz)** | Seleccionar / Confirmar / Clic Izquierdo |
-| **□ (Cuadrado)** | Dividir montón / Clic Derecho |
-| **△ (Triángulo)** | Movimiento rápido (Shift + Clic) |
-| **○ (Círculo)** | Volver / Cancelar / Salir del menú |
-| **Gatillos L / R** | Desplazar lista / Cambiar pestaña creativa |
-
----
-
-## 📥 Guía de Instalación
-
-### 1. Requisitos
-- Una consola **PlayStation Portable** (PSP 1000*, 2000, 3000, Go o Street) con Custom Firmware instalado (PRO, ME o ARK-4), una **PS Vita** con Adrenaline, o el emulador **PPSSPP**.
-- *Nota: En PSP-1000 (32MB de RAM), se recomienda encarecidamente jugar en mundos antiguos de 256×256.*
-
-### 2. Ubicación de Archivos
-Copia la carpeta del juego en la Memory Stick bajo `PSP/GAME/`:
+The Wii build uses devkitPPC/libogc and a native GX rendering path. The Homebrew Channel layout remains:
 
 ```text
-ms0:/
- └── PSP/
-      └── GAME/
-           └── OptiCraft/
-                ├── EBOOT.PBP
-                └── assets.pak
+apps/OptiCraft/
 ```
 
-- **Ruta en PPSSPP (Windows)**:
-  `C:\Usuarios\<TuUsuario>\Documentos\PPSSPP\PSP\GAME\OptiCraft\`
-- **Ruta en PPSSPP (Android)**:
-  `/storage/emulated/0/PSP/GAME/OptiCraft/`
+### Nintendo 3DS
 
----
+The 3DS build uses devkitARM with libctru and citro3d, with console-specific rendering, input, storage, and audio backends. Every build produces the `OptiCraft.3dsx` homebrew executable (with its `.smdh` cover) and an installable `OptiCraft.cia`, packaged straight from the `.elf` through the checked-in manifest `resources/3ds_cia.rsf`.
 
-## 🛠️ Compilación desde Cero
+Runtime assets are read from the SD card instead of RomFS, so data can change without rebuilding or reinstalling the CIA. The expected runtime directory is:
 
-Puedes compilar OptiCraft para PSP en Linux, Windows (vía WSL2) o mediante Docker.
-
-### Método A: Compilación Automática con Docker (Recomendado)
-
-No requiere configurar el toolchain localmente, solo tener [Docker](https://www.docker.com/) instalado:
-
-```bash
-# Clonar el repositorio
-git clone https://github.com/erluza/OCHeritage-PSP.git
-cd OCHeritage-PSP
-
-# Compilar dentro del contenedor oficial de PSPSDK
-docker run --rm -v "$(pwd):/work" -w /work pspdev/pspdev:latest bash -c "./build_psp.sh"
-```
-El archivo `EBOOT.PBP` resultante se generará en la raíz del repositorio.
-
----
-
-### Método B: Compilación en Windows con WSL2
-
-1. **Instalar Ubuntu en WSL2**:
-   Abre PowerShell como Administrador:
-   ```powershell
-   wsl --install -d Ubuntu
-   ```
-
-2. **Configurar el entorno PSPDEV** dentro de WSL:
-   ```bash
-   sudo apt update
-   sudo apt install -y build-essential cmake ninja-build ccache git python3 curl
-   
-   # Configurar la ruta de PSPDEV en el perfil
-   echo 'export PSPDEV=/usr/local/pspdev' >> ~/.bashrc
-   echo 'export PATH="$PSPDEV/bin:$PATH"' >> ~/.bashrc
-   source ~/.bashrc
-   ```
-
-3. **Ejecutar el script de compilación**:
-   Desde PowerShell en la carpeta del proyecto:
-   ```bat
-   "build psp.bat"
-   ```
-   O dentro del terminal de WSL:
-   ```bash
-   bash ./build_psp.sh
-   ```
-
----
-
-### Método C: CMake Manual (Linux / macOS)
-
-Si ya cuentas con `pspdev` configurado en el sistema:
-
-```bash
-export PSPDEV=/usr/local/pspdev
-export PATH="$PSPDEV/bin:$PATH"
-
-mkdir -p build/psp && cd build/psp
-
-cmake ../.. \
-    -DCMAKE_TOOLCHAIN_FILE="${PSPDEV}/psp/share/pspdev.cmake" \
-    -DPLATFORM=PSP \
-    -DCMAKE_BUILD_TYPE=Release
-
-cmake --build . --parallel $(nproc)
+```text
+sd:/opticraft/
 ```
 
-El archivo compilado se encontrará en:
-`build/psp/bin/psp/EBOOT.PBP`
+The `.cia` installs with FBI (or any CIA installer) and launches from the HOME menu on retail consoles, including Old 3DS/2DS models; the `.3dsx` runs from the Homebrew Launcher or in emulators such as Azahar.
 
----
+#### 3DS controls
 
-## 📄 Licencia
+| Input | Menus / text entry | In game | Containers |
+|---|---|---|---|
+| Circle Pad | cursor and list navigation | movement | free cursor |
+| C-Stick (New 3DS) | — | camera (deflect to look; same sensitivity setting as touch) | — |
+| A | confirm; types the highlighted key on the on-screen keyboard | jump | pick up / place stack |
+| B | back / cancel | place / use | close the container |
+| X | space | attack / destroy | split stack / place one |
+| Y | close the keyboard | inventory | close the keyboard |
+| L | space | place / use | space |
+| R | shift | attack / destroy | quick-move (shift-click) |
+| ZL / ZR (New 3DS) | — | previous / next hotbar slot | — |
+| D-Pad | menu navigation; keyboard cursor | left/right: hotbar slot, up: chat (multiplayer), down: perspective (F5) | move the selected slot |
+| START | back; Enter while a text field is focused | pause | close the container |
+| SELECT | space | sneak | space |
+| Touch | pointer (the on-screen keyboard reads taps directly) | camera (drag to look) | pointer |
 
-Este proyecto está bajo los términos de la licencia [GPL v3](LICENSE).
-Minecraft es una marca registrada de Mojang Synergies AB / Microsoft. Este proyecto es una reimplementación independiente desarrollada con fines educativos y de preservación histórica.
+The shoulder buttons are deliberately swapped from the PC mouse convention: L places and R attacks. Text fields open the console's software keyboard first; if it is unavailable, the game draws an on-screen keyboard on the bottom screen. Confirming a keyboard session leaves the text in the field — for chat, pressing A then sends the message. In gameplay the touch panel moves the camera only; the triggers own both clicks, and the inventory is navigable end to end from the pad (D-pad to move the slot selection, A/B/R as above) the same way the other consoles do it.
+
+**New 3DS extras** need no setup and no toggles: the C-Stick is a second camera stick in gameplay (its look rate follows how far it is pushed, and it shares the sensitivity setting with the touch camera), and ZL/ZR step the hotbar back/forward alongside the D-Pad's left/right, keeping the D-Pad free for the camera. Both are New 3DS/2DS hardware only — on Old models the inputs don't exist, the channels read as centred, and nothing changes.
+
+Menus work from the pad alone on every screen, including the multiplayer server list: D-Pad or Circle Pad steps the selection through the server entries and the button rows (the list scrolls to keep the selection visible), A joins the highlighted server or presses the focused button, and B/START/Y go back. The touch panel keeps working alongside — while the finger is on the screen it owns the selection.
+
+With the Legacy UI on, the inventory button opens the legacy crafting screen on every console, and its item strip is the inventory: D-pad **down** moves the pad cursor from the recipes into the 4x9 strip (up from the strip's top row goes back), and **A** on a strip slot grabs the stack — A on another slot swaps them, A on the same slot puts it back. Touch taps on the strip do the same. L/R stay on the category tabs and A on the recipes still crafts.
+
+**Face-Button Camera** (toggle in OptiCraft Options) is an alternative control mode for gameplay: the A/B/X/Y diamond becomes a look pad (Y = left, A = right, X = up, B = down), attack and place live on the shoulders alone, and jump/sneak/inventory move to SELECT — tap SELECT or double-tap B to jump, hold SELECT to sneak, double-tap Y for the inventory. All three look inputs — face buttons, C-Stick and touch — share the sensitivity setting.
+
+## Source layout
+
+```text
+src/
+  3ds/          Nintendo 3DS implementation
+  client/       Client-side shared code
+  external/     Vendored sources compiled into the game (stb_image)
+  java/         Java compatibility/runtime helpers
+  locale/       Descriptive text helpers
+  lwjgl/        LWJGL-style forwarding shims
+  mods/         In-game mod loading framework and bundled mods
+  net/          Game implementation
+  pc/           Desktop-specific implementation
+  platform/     Shared platform interfaces and backend selection
+  ps2/          PlayStation 2 implementation
+  util/         Shared utility code
+  wii/          Nintendo Wii implementation
+
+cmake/          Toolchains, source selection, and platform build logic
+external/       Third-party dependencies
+```
+
+Platform targets deliberately select one implementation for each public backend. This keeps PC, PS2, Wii, and 3DS implementations from accidentally entering the same link target.
+
+## Building
+
+CMake 3.21 or newer is required. Presets are defined in `CMakePresets.json`.
+
+Dependencies live under `external/` as **pinned git submodules**, so a working checkout needs the `--recurse-submodules` flag (or run `git submodule update --init --recursive` in an existing clone):
+
+```sh
+git clone --recurse-submodules <repo-url>
+```
+
+The pins: `GLFW` at `3.5.1`, `openal-soft` at `1.25.2`, `SDL3` at `release-3.4.18`, `zlib` at `v1.3.1`, `mbedtls` at `v3.6.7` (which itself carries a nested `framework` submodule — the recursive flag covers it), plus `stb` and `quirc` at their current upstream tips. The one non-submodule is `external/glad`: it is generated loader output with no upstream repository, so it stays vendored.
+
+Game code uses bare includes such as `#include "Minecraft.h"`, resolved against `src/net/minecraft/src`. Console toolchain files add that include path themselves.
+
+## Microsoft account login
+
+The game can sign in with a Microsoft account through the standard device-code flow (the same chain every Java launcher speaks today: Microsoft OAuth -> Xbox Live -> XSTS -> Minecraft services), storing the tokens in `accounts.nbt` next to `servers.dat`. A signed-in account overrides the offline `playerName` and performs the modern session-server join when connecting to online-mode servers. The Account button lives in the corner of the multiplayer screen.
+
+- **Desktop**: the Mbed TLS transport (`external/mbedtls`) and the embedded Mozilla CA bundle ship in every build. The login UI shows by default: the build carries PrismLauncher's public client id (`c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb`, GPL-3.0) because Microsoft no longer allowlists new third-party registrations for the Minecraft scopes; building with it means accepting the Microsoft Identity Platform Terms of Use. Override with `-DOPTICRAFT_MSA_CLIENT_ID=<id>` (empty hides the UI).
+- **3DS**: the transport ships with networking (`3ds-curl`, certificate verification ON against `cacert.pem`, staged by `build 3ds.bat data`); same default client id, same override (`build 3ds.bat -DOPTICRAFT_MSA_CLIENT_ID=<id>`).
+- **Wii/PS2**: no TLS stack in-tree; the offline identity keeps working.
+
+The client id ships defaulting to PrismLauncher's public id (above) because Microsoft no longer registers new third-party applications for the Minecraft scopes: a fresh Azure registration answers 403 Invalid app registration at Minecraft Services even with the OAuth+Xbox+XSTS chain succeeding. An empty id simply leaves the login UI hidden.
+
+### Desktop (Windows)
+
+The `build gcc - *.bat` wrappers drive the presets below, picking a native Windows CMake automatically (never devkitPro's MSYS2 `cmake`, which writes POSIX paths into `build.ninja`). They also resolve the toolchain themselves: `gcc`/`g++` from the system MSYS2 (`C:\msys64\ucrt64\bin`, put on `PATH` for the session) and `ninja` passed explicitly via `-DCMAKE_MAKE_PROGRAM`, since the presets pin neither. The `gcc32-*` wrappers additionally need a 32-bit gcc (`C:\msys64\mingw32\bin`, `pacman -S mingw-w64-i686-gcc`) and fail with a clear message without one. All of them accept `clean` to wipe their build directory first.
+
+```text
+cmake --preset gcc-debug
+cmake --build --preset gcc-debug
+```
+
+For a normal optimized build:
+
+```text
+cmake --preset gcc-release
+cmake --build --preset gcc-release
+```
+
+### Desktop (Linux, macOS)
+
+The `gcc-*` presets are MinGW/Windows-specific. On Linux and macOS use a plain CMake configure, which is also what CI does:
+
+```sh
+cmake -B build/release -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DMC_LOG_LEVEL=2 \
+cmake --build build/release
+```
+
+On macOS, add `-DCMAKE_OSX_ARCHITECTURES=<arm64|x86_64>` to select the target architecture.
+
+### 32-bit / legacy PC
+
+The 32-bit desktop builds are driven by the `gcc32-*` presets (MinGW-w64 with `-m32 -msse2 -mfpmath=sse`):
+
+```text
+cmake --preset gcc32-release
+cmake --build --preset gcc32-release
+```
+
+Use `gcc32-debug` for a debug build, and `gcc32-legacy-release` for the low-end profile targeting SSE2-class CPUs and legacy OpenGL hardware (reduced logging, `bin/Release` output layout). The wrappers `build gcc - release32.bat` and `build gcc - release32 - ultralowend.bat` drive the `gcc32-release` and `gcc32-legacy-release` presets respectively, picking a native Windows CMake automatically.
+
+### PlayStation 2
+
+```text
+cmake --preset ps2-release
+cmake --build --preset ps2-release
+```
+
+Use `ps2-debug` for a debug build. Asset staging remains a separate step so large runtime data is not recopied after every link:
+
+```text
+cmake --build --preset ps2-release --target ps2-data
+```
+
+The maintained wrapper `build ps2.bat` drives the same flow (`build ps2.bat data` stages the assets). The ps2dev toolchain is expected at `./psdevwindows/`; the preset exports `PS2DEV`/`PS2SDK` itself.
+
+### Nintendo Wii
+
+```text
+cmake --preset wii-release
+cmake --build --preset wii-release
+```
+
+Use `wii-debug` for a debug build and `wii-bringup` for the minimal hardware/toolchain bring-up target. The maintained wrapper `build wii.bat game` drives the release build; devkitPPC is found at `C:\devkitPro` or via `DEVKITPRO`.
+
+### Nintendo 3DS
+
+```text
+cmake --preset 3ds-release
+cmake --build --preset 3ds-release
+```
+
+Use `3ds-debug` for a debug build and `3ds-bringup` for the minimal toolchain bring-up smoke test. The maintained wrapper `build 3ds.bat` drives the release build and packages the installable `OptiCraft.cia` with `makerom`. devkitARM is found at `C:\devkitPro` or via `DEVKITPRO`.
+
+## Development notes
+
+OptiCraft Heritage contains substantial platform-specific changes compared with the behavior it reproduces. Examples include custom render backends, legacy UI work, low-memory chunk policies, console input layers, asset streaming, platform storage, audio backends, profiling, and console-specific performance tuning.
+
+Some of that tuning is a clean-room port of techniques popularized by the community optimization-mod ecosystem (implemented from the observable technique, never from mod code): budgeted ray-cast occlusion culling for the entity and tile-entity render passes in the style of EntityCulling/moreculling (`src/platform/world/EntityOcclusionCache.*`), an unfocused-window render throttle with minimized-window audio muting in the style of Dynamic-FPS (`PLATFORM_UNFOCUSED_RENDER_FRAME_INTERVAL`, `PLATFORM_MUTE_AUDIO_WHEN_MINIMIZED`), fancy-leaves interior-face culling in the style of moreculling/Sodium (`PLATFORM_FANCY_LEAVES_FACE_CULLING`), and a display-list string cache for the desktop text path in the style of ImmediatelyFast (`FontRenderer`). Each is a per-platform tuning knob, so desktop can keep exact vanilla behavior where fidelity matters while the consoles take the performance trade.
+
+When changing shared systems, keep the platform abstraction boundary intact and avoid introducing PC-only assumptions into common code. Likewise, console-specific optimizations should remain behind platform policies or dedicated backends whenever possible.
+
+## Third-party software
+
+Third-party libraries are kept under `external/` and retain their respective licenses and notices. Review those licenses independently before redistributing binaries.

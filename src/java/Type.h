@@ -12,15 +12,17 @@ typedef std::uint16_t uchar_t;
 typedef std::int16_t short_t;
 typedef std::uint16_t ushort_t;
 
-#if !defined(PS2_PLATFORM) && !defined(PLATFORM_PSP)
+#if !defined(PS2_PLATFORM) && !defined(PLATFORM_PSP) && !defined(CTR_PLATFORM)
 typedef std::int32_t int_t;
 typedef std::uint32_t uint_t;
 typedef std::int64_t long_t;
 typedef std::uint64_t ulong_t;
 #else
-// On MIPS compilers (PS2 EE, PSP Allegrex), std::int32_t resolves to 'long int' which breaks
-// std::max(int_t, int) deduction. Use plain int/unsigned int instead — both
-// are 32-bit on MIPS and match Java's int/long semantics closely enough.
+// On MIPS compilers (PS2 EE, PSP Allegrex) and devkitARM (3DS), std::int32_t resolves to
+// 'long int' rather than 'int' — both are 32 bits, but the spelling differs and
+// breaks std::min/max(int_t, int) template argument deduction. Use
+// plain int/unsigned int instead; both are 32-bit and match
+// Java's int/long semantics closely enough.
 typedef int                int_t;
 typedef unsigned int       uint_t;
 typedef long long          long_t;

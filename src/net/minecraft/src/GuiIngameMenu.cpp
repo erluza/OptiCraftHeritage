@@ -10,6 +10,8 @@
 #include "legacy/LegacyMenuHints.h"
 #include "legacy/LegacyMenuNavigation.h"
 #include "legacy/LegacyPauseStyle.h"
+#include "legacy/LegacyPanorama.h"
+#include "legacy/LegacySceneState.h"
 #include "legacy/LegacyUiAssets.h"
 #include "GuiMainMenu.h"
 #include "GuiAchievements.h"
@@ -68,7 +70,13 @@ void GuiIngameMenu::initGui()
 		};
 
 		addLegacyButton(4, uiText("Resume Game"));
+#if defined(CTR_PLATFORM)
+		// 3DS-only: F3 has no physical key here, so the debug screen needs a
+		// menu entry.
+		addLegacyButton(7, uiText("Debug Options"));
+#else
 		addLegacyButton(7, uiText("Host Options"));
+#endif
 		addLegacyButton(0, uiText("Help & Options"));
 		addLegacyButton(5, uiText("Achievements"));
 		addLegacyButton(6, uiText("Statistics"));
@@ -86,6 +94,12 @@ void GuiIngameMenu::initGui()
 	controlList.push_back(new GuiButton(0, width / 2 - 100, height / 4 + 96 + off, StatCollector::translateToLocal("menu.options")));
 	controlList.push_back(new GuiButton(5, width / 2 - 100, height / 4 + 48 + off, 98, 20, StatCollector::translateToLocal("gui.achievements")));
 	controlList.push_back(new GuiButton(6, width / 2 + 2,   height / 4 + 48 + off, 98, 20, StatCollector::translateToLocal("gui.stats")));
+#if defined(CTR_PLATFORM)
+	// 3DS-only: F3 has no physical key here, so the debug screen needs a menu
+	// entry. The +72 row sits empty in the vanilla layout (24/48/96/120 are
+	// taken), so no other button moves.
+	controlList.push_back(new GuiButton(7, width / 2 - 100, height / 4 + 72 + off, uiText("Debug Options")));
+#endif
 }
 
 

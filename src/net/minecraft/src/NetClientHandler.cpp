@@ -139,9 +139,12 @@
 #include "Packet201PlayerInfo.h"
 #include "Packet202PlayerAbilities.h"
 
+#include "MicrosoftAccount.h"
+#include "mods/ModManager.h"
+
 // Networking uses the platform socket implementation selected by NetworkManager.
 
-NetClientHandler::NetClientHandler(Minecraft* minecraft, const std::string& host, int port)
+NetClientHandler::NetClientHandler(Minecraft* minecraft, const std::string& host, int port, int protocolVersion)
 {
     disconnected = false;
     terrainDownloaded = false;
@@ -150,10 +153,14 @@ NetClientHandler::NetClientHandler(Minecraft* minecraft, const std::string& host
     
     mc = minecraft;
     serverHostname = host;
+    loginProtocolVersion = protocolVersion;
     
     try
     {
         netManager = new NetworkManager(host, port, "Client", this);
+        // Per-server wire version: 1.8.9 targets speak 1.8.9 through the
+        // translation adapter, everything else keeps native framing.
+        netManager->setTranslationTarget(protocolVersion, host, port);
     }
     catch (...)
     {
@@ -190,6 +197,19 @@ void NetClientHandler::processReadPackets()
 
 void NetClientHandler::handleLogin(Packet1Login* packet)
 {
+    // A re-sent login packet (respawn, server world change) arrives on a live
+    // session, where the previous PlayerControllerMP still owns *this* handler.
+    // Destroying it inline would delete this handler and its NetworkManager
+    // while NetworkManager::processReadPackets() is still dispatching this
+    // very packet further down the stack -- the dispatch loop then walks the
+    // freed packet queue and data-aborts on a freed Packet (Luma: fault inside
+    // std::type_info::before(), FAR 0x19, typeid() over a garbage vptr). The
+    // Java original survived this only because GC deferred the old controller.
+    // Release the handler instead: ownership transfers to the PlayerControllerMP
+    // created below, and the now-inert old controller is safe to delete.
+    PlayerControllerMP *previous = dynamic_cast<PlayerControllerMP *>(mc->playerController);
+    if (previous != nullptr && previous->getNetClientHandler() == this)
+        previous->releaseNetClientHandler();
     delete mc->playerController;
     mc->playerController = new PlayerControllerMP(mc, this);
     playerControllerOwnsHandler = true;
@@ -654,6 +674,12 @@ void NetClientHandler::handleMultiBlockChange(Packet52MultiBlockChange* packet)
 #endif
 #endif
 
+#if PLATFORM_MP_BOUNDED_CHUNK_CACHE && !PLATFORM_MP_DEFERRED_CHUNKS
+        // Same mirroring as handleBlockChange: the live chunk got this
+        // change, the stash needs it for any future trim/re-approach cycle.
+        worldClient->stashBlockChange(JavaArithmetic::intAdd(baseX, localX), y, JavaArithmetic::intAdd(baseZ, localZ), blockId, metadata);
+#endif
+
         worldClient->setBlockAndMetadataAndInvalidate(JavaArithmetic::intAdd(baseX, localX), y, JavaArithmetic::intAdd(baseZ, localZ), blockId, metadata);
     }
 }
@@ -698,9 +724,35 @@ void NetClientHandler::handleMapChunk(Packet51MapChunk* packet)
 #endif
 #endif
 
+#if PLATFORM_3DS
+    // Scope the receive-region to the sections this packet actually carries
+    // (Packet51's "yChMin" is the primary section bitmask, 1.2.5 wire
+    // format): a one-section update to a loaded column used to invalidate
+    // and re-mesh the full 128-block height -- every vertical renderer of
+    // the column, per packet. Full-initialize chunks carry the full mask and
+    // keep the previous whole-column behaviour bit for bit. This is a
+    // 3DS-side optimization (this branch's scope is 3DS-only); every other
+    // platform keeps the original whole-column behaviour below.
+    const int_t primaryMask = packet->yChMin & 0xffff;
+    int_t yMinBlocks = 0;
+    int_t yMaxBlocks = WorldHeight::HEIGHT;
+    if (primaryMask != 0)
+    {
+        int_t lo = 0;
+        while (((primaryMask >> lo) & 1) == 0) ++lo;
+        int_t hi = 15;
+        while (((primaryMask >> hi) & 1) == 0) --hi;
+        yMinBlocks = JavaArithmetic::intShl(lo, 4);
+        yMaxBlocks = std::min<int_t>(WorldHeight::HEIGHT, JavaArithmetic::intShl(hi + 1, 4));
+    }
+#else
+    const int_t yMinBlocks = 0;
+    const int_t yMaxBlocks = WorldHeight::HEIGHT;
+#endif
+
     worldClient->invalidateBlockReceiveRegion(
-        JavaArithmetic::intShl(packet->xCh, 4), 0, JavaArithmetic::intShl(packet->zCh, 4),
-        JavaArithmetic::intAdd(JavaArithmetic::intShl(packet->xCh, 4), 15), WorldHeight::HEIGHT,
+        JavaArithmetic::intShl(packet->xCh, 4), yMinBlocks, JavaArithmetic::intShl(packet->zCh, 4),
+        JavaArithmetic::intAdd(JavaArithmetic::intShl(packet->xCh, 4), 15), yMaxBlocks,
         JavaArithmetic::intAdd(JavaArithmetic::intShl(packet->zCh, 4), 15));
 
 #if !(PLATFORM_PS2 && PLATFORM_MP_DEFERRED_CHUNKS)
@@ -718,7 +770,18 @@ void NetClientHandler::handleMapChunk(Packet51MapChunk* packet)
 #endif
 
     if (chunk == nullptr || chunk->isEmptyChunk())
+    {
+#if PLATFORM_MP_BOUNDED_CHUNK_CACHE && !PLATFORM_MP_DEFERRED_CHUNKS
+        // 3DS evict-only profile (the direct path above): a Packet51 for a
+        // freshly-trimmed column used to DISAPPEAR here. Mirror the wire
+        // into the payload stash instead, so the column can rebuild from
+        // base+deltas when the player walks back -- the protocol has no way
+        // to ask the server for a resend inside its view window.
+        worldClient->stashChunkPacket(packet->xCh, packet->zCh, packet->includeInitialize,
+                                      packet->yChMin, packet->yChMax, packet->takeCompressedData());
+#endif
         return;
+    }
 
     if (!packet->ensureDecompressed() ||
         !chunk->func_48494_a(packet->chunkData.data(), packet->chunkData.size(),
@@ -728,9 +791,21 @@ void NetClientHandler::handleMapChunk(Packet51MapChunk* packet)
         return;
     }
 
+#if PLATFORM_MP_BOUNDED_CHUNK_CACHE && !PLATFORM_MP_DEFERRED_CHUNKS
+    // The column is live and now up to date; mirror the wire payload too so
+    // a future trim eviction can rematerialize it without a server resend.
+    // ensureDecompressed() keeps compressedChunk alive on consoles.
+    worldClient->stashChunkPacket(packet->xCh, packet->zCh, packet->includeInitialize,
+                                  packet->yChMin, packet->yChMax, packet->takeCompressedData());
+#endif
+
+    // The same Y scoping on the dirty mark (3DS only): func_48494_a
+    // imported only the masked sections, so only those renderers need
+    // re-meshing. Every other platform passes the vanilla full-column
+    // bounds defined above.
     worldClient->markBlocksDirty(
-        JavaArithmetic::intShl(packet->xCh, 4), 0, JavaArithmetic::intShl(packet->zCh, 4),
-        JavaArithmetic::intAdd(JavaArithmetic::intShl(packet->xCh, 4), 15), WorldHeight::HEIGHT,
+        JavaArithmetic::intShl(packet->xCh, 4), yMinBlocks, JavaArithmetic::intShl(packet->zCh, 4),
+        JavaArithmetic::intAdd(JavaArithmetic::intShl(packet->xCh, 4), 15), yMaxBlocks,
         JavaArithmetic::intAdd(JavaArithmetic::intShl(packet->zCh, 4), 15));
 
     if (!packet->includeInitialize || dynamic_cast<WorldProviderSurface *>(worldClient->worldProvider) == nullptr)
@@ -751,6 +826,13 @@ void NetClientHandler::handleBlockChange(Packet53BlockChange* packet)
 	if (!worldClient->shouldKeepChunk(JavaArithmetic::intShr(packet->xPosition, 4), JavaArithmetic::intShr(packet->zPosition, 4)))
 		return;
 #endif
+#endif
+#if PLATFORM_MP_BOUNDED_CHUNK_CACHE && !PLATFORM_MP_DEFERRED_CHUNKS
+    // This change applied to the live chunk now, but the stash is the copy
+    // that must survive a future trim eviction -- mirror it there so the
+    // rematerialized column replays it.
+    worldClient->stashBlockChange(packet->xPosition, packet->yPosition,
+        packet->zPosition, packet->type, packet->metadata);
 #endif
     worldClient->setBlockAndMetadataAndInvalidate(
         packet->xPosition,
@@ -844,6 +926,9 @@ void NetClientHandler::handleCollect(Packet22Collect* packet)
 
 void NetClientHandler::handleChat(Packet3Chat* packet)
 {
+    // Mods see every server chat line first (Auto-Login answers /register
+    // and /login prompts from here).
+    ModManager::getInstance().onChatMessageReceived(packet->message);
     mc->ingameGUI->addChatMessage(packet->message);
 }
 
@@ -946,7 +1031,27 @@ void NetClientHandler::handleHandshake(Packet2Handshake* packet)
 
     if (packet->username == "-")
     {
-        addToSendQueue(new Packet1Login(mc->session->username, 29));
+        addToSendQueue(new Packet1Login(mc->session->username, loginProtocolVersion));
+        return;
+    }
+
+    // Online mode with a signed-in Microsoft account: register the server
+    // hash with the modern session server (the client half of online mode
+    // that every Java version speaks today) before the login packet.
+    // Blocking like the legacy readUrl below, since this handler owns the
+    // network thread. Without an account, the dead legacy path remains --
+    // those servers must run offline mode or front their own auth proxy
+    // (Betacraft's, SimpleOnlineModeFix, ...) either way.
+    if (MicrosoftAccounts::hasAccount())
+    {
+        std::string authError;
+        if (MicrosoftAccounts::ensureFreshToken(authError) &&
+            MicrosoftAccounts::joinServer(packet->username, authError))
+        {
+            addToSendQueue(new Packet1Login(mc->session->username, loginProtocolVersion));
+            return;
+        }
+        netManager->networkShutdown("disconnect.loginFailedInfo", {authError});
         return;
     }
 
@@ -971,7 +1076,7 @@ void NetClientHandler::handleHandshake(Packet2Handshake* packet)
             c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
         if (responseLower == "ok")
-            addToSendQueue(new Packet1Login(mc->session->username, 29));
+            addToSendQueue(new Packet1Login(mc->session->username, loginProtocolVersion));
         else
             netManager->networkShutdown("disconnect.loginFailedInfo", {response});
     }

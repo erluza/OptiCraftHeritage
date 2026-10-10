@@ -838,6 +838,14 @@ void Minecraft::shutdownMinecraftApplet()
 {
     try
     {
+        // Drain the GPU queue before the teardown frees GPU-owned memory.
+        // The only backend where this matters is the 3DS: the frame is
+        // submitted asynchronously and nothing forces a drain on exit,
+        // while every deletion below (textures, display lists) frees
+        // storage an in-flight frame may still be reading -- the
+        // intermittent "crash on exit" seen on hardware. No-op elsewhere.
+        ClientPlatformPolicy::shutdownFlush();
+
         statFileWriter->prepareStatsForSync();
         statFileWriter->syncStats();
 
@@ -871,7 +879,10 @@ void Minecraft::shutdownMinecraftApplet()
         lwjgl::Display::swapBuffers();
 #if PLATFORM_EXIT_PROCESS_ON_SHUTDOWN
         if (!hasCrashed)
+        {
+            ClientPlatformPolicy::shutdownFinalize();
             exit(0);
+        }
 #else
         return;
 #endif
@@ -879,7 +890,10 @@ void Minecraft::shutdownMinecraftApplet()
     lwjgl::Display::swapBuffers();
 #if PLATFORM_EXIT_PROCESS_ON_SHUTDOWN
     if (!hasCrashed)
+    {
+        ClientPlatformPolicy::shutdownFinalize();
         exit(0);
+    }
 #else
     return;
 #endif
@@ -918,6 +932,18 @@ void Minecraft::run()
         // CPU/GPU frame-time split for the F3 overlay (see cpuUsagePercent /
         // gpuUsagePercent in Minecraft.h). Accumulated every loop iteration,
         // turned into a percentage once a second below.
+        //
+        // This is a frame-time split, NOT hardware utilization: the "GPU"
+        // share is the time the frame spends inside Display::update() (the
+        // swap + message pump), the "CPU" share is everything else. On the
+        // 3DS the labels are nearly inverted: Display::update() is present
+        // bookkeeping plus aptMainLoop and the input scan (cheap), while the
+        // real present wait -- C3D_FrameBegin(C3D_FRAME_SYNCDRAW) pacing the
+        // frame from inside the next render pass -- lands in the "CPU"
+        // share. A 98/2 reading there is the healthy shape of a CPU-bound
+        // port whose PICA200 eats the display lists and idles; it does NOT
+        // mean software rendering (the rasterizer runs on the GPU, and the
+        // tick/mesh time dominating the "CPU" share is the actual wall).
         long_t cpuGpuFrameNs = 0L;
         long_t cpuGpuSwapNs = 0L;
 
@@ -990,10 +1016,52 @@ void Minecraft::run()
                 cpuGpuSwapNs += swapEndNs - swapStartNs;
                 cpuGpuFrameNs += swapEndNs - l1;
 
+#if defined(CTR_PLATFORM)
+                // Close-from-HOME (2026-10-04): the wake that delivers the
+                // system's close is processed inside Display::update() above
+                // -- aptMainLoop parks there for the whole HOME-menu stay and
+                // latches the close once resumed. On that resume libctru
+                // never re-acquires the GSP right (aptWaitForWakeUp gates
+                // AcquireRight on the wake command) and the system keeps the
+                // displays for its closing overlay, so the GSP events the
+                // present path waits on may simply never fire again -- the
+                // world render and frame submit below would wedge the close
+                // (a plain resume works because the displays come back with
+                // it). Nothing here is worth rendering either way: the app is
+                // going down right now. Bail out of the frame and let the
+                // loop exit drive the same teardown the working in-app exit
+                // uses.
+                if (lwjgl::Display::isCloseRequested())
+                {
+                    shutdown();
+                    continue;
+                }
+#endif
+
                 if (thePlayer != nullptr && thePlayer->isEntityInsideOpaqueBlock())
                     gameSettings->thirdPersonView = 0;
 
-                if (!skipRenderWorld)
+#if PLATFORM_UNFOCUSED_RENDER_FRAME_INTERVAL > 1
+                // Dynamic-FPS-style unfocused render throttle (a clean-room
+                // port of the technique behind juliand665/Dynamic-FPS): while
+                // the window is unfocused the world render is the expensive
+                // half of the frame and nobody is looking at it, so only one
+                // frame in every PLATFORM_UNFOCUSED_RENDER_FRAME_INTERVAL
+                // actually renders. The game keeps ticking at full rate
+                // (vanilla never pauses on focus loss; only the explicit
+                // pause menu does), and Display::update() above still runs
+                // every frame so window events -- including the focus-return
+                // that ends this throttle -- keep flowing. The vanilla
+                // delay(10) below stays: it caps the loop at ~100 fps
+                // unfocused, this knob caps the *render* at a tenth of that.
+                static int_t unfocusedRenderFrame = 0;
+                const bool renderWorldThisFrame = lwjgl::Display::isActive()
+                    || (++unfocusedRenderFrame % PLATFORM_UNFOCUSED_RENDER_FRAME_INTERVAL) == 0;
+#else
+                const bool renderWorldThisFrame = true;
+#endif
+
+                if (!skipRenderWorld && renderWorldThisFrame)
                 {
                     if (playerController != nullptr)
                         playerController->setPartialTime(timer->renderPartialTicks);

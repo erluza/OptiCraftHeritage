@@ -305,6 +305,20 @@
 #undef  PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS
 #define PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS     48.0f
 
+// Occlusion-culled entity pass: the Wii's animated-model submission is one
+// of the expensive halves of the frame, so cast fewer rays per frame than
+// desktop and keep each cached answer a little longer.
+#undef  PLATFORM_ENTITY_OCCLUSION_RAYCASTS_PER_FRAME
+#define PLATFORM_ENTITY_OCCLUSION_RAYCASTS_PER_FRAME   8
+#undef  PLATFORM_ENTITY_OCCLUSION_RECHECK_FRAMES
+#define PLATFORM_ENTITY_OCCLUSION_RECHECK_FRAMES      15
+
+// moreculling/Sodium-style leaves culling: fancy foliage interior faces are
+// invisible through the transparent shell but cost mesh memory and draw time
+// the Wii cannot waste on forests.
+#undef  PLATFORM_FANCY_LEAVES_FACE_CULLING
+#define PLATFORM_FANCY_LEAVES_FACE_CULLING             1
+
 // Entity-entity push resolution is only observable near the player; beyond
 // the render radius skip the chunk/AABB scan and keep everything else.
 #undef  PLATFORM_LIMIT_ENTITY_PUSH_COLLISIONS
@@ -338,6 +352,13 @@
 // trigger destructive eviction of a server-owned full chunk payload.
 #undef PLATFORM_MP_DEFERRED_CHUNKS
 #define PLATFORM_MP_DEFERRED_CHUNKS               1
+// The bounded client chunk map is platform policy, independent of the
+// deferred pipeline above: even a rolled-back profile still evicts live
+// columns beyond PLATFORM_CHUNK_UNLOAD_RADIUS (WorldClient::
+// trimClientChunkCache) or a server outgrows the Wii's RAM the same way it
+// outgrew the 3DS heap.
+#undef PLATFORM_MP_BOUNDED_CHUNK_CACHE
+#define PLATFORM_MP_BOUNDED_CHUNK_CACHE           1
 #undef PLATFORM_MP_COMPRESSED_CHUNK_CACHE_BYTES
 #define PLATFORM_MP_COMPRESSED_CHUNK_CACHE_BYTES  (12u * 1024u * 1024u)
 #undef PLATFORM_MP_CHUNK_PROMOTIONS_PER_TICK

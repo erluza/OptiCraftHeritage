@@ -45,6 +45,10 @@ private:
 	bool hasUnsentStats;
 	StatsSyncher *statsSyncher;
 
+// The local-stats half of this class follows PLATFORM_LOCAL_STATS (PS2, Wii,
+// 3DS and PSP) rather than spelling the platform list out again: StatFileWriter.cpp
+// gates loadLocalStats()/saveLocalStats() on the switch, so declarations and
+// definitions have to agree on exactly the same condition.
 #if PLATFORM_LOCAL_STATS
 	// Local flat-file persistence, used instead of StatsSyncher's networked
 	// JSON+checksum path (see the platform branch in StatFileWriter.cpp).

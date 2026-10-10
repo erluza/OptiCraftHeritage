@@ -17,10 +17,15 @@
 
 #include "Config.h"
 #include "KeyBinding.h"
+#include "MicrosoftAccount.h"
+#include "ProtocolVersion.h"
 #include "platform/GameSettingsBackend.h"
 #include "platform/PlatformKeyBindings.h"
 #include "platform/PlatformTuning.h"
 #include "platform/PlatformUserSettings.h"
+#if defined(CTR_PLATFORM)
+#include "3ds/input/DsInput.h"
+#endif
 #include "platform/Storage.h"
 #include "net/minecraft/src/legacy/LegacyUiScalePolicy.h"
 #include "skin/SkinManager.h"
@@ -172,6 +177,8 @@ void GameSettings::loadOptions()
 					language = value;
 				if (key == "playerName" && !value.empty())
 					playerName = value;
+				if (key == "serverVersion")
+					serverVersion = ProtocolVersions::resolveSupported(parseIntJava(value));
 				if (key == "selectedSkin" && !value.empty())
 				{
 					selectedSkin = value;
@@ -199,6 +206,20 @@ void GameSettings::loadOptions()
 				}
 				if (key == "alternativeControllerLayout" || key == "wiiAlternativeControls")
 					alternativeControllerLayout = value == "true";
+				if (key == "faceButtonCamera")
+					faceButtonCamera = value == "true";
+				if (key == "touchMap")
+					touchMap = value == "true";
+				if (key == "touchCoords")
+					touchCoords = value == "true";
+				if (key == "touchHudSwap")
+					touchHudSwap = value == "true";
+				if (key == "autoJump")
+					autoJump = value == "true";
+				if (key == "pocketTouch")
+					pocketTouch = value == "true";
+				if (key == "toggleShift")
+					toggleShift = value == "true";
 				if (key == "controllerDeadzone" || key == "wiiStickDeadzone")
 					controllerDeadzone = Config::limit(parseFloat(value), 0.05f, 0.35f);
 				platformGameSettingsLoadOption(*this, key, value);
@@ -357,6 +378,17 @@ void GameSettings::loadOptions()
 		legacyUI, guiScale, loadedLegacyGuiScaleRestore, legacyGuiScaleRestore);
 	guiScale = legacyUiEffectiveGuiScale(legacyUI, legacyGuiScaleRestore);
 
+#if defined(CTR_PLATFORM)
+	// The input layer polls before any screen exists; the loaded toggle has
+	// to reach it immediately so the first frame of gameplay already honours
+	// it.
+	dsInputSetFaceButtonCamera(faceButtonCamera);
+	// Same reason as the camera toggle: the pad gestures read this per
+	// contact, so the loaded value has to be in the input layer before the
+	// first touch of the session.
+	dsInputSetPocketTouch(pocketTouch);
+#endif
+
 	if (particleSetting < 0 || particleSetting > 2)
 		particleSetting = 0;
 	fovSetting = Config::limit(fovSetting, 0.0f, 1.0f);
@@ -371,6 +403,10 @@ void GameSettings::loadOptions()
 	// offline name after options.txt has been read so the next handshake uses it.
 	if (mc != nullptr && mc->session != nullptr)
 		mc->session->username = playerName;
+	// A signed-in Microsoft account wins over the offline name: online-mode
+	// servers (and their auth proxies) expect the profile name. Null-safe
+	// without a session or an account.
+	MicrosoftAccounts::applyToSession(mc != nullptr ? mc->session : nullptr);
 }
 
 float GameSettings::parseFloat(const std::string &s)
@@ -403,9 +439,12 @@ void GameSettings::saveOptions()
 	std::unordered_set<std::string> knownKeys = {
 		"music", "sound", "invertYMouse", "mouseSensitivity", "fov", "viewDistance",
 		"guiScale", "particles", "bobView", "anaglyph3d", "advancedOpengl", "fpsLimit",
-		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "selectedSkin", "selectedSkinP2", "legacyUI",
-		"legacyLook", "autoJump", "legacyCrafting", "legacyCreative", "legacyGuiScaleRestore",
+		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI",
+		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "legacyGuiScaleRestore",
 		"alternativeControllerLayout", "wiiAlternativeControls", "controllerDeadzone", "wiiStickDeadzone",
+#if defined(CTR_PLATFORM)
+		"faceButtonCamera", "touchMap", "touchCoords", "touchHudSwap", "pocketTouch", "toggleShift",
+#endif
 		"ofFogFancy", "ofFogOff", "ofFogStart", "ofLoadFar", "ofPreloadedChunks", "ofOcclusionFancy",
 		"ofSmoothFps", "ofSmoothInput", "ofBrightness", "ofAoLevel", "ofClouds",
 		"ofCloudsHeight", "ofTrees", "ofGrass", "ofRain", "ofWater",
@@ -478,6 +517,7 @@ void GameSettings::saveOptions()
 	printwriter << "lastServer:" << lastServer << "\n";
 	printwriter << "lang:" << language << "\n";
 	printwriter << "playerName:" << playerName << "\n";
+	printwriter << "serverVersion:" << serverVersion << "\n";
 	printwriter << "selectedSkin:" << selectedSkin << "\n";
 	printwriter << "selectedSkinP2:" << selectedSkinP2 << "\n";
 	printwriter << "legacyUI:" << (legacyUI ? "true" : "false") << "\n";
@@ -488,6 +528,15 @@ void GameSettings::saveOptions()
 	printwriter << "legacyGuiScaleRestore:" << legacyGuiScaleRestore << "\n";
 	printwriter << "alternativeControllerLayout:" << (alternativeControllerLayout ? "true" : "false") << "\n";
 	printwriter << "controllerDeadzone:" << controllerDeadzone << "\n";
+	printwriter << "autoJump:" << (autoJump ? "true" : "false") << "\n";
+#if defined(CTR_PLATFORM)
+	printwriter << "faceButtonCamera:" << (faceButtonCamera ? "true" : "false") << "\n";
+	printwriter << "touchMap:" << (touchMap ? "true" : "false") << "\n";
+	printwriter << "touchCoords:" << (touchCoords ? "true" : "false") << "\n";
+	printwriter << "touchHudSwap:" << (touchHudSwap ? "true" : "false") << "\n";
+	printwriter << "pocketTouch:" << (pocketTouch ? "true" : "false") << "\n";
+	printwriter << "toggleShift:" << (toggleShift ? "true" : "false") << "\n";
+#endif
 #ifndef PS2_PLATFORM
 	platformGameSettingsWriteOptions(*this, printwriter);
 #endif

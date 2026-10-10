@@ -9,6 +9,7 @@
 #include "BlockFence.h"
 #include "BlockFluid.h"
 #include "BlockGrass.h"
+#include "BlockLeaves.h"
 #include "BlockPistonBase.h"
 #include "BlockPistonExtension.h"
 #include "BlockRail.h"
@@ -309,6 +310,25 @@ bool RenderBlocks::shouldRenderFace(Block *block, int_t i, int_t j, int_t k, int
 			return (pcLegacyFaceMask & static_cast<unsigned char>(1u << side)) != 0;
 	}
 #endif
+#if PLATFORM_3DS
+	// Same per-block face-mask contract as the Wii/PS2 arms above: only the
+	// faces the section mesher marked exposed for THIS block emit.
+	if (dsFaceMaskActive && side >= 0 && side < 6)
+	{
+		bool matches = false;
+		switch (side)
+		{
+		case 0: matches = i == dsFaceX && j == dsFaceY - 1 && k == dsFaceZ; break;
+		case 1: matches = i == dsFaceX && j == dsFaceY + 1 && k == dsFaceZ; break;
+		case 2: matches = i == dsFaceX && j == dsFaceY && k == dsFaceZ - 1; break;
+		case 3: matches = i == dsFaceX && j == dsFaceY && k == dsFaceZ + 1; break;
+		case 4: matches = i == dsFaceX - 1 && j == dsFaceY && k == dsFaceZ; break;
+		case 5: matches = i == dsFaceX + 1 && j == dsFaceY && k == dsFaceZ; break;
+		}
+		if (matches)
+			return (dsFaceMask & static_cast<unsigned char>(1u << side)) != 0;
+	}
+#endif
 #ifdef PS2_PLATFORM
 	// A snow layer occupies the full X/Z footprint of the supporting block, so
 	// the support's upward face is completely hidden even though BlockSnow is
@@ -342,6 +362,25 @@ bool RenderBlocks::shouldRenderFace(Block *block, int_t i, int_t j, int_t k, int
 	if (blockAccessCache != nullptr && Block::opaqueCubeLookup[block->blockID] &&
 		!blockAccessCache->hasResidentChunkAtBlock(i, k))
 		return false;
+#endif
+#if PLATFORM_FANCY_LEAVES_FACE_CULLING
+	// moreculling/Sodium-style leaves culling: a leaf block never shows its
+	// face to another leaf block. Fancy leaves are deliberately non-opaque
+	// (BlockLeaves::isOpaqueCube() == !graphicsLevel), so vanilla emits every
+	// interior face of a foliage cluster -- quads nobody can actually see
+	// through the transparent shell, but which the section mesher, the mesh
+	// memory and every console draw path still carry. Cull only
+	// leaf-against-leaf: any other neighbour keeps the vanilla rule below,
+	// and fast graphics never reaches here because leaves are opaque there
+	// and the generic neighbour-opacity test already culls.
+	//
+	// (i, j, k) is the neighbour's position (beta's shouldSideBeRendered
+	// convention), so this is a single block-id read, no offsets needed.
+	if (Block::leaves != nullptr && block->blockID == Block::leaves->blockID
+		&& accessGetBlockId(i, j, k) == Block::leaves->blockID)
+	{
+		return false;
+	}
 #endif
 	return !accessIsBlockOpaqueCube(i, j, k);
 }
@@ -388,6 +427,31 @@ bool RenderBlocks::renderSimpleOpaqueCubeWii(Block *block, int_t i, int_t j, int
 	wiiFaceZ = k;
 	const bool rendered = renderStandardBlock(block, i, j, k);
 	wiiFaceMaskActive = false;
+	return rendered;
+}
+#endif
+
+#if PLATFORM_3DS
+bool RenderBlocks::renderSimpleOpaqueCube3ds(Block *block, int_t i, int_t j, int_t k, unsigned char faceMask)
+{
+	// Same contract as the Wii/PS2 variants: emit only the faces the caller
+	// computed as exposed (faceMask), standard lighting path otherwise.
+	if (block == nullptr || faceMask == 0)
+		return false;
+
+	block->setBlockBoundsBasedOnState(blockAccess, i, j, k);
+	const bool unitBounds = block->minX == 0.0 && block->minY == 0.0 && block->minZ == 0.0 &&
+		block->maxX == 1.0 && block->maxY == 1.0 && block->maxZ == 1.0;
+	if (!unitBounds)
+		return renderBlockByRenderType(block, i, j, k);
+
+	dsFaceMask = faceMask;
+	dsFaceMaskActive = true;
+	dsFaceX = i;
+	dsFaceY = j;
+	dsFaceZ = k;
+	const bool rendered = renderStandardBlock(block, i, j, k);
+	dsFaceMaskActive = false;
 	return rendered;
 }
 #endif

@@ -74,7 +74,6 @@ void GuiTexturePacks::initGui()
 {
 	StringTranslate *stringtranslate = StringTranslate::getInstance();
 	screenTitle = "Texture Pack Manager";
-
 	mc->texturePackList->updateAvailableTexturePacks();
 	initialPack = mc->texturePackList->getSelectedTexturePack();
 

@@ -1,10 +1,20 @@
 #include "EntityRenderer.h"
+#if defined(CTR_PLATFORM)
+#include "legacy/LegacyPanorama.h"
+#include "legacy/LegacySceneState.h"
+#endif
 #if PLATFORM_PS2
-#include "ps2/minecraft/Ps2WeatherMath.h"
 #include "ps2/diagnostics/Ps2OptimizationValidation.h"
 #if MC_LOG_LEVEL >= 2
 #include "platform/Log.h"
 #endif
+#endif
+#if PLATFORM_PS2 || PLATFORM_3DS
+// Shared console weather math: bounded float phases instead of per-column
+// software-double Gaussian sampling. Lives under ps2/ because that is where
+// it was proven; the 3DS takes it unchanged, the same way the HUD signature
+// policy under pc/ serves three platforms.
+#include "ps2/minecraft/Ps2WeatherMath.h"
 #endif
 #include "Minecraft.h"
 #include "Gui.h"
@@ -1183,7 +1193,7 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
     {
         WorldInfo *worldInfo = settingsWorld->getWorldInfo();
         if (!Config::isWeatherEnabled() && worldInfo != nullptr
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_3DS
             // Local weather simulation settings must not clear server rain.
             // Rain/snow and splash visibility have separate rendering options.
             && !settingsWorld->multiplayerWorld
@@ -1329,10 +1339,26 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
             }
         }
 #endif
+#if PLATFORM_PC
+        // Desktop reads both: the twin-stick right stick above and the classic
+        // mouse queue here. The mouse branch below only compiles where the
+        // direct pad camera is off, so without this copy PC mouse-look is
+        // compiled out entirely (grab, events and deltas all fine, camera
+        // frozen). Consoles keep their single path each -- untouched.
+        mc->mouseHelper->mouseXYChange();
+        {
+            float sensitivity = mc->gameSettings->mouseSensitivity * 0.6f + 0.2f;
+            float sensitivityCubed = sensitivity * sensitivity * sensitivity * PLATFORM_MOUSE_CAMERA_SCALE;
+            float deltaX = (float)mc->mouseHelper->deltaX * sensitivityCubed;
+            float deltaY = (float)mc->mouseHelper->deltaY * sensitivityCubed;
+            int invertMultiplier = mc->gameSettings->invertMouse ? -1 : 1;
+            mc->thePlayer->turnEntity(deltaX, deltaY * (float)invertMultiplier);
+        }
+#endif
 #else
         mc->mouseHelper->mouseXYChange();
         float sensitivity = mc->gameSettings->mouseSensitivity * 0.6f + 0.2f;
-        float sensitivityCubed = sensitivity * sensitivity * sensitivity * 8.0f;
+        float sensitivityCubed = sensitivity * sensitivity * sensitivity * PLATFORM_MOUSE_CAMERA_SCALE;
         float deltaX = (float)mc->mouseHelper->deltaX * sensitivityCubed;
         float deltaY = (float)mc->mouseHelper->deltaY * sensitivityCubed;
         int invertMultiplier = mc->gameSettings->invertMouse ? -1 : 1;
@@ -1342,7 +1368,7 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
         mc->mouseHelper->mouseXYChange();
         
         float sensitivity = mc->gameSettings->mouseSensitivity * 0.6f + 0.2f;
-        float sensitivityCubed = sensitivity * sensitivity * sensitivity * 8.0f;
+        float sensitivityCubed = sensitivity * sensitivity * sensitivity * PLATFORM_MOUSE_CAMERA_SCALE;
         
         float deltaX = (float)mc->mouseHelper->deltaX * sensitivityCubed;
         float deltaY = (float)mc->mouseHelper->deltaY * sensitivityCubed;
@@ -1392,7 +1418,16 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
     }
     // [FIX CRÍTICO WII] Prevenir división por cero si fpsLimitChar es '\0' (0).
     // Si limitFramerate es 0 (ilimitado) o tiene un valor anómalo, establecemos 120L para evitar congelamiento fatal en PowerPC.
-    const long limitFps = (fpsLimitChar > '\0') ? static_cast<long>(fpsLimitChar) : 120L;
+    long limitFps = (fpsLimitChar > '\0') ? static_cast<long>(fpsLimitChar) : 120L;
+
+    // Dynamic-FPS shape: an inactive (unfocused) window renders at a
+    // background cap no matter what the Performance setting says, so an
+    // alt-tabbed game stops burning CPU/GPU on frames nobody sees. Ticks
+    // keep running on wall-clock time; only presentation is throttled.
+    // Consoles always report active (their Display::isActive returns true),
+    // so this only ever bites on desktop.
+    if (!lwjgl::Display::isActive() && limitFps > 10L)
+        limitFps = 10L;
     
     if (mc->theWorld != nullptr)
     {
@@ -1439,6 +1474,23 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
                 platformProfileDrawCategory(PlatformDrawCategory::Gui, hudDrawStart);
 #endif
             }
+
+            // Dynamic-FPS presentation throttle (world branch): same sleep
+            // shape as the menu branch below, so an inactive window holds
+            // ~10 fps here too. The mesh budget above (targetTime) is left
+            // exactly as the Performance setting says -- throttling here is
+            // purely presentational, and doing fewer frames already cuts the
+            // per-second meshing cost with it.
+            if (!lwjgl::Display::isActive())
+            {
+                int64_t backgroundSleepMs = (field_28133_I + (int64_t)(1000000000LL / 10L) -
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now().time_since_epoch()).count()) / 1000000LL;
+                if (backgroundSleepMs < 0)
+                    backgroundSleepMs += 10;
+                if (backgroundSleepMs > 0 && backgroundSleepMs < 500)
+                    PlatformCompat::delay((uint32_t)backgroundSleepMs);
+            }
         }
     }
     else
@@ -1452,7 +1504,7 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
         
         setupOverlayRendering();
         
-        if (mc->gameSettings->limitFramerate == 2)
+        if (mc->gameSettings->limitFramerate == 2 || !lwjgl::Display::isActive())
         {
             int64_t sleepTime = (field_28133_I + (int64_t)(1000000000LL / limitFps) - 
                                 std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -1492,19 +1544,86 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
 #if PLATFORM_PS2
         ps2SetMenuPad(mc->isScreenOwnedByPlayer2() ? 1 : 0);
 #endif
-        mc->currentScreen->drawScreen(scaledMouseX, scaledMouseY, partialTicks);
+        GuiScreen *screen = mc->currentScreen;
+#if PLATFORM_3DS
+        // Hover position in the screen's own canvas. The pointer lives in
+        // top-screen pixels, and the canvas on this port is the bottom
+        // panel's 320x240 (GuiScreen::setWorldAndResolution), so scaling by
+        // the ScaledResolution (400x240) would hand drawScreen a position
+        // 1.25x out of range -- and it would disagree with the click path,
+        // which already divides by mc->displayWidth.
+        const int screenMouseX = (mc->displayWidth > 0)
+            ? (mouseX * screen->width) / mc->displayWidth
+            : scaledMouseX;
+        const int screenMouseY = (mc->displayHeight > 0)
+            ? (mouseY * screen->height) / mc->displayHeight
+            : scaledMouseY;
+        // Dual-screen: the screen draws on the bottom LCD unless it manages
+        // the pass itself (GuiMainMenu draws its top half on the top screen
+        // first). Passes must never nest, so the wrapper stops at End and
+        // the keyboard below opens its own.
+#if defined(CTR_PLATFORM)
+        // With no world loaded nothing else paints the top LCD this frame, so
+        // it would keep scanning whatever stale frames the double-buffered
+        // swap left behind (title art, loading frames), visibly mixed with
+        // each other. Give every non-managing screen the same live panorama
+        // backdrop the panel pass draws below, in the full-display projection
+        // setupOverlayRendering installed above. Managing screens paint the
+        // top themselves; screens over a live world keep the world behind
+        // them and are skipped.
+        if (mc->theWorld == nullptr && !screen->managesBottomPanelPass())
+        {
+            legacyDrawPanorama(mc, mc->displayWidth, mc->displayHeight,
+                legacyScenePanoramaTimer(), partialTicks, 0.0f);
+        }
+#endif
+        const bool bottomPanelPass =
+            !screen->managesBottomPanelPass() && renderBottomPanelBegin();
+#if defined(CTR_PLATFORM)
+        if (bottomPanelPass)
+        {
+            // Gameplay sub-screens drew a faint gradient meant to sit over
+            // the paused world; on the panel there is no world behind them
+            // and they read as a bare black void (the options tree showed
+            // exactly that). Every panel screen gets the same panorama
+            // backdrop the title uses; screens that bring their own opaque
+            // background draw over it.
+            legacyDrawPanorama(mc, screen->width, screen->height,
+                legacyScenePanoramaTimer(), partialTicks, 0.0f);
+        }
+#endif
+#else
+        const int screenMouseX = scaledMouseX;
+        const int screenMouseY = scaledMouseY;
+#endif
+        screen->drawScreen(screenMouseX, screenMouseY, partialTicks);
+
+#if PLATFORM_3DS
+        // Particles live in the screen's canvas, so they belong to this
+        // same pass -- a second Begin would clear the screen away first.
+        if (screen->guiParticles != nullptr)
+        {
+            screen->guiParticles->renderParticles(partialTicks);
+        }
+        if (bottomPanelPass)
+        {
+            renderBottomPanelEnd();
+        }
+#endif
 
 #if PLATFORM_HAS_VIRTUAL_KEYBOARD
         // On-screen keyboard overlay (drawn on top of the focused text screen).
         if (VirtualKeyboard::instance().isActive())
             VirtualKeyboard::instance().render(mc->fontRenderer,
-                mc->currentScreen->width, mc->currentScreen->height);
+                screen->width, screen->height);
 #endif
 
-        if (mc->currentScreen != nullptr && mc->currentScreen->guiParticles != nullptr)
+#if !PLATFORM_3DS
+        if (screen != nullptr && screen->guiParticles != nullptr)
         {
-            mc->currentScreen->guiParticles->renderParticles(partialTicks);
+            screen->guiParticles->renderParticles(partialTicks);
         }
+#endif
 #if PLATFORM_PS2
         ps2SetMenuPad(0);
 #endif
@@ -1727,8 +1846,13 @@ void EntityRenderer::renderWorld(float partialTicks, int64_t renderTimeLimitNano
         
         ClippingHelperImpl::getInstance();
         
-        // Renderizar cielo (solo en distancias cortas)
-        if (mc->gameSettings->renderDistance < 2)
+        // Renderizar cielo (solo en distancias cortas). Same condition on
+        // every console now: the PICA fog unit is wired, so the terrain's
+        // streaming edge blends into the clear colour through setupFog the
+        // same way it does on PS2/Wii -- the fogless-era CTR override that
+        // forced this pass on at every distance is gone.
+        const bool renderSkyPass = mc->gameSettings->renderDistance < 2;
+        if (renderSkyPass)
         {
             setupFog(-1, partialTicks);
 #if PLATFORM_PROFILE_RENDER_PHASES
@@ -2303,9 +2427,10 @@ void EntityRenderer::renderRainSnow(float partialTicks)
                 const float dz = static_cast<float>(z - 16);
                 const float length = MathHelper::sqrt_float(dx * dx + dz * dz);
                 const int_t index = z << 5 | x;
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_3DS
                 // The camera column has dx=dz=0. Never submit NaN vertices to
-                // VU/GS clipping: they can become screen-spanning primitives.
+                // console-GPU clipping: they can become screen-spanning
+                // primitives.
                 rainXCoords[index] = length > 0.0f ? -dz / length : 1.0f;
                 rainYCoords[index] = length > 0.0f ? dx / length : 0.0f;
 #else
@@ -2336,6 +2461,14 @@ void EntityRenderer::renderRainSnow(float partialTicks)
 #else
     renderBindTexture(mc->renderEngine->getTexture("/environment/snow.png"));
 #endif
+#if PLATFORM_3DS
+    // The same curtain rule as PS2, for a worse victim here: the cloud layer
+    // draws right after this pass (see the renderWorld order above), and the
+    // curtains are the nearest geometry in the frame. With depth writes on
+    // they punched per-frame holes in the clouds -- the sky flickered the
+    // whole time it rained. Rain must shade the frame, never occlude it.
+    renderDepthMask(false);
+#endif
 
 #if PLATFORM_FLOAT_VERTEX_MATH
     const float renderPosX = static_cast<float>(entity->lastTickPosX) +
@@ -2350,8 +2483,9 @@ void EntityRenderer::renderRainSnow(float partialTicks)
     const double renderPosZ = entity->lastTickPosZ + (entity->posZ - entity->lastTickPosZ) * static_cast<double>(partialTicks);
 #endif
     const int_t interpolatedY = MathHelper::floor_double(renderPosY);
-#if PLATFORM_PS2
-    const int_t range = PS2_RAIN_SNOW_RENDER_RANGE;
+#if PLATFORM_RAIN_SNOW_RENDER_RANGE >= 0
+    // Console-pinned range; see the knob in PlatformGameTuning.h.
+    const int_t range = PLATFORM_RAIN_SNOW_RENDER_RANGE;
 #else
     const int_t range = Config::isRainFancy() ? 10 : 5;
 #endif
@@ -2364,7 +2498,7 @@ void EntityRenderer::renderRainSnow(float partialTicks)
         Ps2OptimizationValidation::weatherDrawEnd(bytesDrawn);
     };
 #endif
-#if !PLATFORM_PS2
+#if !PLATFORM_PS2 && !PLATFORM_3DS
     const float weatherTime = static_cast<float>(rendererUpdateCount) + partialTicks;
 #endif
 
@@ -2408,7 +2542,7 @@ void EntityRenderer::renderRainSnow(float partialTicks)
                                                        JavaArithmetic::intMul(x, 45238971));
             const int_t zSeed = JavaArithmetic::intAdd(JavaArithmetic::intMul(zSquared, 418711),
                                                        JavaArithmetic::intMul(z, 13761));
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_3DS
             const unsigned int weatherSeed = ps2WeatherHash(static_cast<unsigned int>(xSeed ^ zSeed));
             const float dx = static_cast<float>(x) + 0.5f - renderPosX;
             const float dz = static_cast<float>(z) + 0.5f - renderPosZ;
@@ -2440,7 +2574,7 @@ void EntityRenderer::renderRainSnow(float partialTicks)
                     tessellator->startDrawingQuads();
                 }
 
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_3DS
                 const float textureOffset = ps2RainOffset(rendererUpdateCount, partialTicks, weatherSeed);
 #else
                 const int_t animationSeed = JavaArithmetic::intAdd(
@@ -2450,7 +2584,7 @@ void EntityRenderer::renderRainSnow(float partialTicks)
                     ((static_cast<float>(animationSeed & 31) + partialTicks) / 32.0f) *
                     (3.0f + random.nextFloat());
 #endif
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_3DS
                 const float opacity = ps2WeatherOpacity(distanceSquared, rainStrength, false);
 #elif PLATFORM_FLOAT_VERTEX_MATH
                 const float dx = static_cast<float>(
@@ -2471,7 +2605,7 @@ void EntityRenderer::renderRainSnow(float partialTicks)
                 const float maxV = static_cast<float>(maxY) / 4.0f + textureOffset;
 
                 tessellator->setBrightness(world->getLightBrightnessForSkyBlocks(x, brightnessY, z, 0));
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_3DS
                 tessellator->setColorRGBA_F(1.0f, 1.0f, 1.0f, opacity);
 #else
                 tessellator->setColorRGBA_F(1.0f, 1.0f, 1.0f,
@@ -2507,7 +2641,7 @@ void EntityRenderer::renderRainSnow(float partialTicks)
                     tessellator->startDrawingQuads();
                 }
 
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_3DS
                 // Bounded periodic motion replaces per-column software-double
                 // Gaussian sampling. Integral wrap distances keep UVs continuous.
                 const float phase = (static_cast<float>(rendererUpdateCount & 2047) + partialTicks) / 2048.0f;
@@ -2545,7 +2679,7 @@ void EntityRenderer::renderRainSnow(float partialTicks)
                 const int_t packedLight = world->getLightBrightnessForSkyBlocks(x, brightnessY, z, 0);
 
                 tessellator->setBrightness((packedLight * 3 + 15728880) / 4);
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_3DS
                 tessellator->setColorRGBA_F(1.0f, 1.0f, 1.0f, opacity);
 #else
                 tessellator->setColorRGBA_F(1.0f, 1.0f, 1.0f,
@@ -2583,7 +2717,7 @@ void EntityRenderer::renderRainSnow(float partialTicks)
     renderEnable(RenderCapability::CullFace);
     renderDisable(RenderCapability::Blend);
     renderAlphaFunc(RenderCompare::Greater, 0.1f);
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_3DS
     renderDepthMask(true);
 #endif
     disableLightmap(static_cast<double>(partialTicks));
@@ -2662,6 +2796,12 @@ void EntityRenderer::updateFogColor(float partialTicks)
     fogColorRed += (skyR - fogColorRed) * fogDistanceFactor;
     fogColorGreen += (skyG - fogColorGreen) * fogDistanceFactor;
     fogColorBlue += (skyB - fogColorBlue) * fogDistanceFactor;
+
+    // No CTR special case anymore: the PICA fog unit is wired (see the
+    // renderFog* implementations in RenderAPI_CTR_3DS.cpp), so the fog
+    // machinery blends the terrain's streaming edge into this colour on
+    // the 3DS exactly as it does on every other platform, and the vanilla
+    // clear/fog colour serves unchanged. The stages below still shape it.
 
     const float rainStrength = world->getRainStrength(partialTicks);
     if (rainStrength > 0.0f)

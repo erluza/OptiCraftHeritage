@@ -67,6 +67,18 @@ public:
 namespace Display
 {
 
+namespace detail
+{
+
+#if !defined(PS2_PLATFORM) && !defined(WII_PLATFORM) && !defined(CTR_PLATFORM)
+// Called by the GLFW close callback (pc/lwjgl/GlfwEvents.cpp) when the user
+// tries to close the window; the game observes it through isCloseRequested()
+// and owns the shutdown path itself, like the old SDL_QUIT handling.
+void requestClose();
+#endif
+
+}
+
 // Display functions
 void setDisplayMode(const DisplayMode &display_mode);
 DisplayMode getDisplayMode();
@@ -77,6 +89,10 @@ void setFullscreen(bool fullscreen);
 bool isCloseRequested();
 bool isVisible();
 bool isActive();
+
+// True while the window is iconified (taskbar-docked). Desktop-only state:
+// the console backends report false forever, like isActive().
+bool isMinimized();
 
 void processMessages();
 

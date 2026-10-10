@@ -42,6 +42,10 @@ LegacyHeritageOptions::LegacyHeritageOptions(GuiScreen *parent, GameSettings *se
     : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), nameField(nullptr), legacyUiCheckbox(nullptr),
       legacyLookCheckbox(nullptr), autoJumpCheckbox(nullptr), legacyCraftingCheckbox(nullptr), legacyCreativeCheckbox(nullptr),
       alternativeControlsCheckbox(nullptr)
+#if defined(CTR_PLATFORM)
+      , faceCameraCheckbox(nullptr), touchMapCheckbox(nullptr), touchCoordsCheckbox(nullptr),
+      pocketTouchCheckbox(nullptr), toggleShiftCheckbox(nullptr), touchHudSwapCheckbox(nullptr)
+#endif
 {
 }
 

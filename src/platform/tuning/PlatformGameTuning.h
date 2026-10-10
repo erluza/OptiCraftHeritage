@@ -36,6 +36,9 @@
 #  define PLATFORM_AUTOSAVE_PERIOD_TICKS                40
 // Runtime incremental saves stay small on PS2 to avoid long synchronous I/O stalls.
 #  define PLATFORM_INCREMENTAL_CHUNK_SAVE_LIMIT         2
+// Unbounded by default: only the 3DS overrides it (see DsWorldTuning.h). 0
+// means no cap, the behaviour every console has shipped so far.
+#  define PLATFORM_PENDING_SAVE_QUEUE_BYTES             0
 #  define PLATFORM_MESH_BUDGET                          1
 #  define PLATFORM_MIN_RENDERER_UPDATES_PER_FRAME       PS2_MIN_RENDERER_UPDATES_PER_FRAME
 #  define PLATFORM_MESH_WAIT_FOR_PENDING_SOURCES        PS2_MESH_WAIT_FOR_PENDING_SOURCES
@@ -52,6 +55,10 @@
 #  define PLATFORM_CHUNK_BUILD_BLOCKS_PER_STEP          PS2_CHUNK_BUILD_BLOCKS_PER_STEP
 #  define PLATFORM_RENDERER_UPDATE_CANDIDATES_PER_FRAME PS2_RENDERER_UPDATE_CANDIDATES_PER_FRAME
 #  define PLATFORM_CULL_MISSING_CHUNK_BOUNDARY_FACES     PS2_CULL_MISSING_CHUNK_BOUNDARY_FACES
+// moreculling/Sodium-style leaves culling (see RenderBlocks::shouldRenderFace):
+// fancy foliage stops emitting its interior leaf-against-leaf faces. On
+// consoles those invisible quads are pure mesh memory and draw cost.
+#  define PLATFORM_FANCY_LEAVES_FACE_CULLING             1
 #  define PLATFORM_SKIP_ENCLOSED_OPAQUE_CUBES            PS2_SKIP_ENCLOSED_OPAQUE_CUBES
 #  define PLATFORM_FAST_SIMPLE_CUBE_RENDER                PS2_FAST_SIMPLE_CUBE_RENDER
 #  define PLATFORM_CPU_SECTION_OCCLUSION                  PS2_CPU_SECTION_OCCLUSION
@@ -76,6 +83,7 @@
 #  define PLATFORM_MAX_PARTICLES_PER_LAYER              PS2_MAX_PARTICLES_PER_LAYER
 #  define PLATFORM_RANDOM_DISPLAY_PROBES                PS2_RANDOM_DISPLAY_PROBES
 #  define PLATFORM_SKIP_RAIN_SNOW                       PS2_SKIP_RAIN_SNOW
+#  define PLATFORM_RAIN_SNOW_RENDER_RANGE               PS2_RAIN_SNOW_RENDER_RANGE
 #  define PLATFORM_SKIP_CLOUDS                          PS2_SKIP_CLOUDS
 #  define PLATFORM_SKIP_BLOCK_SELECTION_BOX             PS2_SKIP_BLOCK_SELECTION_BOX
 #  define PLATFORM_ENABLE_BLOCK_RAYTRACE                PS2_ENABLE_BLOCK_RAYTRACE
@@ -104,6 +112,13 @@
 #  define PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR PS2_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR
 #  define PLATFORM_LIMIT_ENTITY_RENDER_DISTANCE           1
 #  define PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS            PS2_ENTITY_RENDER_RADIUS_BLOCKS
+// EntityCulling-style occlusion culling for the entity pass (see
+// platform/world/EntityOcclusionCache.h). The PS2's animated-model
+// submission is expensive enough that skipping mobs hidden behind
+// terrain pays for a budgeted ray cast several times over.
+#  define PLATFORM_ENTITY_OCCLUSION_CULLING              1
+#  define PLATFORM_ENTITY_OCCLUSION_RAYCASTS_PER_FRAME   8
+#  define PLATFORM_ENTITY_OCCLUSION_RECHECK_FRAMES       15
 #  define PLATFORM_SHEEP_WOOL_LOD_DISTANCE_SQ            PS2_SHEEP_WOOL_LOD_DISTANCE_SQ
 #  define PLATFORM_LIMIT_ENTITY_PUSH_COLLISIONS           1
 #  define PLATFORM_ENTITY_PUSH_COLLISION_RADIUS_BLOCKS   PS2_ENTITY_PUSH_COLLISION_RADIUS_BLOCKS
@@ -219,6 +234,10 @@
 #  define PLATFORM_FAST_CHUNK_BLOCK_READS                PS2_FAST_CHUNK_BLOCK_READS
 #  define PLATFORM_FAST_BLOCK_COUNT_SCAN                 1
 #  define PLATFORM_MP_DEFERRED_CHUNKS                    PS2_MP_DEFERRED_CHUNKS
+// Bounded-console MP clients keep this on even where the deferred pipeline
+// is rolled back: it is the eviction half (WorldClient::trimClientChunkCache)
+// that keeps a server-driven chunk map inside PLATFORM_CHUNK_UNLOAD_RADIUS.
+#  define PLATFORM_MP_BOUNDED_CHUNK_CACHE               1
 #  define PLATFORM_MP_COMPRESSED_CHUNK_CACHE_BYTES       PS2_MP_COMPRESSED_CHUNK_CACHE_BYTES
 #  define PLATFORM_MP_CHUNK_PROMOTIONS_PER_TICK          PS2_MP_CHUNK_PROMOTIONS_PER_TICK
 #  define PLATFORM_MP_MAX_DEFERRED_CHUNKS                PS2_MP_MAX_DEFERRED_CHUNKS
@@ -255,6 +274,10 @@
 #  define PLATFORM_AUTOSAVE_PERIOD_TICKS                (PLATFORM_PSP ? 200 : 40)
 // Release 1.2.5 saves at most 24 dirty chunks during an incremental save.
 #  define PLATFORM_INCREMENTAL_CHUNK_SAVE_LIMIT         (PLATFORM_PSP ? 2 : 24)
+// Unbounded by default; the 3DS caps it (DsWorldTuning.h) because every
+// queued chunk owns a full uncompressed NBT buffer until the IO worker
+// consumes it, and on a 64 MB console a burst can outpace the worker.
+#  define PLATFORM_PENDING_SAVE_QUEUE_BYTES             0
 // Whether chunk meshing is bounded per frame. Off on the desktop, where
 // EntityRenderer's own time-limited retry loop is the budget and there is plenty
 // of headroom to overshoot it.
@@ -286,6 +309,11 @@
 #  define PLATFORM_FAST_SIMPLE_CUBE_RENDER                (PLATFORM_PSP ? 1 : 0)
 #  define PLATFORM_CPU_SECTION_OCCLUSION                  0
 #  define PLATFORM_CULL_MISSING_CHUNK_BOUNDARY_FACES     0
+// moreculling/Sodium-style leaves culling (see RenderBlocks::
+// shouldRenderFace). Modern desktop keeps the exact beta-fancy look (every
+// interior foliage face emitted); the low-end PC profile takes the console
+// trade instead, same as it does for the other geometry knobs above.
+#  define PLATFORM_FANCY_LEAVES_FACE_CULLING             (PLATFORM_PC_LEGACY ? 1 : 0)
 #  define PLATFORM_CHUNK_BUILD_BUDGET_MS                (PLATFORM_PC_LEGACY ? PC_LEGACY_CHUNK_BUILD_BUDGET_MS : (PLATFORM_PSP ? 4 : 0))
 #  define PLATFORM_CHUNK_BUILD_STEP_US                  (PLATFORM_PC_LEGACY ? PC_LEGACY_CHUNK_BUILD_STEP_US : 0)
 #  define PLATFORM_CHUNK_BUILD_TIME_CHECK_BLOCKS        32
@@ -309,6 +337,12 @@
 #  define PLATFORM_MAX_PARTICLES_PER_LAYER              (PLATFORM_PSP ? 128 : 4000)
 #  define PLATFORM_RANDOM_DISPLAY_PROBES                (PLATFORM_PSP ? 64 : 1000)
 #  define PLATFORM_SKIP_RAIN_SNOW                       (PLATFORM_PC_LEGACY ? PC_LEGACY_SKIP_RAIN_SNOW : (PLATFORM_PSP ? 1 : 0))
+// Rain/snow column sweep radius around the camera, in blocks per axis.
+// -1 keeps the vanilla behaviour (10 when rain is fancy, 5 otherwise);
+// consoles pin a fixed range instead (PS2 ships 4) because every column in
+// the sweep pays a biome probe, a sky-light lookup and -- in the falling
+// half -- the tessellation and RNG work, and fog hides the far half anyway.
+#  define PLATFORM_RAIN_SNOW_RENDER_RANGE               -1
 #  define PLATFORM_SKIP_CLOUDS                          (PLATFORM_PSP ? 1 : 0)
 #  define PLATFORM_SKIP_BLOCK_SELECTION_BOX             0
 #  define PLATFORM_ENABLE_BLOCK_RAYTRACE                1
@@ -339,6 +373,13 @@
 #  define PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR 1
 #  define PLATFORM_LIMIT_ENTITY_RENDER_DISTANCE           (PLATFORM_PC_LEGACY ? PC_LEGACY_LIMIT_ENTITY_RENDER_DISTANCE : (PLATFORM_PSP ? 1 : 0))
 #  define PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS            (PLATFORM_PC_LEGACY ? PC_LEGACY_ENTITY_RENDER_RADIUS_BLOCKS : (PLATFORM_PSP ? 32.0f : 1.0e9f))
+// EntityCulling-style occlusion culling for the entity pass (see
+// platform/world/EntityOcclusionCache.h). Modern desktop ships it on; the
+// legacy PC profile keeps it off until it gets its own hardware pass, so
+// the knob exists there but defaults to zero.
+#  define PLATFORM_ENTITY_OCCLUSION_CULLING              (PLATFORM_PC_LEGACY ? 0 : 1)
+#  define PLATFORM_ENTITY_OCCLUSION_RAYCASTS_PER_FRAME   (PLATFORM_PC_LEGACY ? 8 : 16)
+#  define PLATFORM_ENTITY_OCCLUSION_RECHECK_FRAMES       (PLATFORM_PC_LEGACY ? 15 : 10)
 // Sheep wool pass cut-off (console only, see the PS2 table). 0 off.
 #  define PLATFORM_SHEEP_WOOL_LOD_DISTANCE_SQ            (PLATFORM_PSP ? 256.0f : 0.0f)
 #  define PLATFORM_LIMIT_ENTITY_PUSH_COLLISIONS           (PLATFORM_PC_LEGACY ? PC_LEGACY_LIMIT_ENTITY_PUSH_COLLISIONS : (PLATFORM_PSP ? 1 : 0))
@@ -505,6 +546,9 @@
 #  define PLATFORM_FAST_CHUNK_BLOCK_READS                (PLATFORM_PC_LEGACY ? PC_LEGACY_FAST_CHUNK_BLOCK_READS : (PLATFORM_PSP ? 1 : 0))
 #  define PLATFORM_FAST_BLOCK_COUNT_SCAN                 (PLATFORM_PC_LEGACY ? PC_LEGACY_FAST_BLOCK_COUNT_SCAN : (PLATFORM_PSP ? 1 : 0))
 #  define PLATFORM_MP_DEFERRED_CHUNKS                    0
+// Desktop keeps an unbounded client chunk map: RAM is not the constraint
+// there. Consoles override this to 1 in their tuning headers.
+#  define PLATFORM_MP_BOUNDED_CHUNK_CACHE               0
 #  define PLATFORM_MP_COMPRESSED_CHUNK_CACHE_BYTES       0u
 #  define PLATFORM_MP_CHUNK_PROMOTIONS_PER_TICK          0
 #  define PLATFORM_MP_MAX_DEFERRED_CHUNKS                768u

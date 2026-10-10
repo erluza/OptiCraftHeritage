@@ -30,7 +30,11 @@ void GuiVideoSettings::initGui()
 	// HD textures which are out of this port's scope. AO_LEVEL (OptiFine slider)
 	// replaces the vanilla AMBIENT_OCCLUSION toggle, as in OptiFine.
 	EnumOptions *shownOptions[] = {
+#if !defined(CTR_PLATFORM)
+		// Fancy Graphics is hidden on 3DS (black screen); LegacyVideoOptions hides
+		// its checkbox the same way.
 		EnumOptions::GRAPHICS,        // k
+#endif
 		EnumOptions::RENDER_DISTANCE_FINE, // OptiFine fine-distance slider
 		EnumOptions::AO_LEVEL,        // OptiFine smooth-lighting slider
 		EnumOptions::FRAMERATE_LIMIT, // i
@@ -38,9 +42,28 @@ void GuiVideoSettings::initGui()
 		EnumOptions::VIEW_BOBBING,    // f
 		EnumOptions::GUI_SCALE,       // m
 		EnumOptions::ADVANCED_OPENGL, // h
+		// Fog is live on every console again: the PICA200 fog unit is wired
+		// (RenderAPI_CTR_3DS implements the fog calls, DsRender.cpp builds
+		// the depth-indexed LUT), so both fog controls drive real values on
+		// the 3DS too. Fancy fog itself stays a desktop shader feature
+		// (renderSupportsFeature reports it unsupported), so there the Fog
+		// button cycles Fast <-> OFF.
 		EnumOptions::FOG_FANCY,
-		EnumOptions::FOG_START,
+		EnumOptions::FOG_START
+#if !defined(CTR_PLATFORM)
+		,
+		// Brightness (ofBrightness) reaches the picture through the
+		// lightBrightnessTable/lightmap, which the 3DS's mesh-baked
+		// lighting never re-reads once a section is built -- and nothing
+		// invalidates the meshes when the table changes, so the slider has
+		// no visible effect on the 3DS.
 		EnumOptions::BRIGHTNESS
+#else
+		// BRIGHTNESS stays hidden on the 3DS: the slider writes a table the
+		// mesh-baked lighting never re-reads. (The fog entries above used
+		// to hide here with it, back when the backend's fog calls were
+		// stubs and the controls would have been offered dead.)
+#endif
 	};
 
 	StringTranslate *tr = StringTranslate::getInstance();
