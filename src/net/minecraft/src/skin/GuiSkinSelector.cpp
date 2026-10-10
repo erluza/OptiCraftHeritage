@@ -140,28 +140,32 @@ void GuiSkinSelector::initGui()
     }
 
     // Dialog layout sizing
+    const bool isLowRes = (height <= 240);
     dialogWidth = std::min<int_t>(width - 16, 384);
-    dialogHeight = std::min<int_t>(height - 48, 172);
+    dialogHeight = isLowRes ? 148 : std::min<int_t>(height - 48, 172);
     dialogLeft = (width - dialogWidth) / 2;
-    dialogTop = 12;
+    dialogTop = isLowRes ? 6 : 12;
 
     leftPanelWidth = dialogWidth * 30 / 100;
     rightPanelX = dialogLeft + leftPanelWidth + 4;
     rightPanelWidth = dialogWidth - leftPanelWidth - 4;
 
     carouselCenterX = rightPanelX + rightPanelWidth / 2;
-    nameplateHeight = 20;
-    nameplateY = dialogTop + dialogHeight - nameplateHeight - 8;
-    carouselGroundY = nameplateY - 6;
+    nameplateHeight = isLowRes ? 17 : 20;
+    nameplateY = dialogTop + dialogHeight - nameplateHeight - (isLowRes ? 5 : 8);
+    carouselGroundY = nameplateY - (isLowRes ? 4 : 6);
 
     // Tabs in left panel (placed below pack cover art)
     const int_t packBtnX = dialogLeft + 6;
     const int_t packBtnW = leftPanelWidth - 12;
-    const int_t tabY = dialogTop + 78;
+    const int_t artSize = std::min<int_t>(leftPanelWidth - 20, isLowRes ? 50 : 60);
+    const int_t artY = dialogTop + (isLowRes ? 6 : 8);
+    const int_t tabY = artY + artSize + (isLowRes ? 6 : 10);
+    const int_t tabH = isLowRes ? 16 : 18;
 
     std::string defBase = isEs ? "Skins Originales" : "Default Skins";
     std::string defLabel = (currentPackIndex == 0) ? ("> " + defBase + " <") : defBase;
-    buttonTabDefault = new GuiButton(BUTTON_ID_TAB_DEFAULT, packBtnX, tabY, packBtnW, 18, defLabel);
+    buttonTabDefault = new GuiButton(BUTTON_ID_TAB_DEFAULT, packBtnX, tabY, packBtnW, tabH, defLabel);
     controlList.push_back(buttonTabDefault);
 
     if (SkinManager::getPackCount() > 1)
@@ -170,7 +174,7 @@ void GuiSkinSelector::initGui()
         std::string customLabel = customBase + " (" + std::to_string(SkinManager::getSkinCountForPack(1)) + ")";
         if (currentPackIndex == 1)
             customLabel = "> " + customLabel + " <";
-        buttonTabCustom = new GuiButton(BUTTON_ID_TAB_CUSTOM, packBtnX, tabY + 22, packBtnW, 18, customLabel);
+        buttonTabCustom = new GuiButton(BUTTON_ID_TAB_CUSTOM, packBtnX, tabY + tabH + (isLowRes ? 3 : 4), packBtnW, tabH, customLabel);
         controlList.push_back(buttonTabCustom);
     }
     else
@@ -178,10 +182,10 @@ void GuiSkinSelector::initGui()
         buttonTabCustom = nullptr;
     }
 
-    // Bottom action buttons
-    const int_t btnY = dialogTop + dialogHeight + 4;
-    const int_t p2BtnWidth = 140;
-    const int_t p2BtnHeight = 18;
+    // Bottom action buttons - properly sized and placed well above controller HUD
+    const int_t btnY = dialogTop + dialogHeight + (isLowRes ? 3 : 4);
+    const int_t p2BtnWidth = isLowRes ? 118 : 140;
+    const int_t p2BtnHeight = isLowRes ? 16 : 18;
     const int_t p2BtnX = dialogLeft + dialogWidth - p2BtnWidth;
 
     if (!isPlayer2Skin)
@@ -196,15 +200,15 @@ void GuiSkinSelector::initGui()
         buttonPlayer2Skin = nullptr;
     }
 
-    const int_t loadBtnWidth = 85;
-    const int_t loadBtnX = (buttonPlayer2Skin != nullptr) ? (p2BtnX - loadBtnWidth - 5) : (dialogLeft + dialogWidth - loadBtnWidth);
+    const int_t loadBtnWidth = isLowRes ? 78 : 85;
+    const int_t loadBtnX = (buttonPlayer2Skin != nullptr) ? (p2BtnX - loadBtnWidth - 4) : (dialogLeft + dialogWidth - loadBtnWidth);
     std::string loadBtnText = isEs ? "Cargar Skins" : "Load Skins";
     buttonLoadSkins = new GuiButton(BUTTON_ID_LOAD_SKINS, loadBtnX, btnY, loadBtnWidth, p2BtnHeight, loadBtnText);
     controlList.push_back(buttonLoadSkins);
 
     if (currentPackIndex == 1 && !SkinManager::getCustomSkins().empty())
     {
-        const int_t delBtnWidth = 85;
+        const int_t delBtnWidth = isLowRes ? 78 : 85;
         std::string delBtnText = isEs ? "Eliminar Skin" : "Delete Skin";
         buttonDeleteSkin = new GuiButton(BUTTON_ID_DELETE_SKIN, dialogLeft, btnY, delBtnWidth, p2BtnHeight, delBtnText);
         controlList.push_back(buttonDeleteSkin);
@@ -791,9 +795,10 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
     drawInsetPanel(leftX1, leftY1, leftX2, leftY2, 0xD0101010);
 
     // Pack artwork container (square)
-    const int_t artSize = std::min<int_t>(leftPanelWidth - 20, 60);
+    const bool isLowRes = (height <= 240);
+    const int_t artSize = std::min<int_t>(leftPanelWidth - 20, isLowRes ? 50 : 60);
     const int_t artX = leftX1 + (leftPanelWidth - artSize) / 2;
-    const int_t artY = leftY1 + 8;
+    const int_t artY = leftY1 + (isLowRes ? 6 : 8);
     drawInsetPanel(artX - 1, artY - 1, artX + artSize + 1, artY + artSize + 1, 0xFF000000);
 
     // Draw pack cover art
@@ -866,7 +871,8 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
                 continue;
 
             // Scale factor based on distance from center
-            float scale = 3.4f - 1.05f * std::min(dist, 2.0f);
+            const float baseScale = isLowRes ? 2.85f : 3.4f;
+            float scale = baseScale - 0.95f * std::min(dist, 2.0f);
             if (scale < 1.0f) scale = 1.0f;
 
             float alpha = 1.0f - 0.20f * std::min(dist, 2.0f);
@@ -903,7 +909,7 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
     }
 
     // Keep the upstream skin actions while sharing the platform icon/fallback renderer.
-    const int_t footerY = height - 13;
+    const int_t footerY = height - (isLowRes ? 11 : 13);
 #if PLATFORM_PS2
     const std::string buttons[] = {"Cross", "Circle", "Triangle", "Square"};
     const std::string actions[] = {uiText("Select"), uiText("Back"), uiText("Load"), uiText("Delete")};

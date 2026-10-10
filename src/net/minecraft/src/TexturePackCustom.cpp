@@ -2,14 +2,158 @@
 #include "TexturePackCustom.h"
 #include "java/String.h"
 #include "java/BufferedImage.h"
+#include "unzip.h"
 
 #include <iostream>
 #include <algorithm>
 #include <fstream>
 #include <sstream>
+#include <vector>
+#include <cstdio>
+#include <cstring>
+#include <streambuf>
+#include <istream>
 #include "Minecraft.h"
 #include "RenderEngine.h"
 #include "platform/RenderAPI.h"
+
+static std::string resolveZipPath(const std::string &path)
+{
+	std::vector<std::string> candidates;
+	candidates.push_back(path);
+
+	size_t colon = path.find(':');
+	if (colon != std::string::npos)
+	{
+		std::string scheme = path.substr(0, colon + 1);
+		std::string rest = path.substr(colon + 1);
+		while (!rest.empty() && (rest.front() == '/' || rest.front() == '\\'))
+			rest.erase(rest.begin());
+
+		std::string restSlash = rest;
+		for (char &c : restSlash) if (c == '\\') c = '/';
+		std::string restBs = rest;
+		for (char &c : restBs) if (c == '/') c = '\\';
+
+		candidates.push_back(scheme + restSlash);
+		candidates.push_back(scheme + "/" + restSlash);
+		candidates.push_back(scheme + "\\" + restBs);
+
+		std::string altScheme = scheme;
+		if (scheme == "mass:") altScheme = "mass0:";
+		else if (scheme == "mass0:") altScheme = "mass:";
+		if (altScheme != scheme)
+		{
+			candidates.push_back(altScheme + restSlash);
+			candidates.push_back(altScheme + "/" + restSlash);
+			candidates.push_back(altScheme + "\\" + restBs);
+		}
+
+		candidates.push_back(restSlash);
+		candidates.push_back("./" + restSlash);
+	}
+	else
+	{
+		std::string slashPath = path;
+		for (char &c : slashPath) if (c == '\\') c = '/';
+		candidates.push_back(slashPath);
+		std::string bsPath = path;
+		for (char &c : bsPath) if (c == '/') c = '\\';
+		candidates.push_back(bsPath);
+		candidates.push_back("./" + slashPath);
+	}
+
+	for (const auto &cand : candidates)
+	{
+		FILE *f = std::fopen(cand.c_str(), "rb");
+		if (f)
+		{
+			unsigned char sig[4];
+			size_t n = std::fread(sig, 1, 4, f);
+			std::fclose(f);
+			if (n >= 2 && sig[0] == 0x50 && sig[1] == 0x4B)
+			{
+				return cand;
+			}
+		}
+	}
+	return path;
+}
+
+class MemoryStreamBuffer : public std::streambuf
+{
+public:
+	MemoryStreamBuffer(char *data, size_t size)
+		: begin_(data), end_(data + size)
+	{
+		setg(begin_, begin_, end_);
+	}
+
+protected:
+	pos_type seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode which = std::ios_base::in) override
+	{
+		if (!(which & std::ios_base::in)) return pos_type(off_type(-1));
+		char *target = nullptr;
+		if (dir == std::ios_base::beg) target = begin_ + off;
+		else if (dir == std::ios_base::cur) target = gptr() + off;
+		else if (dir == std::ios_base::end) target = end_ + off;
+		if (!target || target < begin_ || target > end_) return pos_type(off_type(-1));
+		setg(begin_, target, end_);
+		return pos_type(target - begin_);
+	}
+
+	pos_type seekpos(pos_type sp, std::ios_base::openmode which = std::ios_base::in) override
+	{
+		return seekoff(off_type(sp), std::ios_base::beg, which);
+	}
+
+private:
+	char *begin_;
+	char *end_;
+};
+
+class MemoryInputStream : public std::istream
+{
+public:
+	MemoryInputStream(std::vector<char> &&buffer)
+		: std::istream(&buf_)
+		, storage_(std::move(buffer))
+		, buf_(storage_.data(), storage_.size())
+	{
+	}
+
+private:
+	std::vector<char> storage_;
+	MemoryStreamBuffer buf_;
+};
+
+static bool readZipEntryDirect(unzFile uf, const std::string &entryName, std::vector<char> &out)
+{
+	if (!uf)
+		return false;
+
+	if (unzLocateFile(uf, entryName.c_str(), 2) != UNZ_OK)
+		return false;
+
+	unz_file_info fileInfo;
+	if (unzGetCurrentFileInfo(uf, &fileInfo, nullptr, 0, nullptr, 0, nullptr, 0) != UNZ_OK)
+		return false;
+
+	if (unzOpenCurrentFile(uf) != UNZ_OK)
+		return false;
+
+	out.resize(fileInfo.uncompressed_size);
+	int readBytes = unzReadCurrentFile(uf, out.data(), static_cast<unsigned int>(fileInfo.uncompressed_size));
+	unzCloseCurrentFile(uf);
+
+	if (readBytes < 0)
+	{
+		out.clear();
+		return false;
+	}
+	out.resize(readBytes);
+	return true;
+}
 
 TexturePackCustom::TexturePackCustom(const std::string &file) :
 	texturePackZipFile(nullptr),
@@ -17,10 +161,14 @@ TexturePackCustom::TexturePackCustom(const std::string &file) :
 	texturePackThumbnail(nullptr),
 	texturePackFile(file)
 {
-	texturePackFileName = file;
+	size_t lastSep = file.find_last_of("/\\");
+	texturePackFileName = (lastSep != std::string::npos) ? file.substr(lastSep + 1) : file;
 }
 
-TexturePackCustom::~TexturePackCustom() = default;
+TexturePackCustom::~TexturePackCustom()
+{
+	closeTexturePackFile();
+}
 
 std::string TexturePackCustom::truncateString(const std::string &s)
 {
@@ -28,66 +176,125 @@ std::string TexturePackCustom::truncateString(const std::string &s)
 	return String::utf16Length(value) > 34 ? String::substringUtf16(value, 0, 34) : value;
 }
 
+void TexturePackCustom::buildIndex()
+{
+	entryIndex.clear();
+	allEntryNames.clear();
+
+	if (!texturePackZipFile)
+		return;
+
+	unzFile uf = static_cast<unzFile>(texturePackZipFile);
+	if (unzGoToFirstFile(uf) != UNZ_OK)
+		return;
+
+	do
+	{
+		char filename[256];
+		unz64_file_pos filePos;
+		if (unzGetFilePos64(uf, &filePos) == UNZ_OK &&
+		    unzGetCurrentFileInfo(uf, nullptr, filename, sizeof(filename), nullptr, 0, nullptr, 0) == UNZ_OK)
+		{
+			std::string name(filename);
+			std::string lowerName = name;
+			std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
+			for (char &c : lowerName) if (c == '\\') c = '/';
+			while (!lowerName.empty() && lowerName.front() == '/')
+				lowerName.erase(lowerName.begin());
+
+			FilePosData d;
+			d.pos_in_zip_directory = filePos.pos_in_zip_directory;
+			d.num_of_file = filePos.num_of_file;
+			entryIndex[lowerName] = d;
+			allEntryNames.push_back(name);
+		}
+	} while (unzGoToNextFile(uf) == UNZ_OK);
+}
+
 void TexturePackCustom::getTexturePackFolder(Minecraft *minecraft)
 {
 	(void)minecraft;
-#ifdef MCBETA_HAVE_LIBZIP
-	int err = 0;
-	zip_t *zipfile = zip_open(texturePackFile.c_str(), 0, &err);
-	if (!zipfile)
+	std::string resolved = resolveZipPath(texturePackFile);
+	unzFile zipfile = unzOpen(resolved.c_str());
+	if (zipfile)
+	{
+		texturePackFile = resolved;
+	}
+	else
 	{
 		MC_LOG_ERROR("resources", "Failed to open texture pack: %s\n", texturePackFile.c_str());
 		return;
 	}
 
-	// Read pack.txt
-	zip_stat_t stat;
-	if (zip_stat(zipfile, "pack.txt", 0, &stat) == 0)
+	// 1. Read pack.txt if present
+	std::vector<char> packTxtBuf;
+	if (readZipEntryDirect(zipfile, "pack.txt", packTxtBuf) && !packTxtBuf.empty())
 	{
-		zip_file_t *zf = zip_fopen(zipfile, "pack.txt", 0);
-		if (zf)
-		{
-			std::vector<char> buf(stat.size + 1);
-			zip_fread(zf, buf.data(), stat.size);
-			buf[stat.size] = '\0';
-			zip_fclose(zf);
-
-			std::istringstream iss(buf.data());
-			std::string line;
-			if (std::getline(iss, line))
-				firstDescriptionLine = truncateString(line);
-			if (std::getline(iss, line))
-				secondDescriptionLine = truncateString(line);
-		}
+		packTxtBuf.push_back('\0');
+		std::istringstream iss(packTxtBuf.data());
+		std::string line;
+		if (std::getline(iss, line))
+			firstDescriptionLine = truncateString(line);
+		if (std::getline(iss, line))
+			secondDescriptionLine = truncateString(line);
 	}
-
-	// Read pack.png through the same image decoder used by the rest of Minecraft.
-	texturePackThumbnail.reset();
-	if (zip_stat(zipfile, "pack.png", 0, &stat) == 0)
+	else
 	{
-		zip_file_t *zf = zip_fopen(zipfile, "pack.png", 0);
-		if (zf)
+		// Fallback: check mod.info / manifest.txt for .ochpack texture packs
+		std::vector<char> modInfoBuf;
+		if (readZipEntryDirect(zipfile, "mod.info", modInfoBuf) || readZipEntryDirect(zipfile, "manifest.txt", modInfoBuf))
 		{
-			std::vector<char> buf(stat.size);
-			const zip_int64_t bytesRead = zip_fread(zf, buf.data(), stat.size);
-			zip_fclose(zf);
-			if (bytesRead == static_cast<zip_int64_t>(stat.size))
+			if (!modInfoBuf.empty())
 			{
-				try
+				modInfoBuf.push_back('\0');
+				std::istringstream iss(modInfoBuf.data());
+				std::string line;
+				std::string name, desc;
+				while (std::getline(iss, line))
 				{
-					std::istringstream imageStream(std::string(buf.data(), buf.size()), std::ios::in | std::ios::binary);
-					texturePackThumbnail.reset(new BufferedImage(BufferedImage::ImageIO_read(imageStream)));
+					size_t eq = line.find('=');
+					if (eq == std::string::npos) eq = line.find(':');
+					if (eq != std::string::npos)
+					{
+						std::string k = line.substr(0, eq);
+						std::string v = line.substr(eq + 1);
+						while (!k.empty() && (k.back() == ' ' || k.back() == '\r' || k.back() == '\t')) k.pop_back();
+						while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.erase(v.begin());
+						while (!v.empty() && (v.back() == '\r' || v.back() == ' ')) v.pop_back();
+						std::transform(k.begin(), k.end(), k.begin(), ::tolower);
+						if (k == "name") name = v;
+						else if (k == "description") desc = v;
+					}
 				}
-				catch (...)
-				{
-					texturePackThumbnail.reset();
-				}
+				if (!name.empty()) firstDescriptionLine = truncateString(name);
+				if (!desc.empty()) secondDescriptionLine = truncateString(desc);
 			}
 		}
 	}
 
-	zip_close(zipfile);
-#endif
+	// 2. Read pack.png (or icon.png) for thumbnail
+	texturePackThumbnail.reset();
+	std::vector<char> packPngBuf;
+	if (readZipEntryDirect(zipfile, "pack.png", packPngBuf) || readZipEntryDirect(zipfile, "icon.png", packPngBuf))
+	{
+		if (!packPngBuf.empty())
+		{
+			try
+			{
+				std::istringstream imageStream(std::string(packPngBuf.data(), packPngBuf.size()), std::ios_base::in | std::ios_base::binary);
+				BufferedImage img = BufferedImage::ImageIO_read(imageStream);
+				if (img.getWidth() > 128 || img.getHeight() > 128)
+					img = img.downscaleToMax(128);
+				texturePackThumbnail.reset(new BufferedImage(std::move(img)));
+			}
+			catch (...)
+			{
+				texturePackThumbnail.reset();
+			}
+		}
+	}
+
+	unzClose(zipfile);
 }
 
 void TexturePackCustom::getResourceAsStream(Minecraft *minecraft)
@@ -105,7 +312,6 @@ void TexturePackCustom::bindThumbnailTexture(Minecraft *minecraft)
 	if (minecraft == nullptr || minecraft->renderEngine == nullptr)
 		return;
 
-#ifdef MCBETA_HAVE_LIBZIP
 	if (texturePackThumbnail != nullptr && texturePackName < 0)
 		texturePackName = minecraft->renderEngine->allocateAndSetupTexture(texturePackThumbnail.get());
 	if (texturePackThumbnail != nullptr && texturePackName >= 0)
@@ -113,78 +319,95 @@ void TexturePackCustom::bindThumbnailTexture(Minecraft *minecraft)
 		minecraft->renderEngine->bindTexture(texturePackName);
 		return;
 	}
-#endif
 
 	renderBindTexture(minecraft->renderEngine->getTexture("/gui/unknown_pack.png"));
 }
 
 void TexturePackCustom::loadTexturePack()
 {
-#ifdef MCBETA_HAVE_LIBZIP
-	int err = 0;
-	texturePackZipFile = zip_open(texturePackFile.c_str(), 0, &err);
-#endif
+	closeTexturePackFile();
+	std::string resolved = resolveZipPath(texturePackFile);
+	texturePackZipFile = unzOpen(resolved.c_str());
+	if (texturePackZipFile)
+	{
+		texturePackFile = resolved;
+	}
+	buildIndex();
 }
 
 void TexturePackCustom::closeTexturePackFile()
 {
-#ifdef MCBETA_HAVE_LIBZIP
 	if (texturePackZipFile)
 	{
-		zip_close(texturePackZipFile);
+		unzClose(static_cast<unzFile>(texturePackZipFile));
 		texturePackZipFile = nullptr;
 	}
-#endif
+	entryIndex.clear();
+	allEntryNames.clear();
 }
 
 std::istream* TexturePackCustom::getResourceAsStream(const std::string &s)
 {
-#ifdef MCBETA_HAVE_LIBZIP
 	if (texturePackZipFile)
 	{
-		std::string entryName = s.substr(1); // remove leading /
-		zip_stat_t stat;
-		if (zip_stat(texturePackZipFile, entryName.c_str(), 0, &stat) == 0)
+		std::string entryName = s;
+		while (!entryName.empty() && (entryName.front() == '/' || entryName.front() == '\\'))
+			entryName.erase(entryName.begin());
+		for (char &c : entryName) if (c == '\\') c = '/';
+
+		std::string lowerName = entryName;
+		std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
+
+		auto it = entryIndex.find(lowerName);
+		if (it != entryIndex.end())
 		{
-			zip_file_t *zf = zip_fopen(texturePackZipFile, entryName.c_str(), 0);
-			if (zf)
+			unzFile uf = static_cast<unzFile>(texturePackZipFile);
+			unz64_file_pos fpos;
+			fpos.pos_in_zip_directory = it->second.pos_in_zip_directory;
+			fpos.num_of_file = it->second.num_of_file;
+			if (unzGoToFilePos64(uf, &fpos) == UNZ_OK)
 			{
-				std::vector<char> buf(stat.size);
-				zip_fread(zf, buf.data(), stat.size);
-				zip_fclose(zf);
-				return new std::istringstream(std::string(buf.data(), stat.size));
+				unz_file_info fileInfo;
+				if (unzGetCurrentFileInfo(uf, &fileInfo, nullptr, 0, nullptr, 0, nullptr, 0) == UNZ_OK)
+				{
+					if (unzOpenCurrentFile(uf) == UNZ_OK)
+					{
+						std::vector<char> buf(fileInfo.uncompressed_size);
+						int readBytes = unzReadCurrentFile(uf, buf.data(), static_cast<unsigned int>(fileInfo.uncompressed_size));
+						unzCloseCurrentFile(uf);
+						if (readBytes > 0)
+						{
+							buf.resize(readBytes);
+							return new MemoryInputStream(std::move(buf));
+						}
+					}
+				}
 			}
 		}
 	}
-#endif
 	return TexturePackBase::getResourceAsStream(s);
 }
 
 std::vector<std::string> TexturePackCustom::listResources(const std::string &prefix, const std::string &suffix)
 {
-#ifdef MCBETA_HAVE_LIBZIP
+	if (texturePackZipFile == nullptr || allEntryNames.empty())
+		return TexturePackBase::listResources(prefix, suffix);
+
 	std::vector<std::string> result;
-	if (texturePackZipFile == nullptr)
-		return result;
 	std::string normalizedPrefix = prefix;
-	while (!normalizedPrefix.empty() && normalizedPrefix.front() == '/')
+	while (!normalizedPrefix.empty() && (normalizedPrefix.front() == '/' || normalizedPrefix.front() == '\\'))
 		normalizedPrefix.erase(normalizedPrefix.begin());
-	const zip_int64_t count = zip_get_num_entries(texturePackZipFile, 0);
-	for (zip_uint64_t i = 0; i < static_cast<zip_uint64_t>(count); ++i)
+
+	for (const auto &name : allEntryNames)
 	{
-		const char *rawName = zip_get_name(texturePackZipFile, i, 0);
-		if (rawName == nullptr)
-			continue;
-		const std::string name(rawName);
-		if (name.rfind(normalizedPrefix, 0) != 0)
-			continue;
-		if (!suffix.empty() && (name.size() < suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0))
-			continue;
-		result.push_back('/' + name);
+		if (name.rfind(normalizedPrefix, 0) == 0)
+		{
+			if (suffix.empty() || (name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0))
+			{
+				result.push_back("/" + name);
+			}
+		}
 	}
 	std::sort(result.begin(), result.end());
 	return result;
-#else
-	return TexturePackBase::listResources(prefix, suffix);
-#endif
 }

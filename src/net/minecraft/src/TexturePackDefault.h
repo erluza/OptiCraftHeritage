@@ -15,6 +15,8 @@ public:
 	void getResourceAsStream(Minecraft *minecraft) override;
 	void bindThumbnailTexture(Minecraft *minecraft) override;
 	std::istream* getResourceAsStream(const std::string &s) override;
+	bool isDefault() const override { return true; }
+	std::string getFilePath() const override { return ""; }
 
 private:
 	int_t texturePackName;

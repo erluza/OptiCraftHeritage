@@ -450,6 +450,20 @@ bool RenderEngine::loadTextureStreamInto(const std::string &s, int_t texture, st
 		}
 #endif
 		loaded = (bool)image;
+#if PLATFORM_PS2
+		if (image && texturePack != nullptr && texturePack->getSelectedTexturePack() != nullptr &&
+		    !texturePack->getSelectedTexturePack()->isDefault())
+		{
+			if (normalizedPath == "/terrain.png" || normalizedPath == "/gui/items.png" ||
+			    isTileAtlasResource(s) || image->getWidth() > 256 || image->getHeight() > 256)
+			{
+				if (image->getWidth() > 256 || image->getHeight() > 256)
+				{
+					image = std::make_unique<BufferedImage>(image->downscaleToMax(256));
+				}
+			}
+		}
+#endif
 		// setupTexture() reads clampTexture/blurTexture to pick GL_CLAMP/GL_LINEAR, so it MUST run
 		// while the flags are still set; reset them AFTER (as Java does), not inside the branch above.
 		BufferedImage *uploadImage = image ? image.get() : missingTextureImage.get();
@@ -1988,7 +2002,14 @@ std::unique_ptr<BufferedImage> RenderEngine::readTextureImage(std::istream *inpu
 	if (inputstream == nullptr || !*inputstream)
 		return nullptr;
 	std::unique_ptr<std::istream> guard(inputstream);
-	return std::unique_ptr<BufferedImage>(new BufferedImage(BufferedImage::ImageIO_read(*inputstream)));
+	try
+	{
+		return std::unique_ptr<BufferedImage>(new BufferedImage(BufferedImage::ImageIO_read(*inputstream)));
+	}
+	catch (...)
+	{
+		return nullptr;
+	}
 }
 
 std::unique_ptr<BufferedImage> RenderEngine::createMissingTexture()

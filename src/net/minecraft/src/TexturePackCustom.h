@@ -3,13 +3,8 @@
 #include "TexturePackBase.h"
 #include <memory>
 #include <string>
-
-#ifdef MCBETA_HAVE_LIBZIP
-#include <zip.h>
-#else
-struct zip;
-typedef struct zip zip_t;
-#endif
+#include <vector>
+#include <unordered_map>
 
 class BufferedImage;
 class Minecraft;
@@ -28,12 +23,22 @@ public:
 	void closeTexturePackFile() override;
 	std::istream* getResourceAsStream(const std::string &s) override;
 	std::vector<std::string> listResources(const std::string &prefix, const std::string &suffix) override;
+	bool isDefault() const override { return false; }
+	std::string getFilePath() const override { return texturePackFile; }
 
 private:
 	std::string truncateString(const std::string &s);
+	void buildIndex();
 
-	zip_t *texturePackZipFile;
+	void *texturePackZipFile; // unzFile handle
 	int_t texturePackName; // Renderer texture handle
 	std::unique_ptr<BufferedImage> texturePackThumbnail;
 	std::string texturePackFile;
+
+	struct FilePosData {
+		unsigned long long pos_in_zip_directory = 0;
+		unsigned long long num_of_file = 0;
+	};
+	std::unordered_map<std::string, FilePosData> entryIndex;
+	std::vector<std::string> allEntryNames;
 };

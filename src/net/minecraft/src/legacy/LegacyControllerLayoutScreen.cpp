@@ -186,15 +186,6 @@ void LegacyControllerLayoutScreen::initGui()
     const int_t contentX = legacyLayout.contentX;
     const int_t contentW = legacyLayout.contentWidth;
 
-    // Narrower action buttons leave a clean central lane for the controller and
-    // its connector lines instead of crowding the silhouette.
-    const int_t buttonW = std::max<int_t>(48, std::min<int_t>(56, (contentW - 118) / 2));
-    const int_t buttonH = 12;
-    const int_t rowGap = 1;
-    const int_t leftX = contentX + 4;
-    const int_t rightX = contentX + contentW - buttonW - 4;
-    const int_t buttonTop = panelTop + 36;
-
     std::vector<int_t> bindings;
     auto appendBinding = [&](KeyBinding *binding)
     {
@@ -226,6 +217,24 @@ void LegacyControllerLayoutScreen::initGui()
     appendBinding(settings->keyBindSneak);
 
     const int_t leftCount = (static_cast<int_t>(bindings.size()) + 1) / 2;
+
+    // Compact button metrics so all action rows fit comfortably above the footer
+    const int_t buttonW = std::max<int_t>(48, std::min<int_t>(56, (contentW - 118) / 2));
+    const int_t buttonH = 11;
+    const int_t rowGap = 1;
+    const int_t leftX = contentX + 4;
+    const int_t rightX = contentX + contentW - buttonW - 4;
+
+    const int_t requiredActionHeight = leftCount * (buttonH + rowGap);
+    const int_t minPanelHeight = 26 + requiredActionHeight + legacyLayout.rowHeight + 8;
+    if (legacyLayout.panelHeight < minPanelHeight)
+    {
+        legacyLayout.panelHeight = minPanelHeight;
+        legacyLayout.panelY = std::max<int_t>(4, (height - legacyLayout.panelHeight - 16) / 2);
+    }
+
+    const int_t buttonTop = legacyLayout.panelY + 25;
+
     for (int_t i = 0; i < static_cast<int_t>(bindings.size()); ++i)
     {
         const bool leftSide = i < leftCount;
@@ -243,7 +252,7 @@ void LegacyControllerLayoutScreen::initGui()
         actionSlots.push_back(slot);
     }
 
-    const int_t footerY = panelBottom - legacyLayout.rowHeight - 4;
+    const int_t footerY = legacyLayout.panelY + legacyLayout.panelHeight - legacyLayout.rowHeight - 4;
     const int_t gap = 2;
     const int_t halfWidth = (contentW - gap) / 2;
     resetButton = new LegacyGuiButton(BUTTON_RESET, contentX, footerY, halfWidth,
@@ -734,7 +743,7 @@ void LegacyControllerLayoutScreen::drawControllerConnectors(int_t centerX, int_t
 void LegacyControllerLayoutScreen::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 {
     drawLegacyBackground(partialTick);
-    drawPanelTitle(fontRenderer, uiText("Controls"), width / 2, legacyLayout.panelY + 8);
+    drawPanelTitle(fontRenderer, uiText("Controls"), width / 2, legacyLayout.panelY + 6);
 
     std::string subtitle = uiText("Select a command to edit.");
     if (captureBindingIndex >= 0 && settings != nullptr &&
@@ -742,14 +751,14 @@ void LegacyControllerLayoutScreen::drawScreen(int_t mouseX, int_t mouseY, float_
     {
         subtitle = uiText("Press a button for") + " " + settings->getKeyBindingDescription(captureBindingIndex);
     }
-    drawCenteredString(fontRenderer, subtitle, width / 2, legacyLayout.panelY + 24, 0x404040);
+    drawCenteredString(fontRenderer, subtitle, width / 2, legacyLayout.panelY + 16, 0x404040);
 
     const int_t centerX = legacyLayout.panelX + legacyLayout.panelWidth / 2;
     // Leave room for the larger image above the footer at low resolutions.
     const int_t footerTop = resetButton != nullptr ? resetButton->yPosition
         : legacyLayout.panelY + legacyLayout.panelHeight;
-    const int_t controllerTop = std::max<int_t>(legacyLayout.panelY + 36,
-        std::min<int_t>(legacyLayout.panelY + 46, footerTop - CONTROLLER_HEIGHT - 4));
+    const int_t controllerTop = std::max<int_t>(legacyLayout.panelY + 26,
+        std::min<int_t>(legacyLayout.panelY + 34, footerTop - CONTROLLER_HEIGHT - 4));
     drawControllerImage(centerX, controllerTop);
     if (controllerImageAvailable)
         drawControllerConnectors(centerX, controllerTop);

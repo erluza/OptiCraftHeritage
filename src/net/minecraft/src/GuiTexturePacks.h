@@ -4,8 +4,9 @@
 #include <string>
 
 class GuiTexturePackSlot;
+class GuiButton;
+class TexturePackBase;
 
-// net.minecraft.src.GuiTexturePacks
 class GuiTexturePacks : public GuiScreen
 {
 	friend class GuiTexturePackSlot;
@@ -15,19 +16,26 @@ public:
 	~GuiTexturePacks() override;
 
 	void initGui() override;
-	void updateScreen() override;
+	void actionPerformed(GuiButton *guibutton) override;
+	void confirmClicked(bool confirmed, int_t id) override;
 	void drawScreen(int_t mouseX, int_t mouseY, float_t partialTick) override;
+	void keyTyped(char_t c, int_t key) override;
+	void handleSpecializedMenuInput() override;
+	bool allowsPlatformPointerInput() const override { return true; }
 
-protected:
-	void actionPerformed(GuiButton *button) override;
-	void mouseClicked(int_t x, int_t y, int_t button) override;
-	void mouseMovedOrUp(int_t x, int_t y, int_t button) override;
+	FontRenderer *getFont() { return fontRenderer; }
+	int_t getSelectedPackIndex() const { return selectedPackIndex; }
+	void setSelectedPackIndex(int_t index);
+	void applySelectedPack();
 
 protected:
 	GuiScreen *guiScreen;
 
 private:
-	int_t field_6454_o;
-	std::string fileLocation;
-	GuiTexturePackSlot *guiTexturePackSlot;
+	GuiTexturePackSlot *guiTexturePackSlot = nullptr;
+	std::string screenTitle;
+	int_t selectedPackIndex = -1;
+	TexturePackBase *initialPack = nullptr;
+	GuiButton *deleteButton = nullptr;
+	GuiButton *applyButton = nullptr;
 };

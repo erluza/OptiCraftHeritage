@@ -22,7 +22,14 @@ void GuiConfirmModInstall::initGui()
     controlList.clear();
 
     std::string btnText = installedVersion.empty() ? "Install" : "Update / Reinstall";
-    controlList.push_back(new GuiButton(1, width / 2 - 155, height / 4 + 115, 150, 20, btnText));
+    GuiButton *installBtn = new GuiButton(1, width / 2 - 155, height / 4 + 115, 150, 20, btnText);
+    if (packInfo.type == "texturepack" || packInfo.type == "texture" || packInfo.type == "textures")
+    {
+        installBtn->enabled = false;
+        statusMessage = "Error: Este paquete es de texturas (.ochpack), no un mod.";
+        isError = true;
+    }
+    controlList.push_back(installBtn);
     controlList.push_back(new GuiButton(2, width / 2 + 5, height / 4 + 115, 150, 20, "Cancel"));
 }
 

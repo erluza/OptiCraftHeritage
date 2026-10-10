@@ -20,6 +20,9 @@ public:
 	void updateAvailableTexturePacks();
 	const std::vector<TexturePackBase*> &getAvailableTexturePacks() const;
 	TexturePackBase *getSelectedTexturePack() const;
+	const std::string &getTexturePackDir() const { return texturePackDir; }
+	TexturePackDefault *getDefaultTexturePack() const { return defaultTexturePack; }
+	bool deleteTexturePack(TexturePackBase *pack);
 
 private:
 	std::vector<TexturePackBase*> availableTexturePacks;

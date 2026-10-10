@@ -53,80 +53,72 @@ LegacyHeritageOptions::~LegacyHeritageOptions()
 
 void LegacyHeritageOptions::initGui()
 {
-    int_t rowCount = 8; // player name label, player name field, Legacy UI, Legacy Look, Auto-Jump, Legacy Crafting, Legacy Creative, Done
-#if PLATFORM_HAS_ASPECT_RATIO_OPTION
-    ++rowCount;
-#endif
-#if PLATFORM_PS2
-    ++rowCount;
-#endif
-#ifdef WII_PLATFORM
-    ++rowCount;
-#endif
-#if PLATFORM_HAS_CONTROLLER_CALIBRATION
-    ++rowCount;
-#endif
-
-    configureLegacyLayout(rowCount, true, LegacyOptionsLayoutPreset::Compact);
+    const int_t rowCount = 6;
+    configureLegacyLayout(rowCount, true, LegacyOptionsLayoutPreset::Wide);
     const int_t x = legacyLayout.contentX;
     const int_t w = legacyLayout.contentWidth;
     const int_t h = legacyLayout.rowHeight;
-    int_t row = 0;
+    const int_t colGap = 8;
+    const int_t colW = (w - colGap) / 2;
+    const int_t leftX = x;
+    const int_t rightX = x + colW + colGap;
 
+    // --- Left Column: Player & Display / System Settings ---
     delete nameField;
     const int_t nameFieldInset = 2;
-    nameField = new GuiTextField(this, fontRenderer, x + nameFieldInset, legacyLayout.rowY(row + 1),
-        std::max<int_t>(1, w - nameFieldInset * 2), h,
+    nameField = new GuiTextField(this, fontRenderer, leftX + nameFieldInset, legacyLayout.rowY(1),
+        std::max<int_t>(1, colW - nameFieldInset * 2), h,
         settings != nullptr ? settings->playerName : "Player");
     nameField->setMaxStringLength(16);
     nameField->setFocused(false);
     controlList.push_back(new GuiTextFieldSelector(BUTTON_EDIT_PLAYER_NAME,
-        x + nameFieldInset, legacyLayout.rowY(row + 1),
-        std::max<int_t>(1, w - nameFieldInset * 2), h));
-    row += 2;
+        leftX + nameFieldInset, legacyLayout.rowY(1),
+        std::max<int_t>(1, colW - nameFieldInset * 2), h));
 
 #if PLATFORM_HAS_ASPECT_RATIO_OPTION
-    controlList.push_back(new LegacyGuiButton(BUTTON_ASPECT_RATIO, x, legacyLayout.rowY(row++), w, h,
+    controlList.push_back(new LegacyGuiButton(BUTTON_ASPECT_RATIO, leftX, legacyLayout.rowY(2), colW, h,
         settings->getKeyBinding(EnumOptions::ASPECT_RATIO)));
 #endif
 
 #if PLATFORM_PS2
-    controlList.push_back(new LegacyGuiButton(BUTTON_SPLITSCREEN_LAYOUT, x, legacyLayout.rowY(row++), w, h,
+    controlList.push_back(new LegacyGuiButton(BUTTON_SPLITSCREEN_LAYOUT, leftX, legacyLayout.rowY(3), colW, h,
         settings->getKeyBinding(EnumOptions::SPLITSCREEN_LAYOUT)));
 #endif
 
-    legacyUiCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_UI, x, legacyLayout.rowY(row++), w, h,
+#if PLATFORM_HAS_CONTROLLER_CALIBRATION
+    controlList.push_back(new LegacyGuiButton(BUTTON_DEADZONE, leftX, legacyLayout.rowY(4), colW, h,
+        uiText("Deadzone Settings")));
+    controlList.push_back(new LegacyGuiButton(BUTTON_DONE, leftX, legacyLayout.rowY(5), colW, h, uiText("Done")));
+#else
+    controlList.push_back(new LegacyGuiButton(BUTTON_DONE, leftX, legacyLayout.rowY(4), colW, h, uiText("Done")));
+#endif
+
+    // --- Right Column: Legacy Gameplay & Visual Checkboxes ---
+    legacyUiCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_UI, rightX, legacyLayout.rowY(0), colW, h,
         uiText("Legacy UI"), settings->legacyUI);
     controlList.push_back(legacyUiCheckbox);
 
-    legacyLookCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_LOOK, x, legacyLayout.rowY(row++), w, h,
+    legacyLookCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_LOOK, rightX, legacyLayout.rowY(1), colW, h,
         uiText("Legacy Look"), settings->legacyLook);
     controlList.push_back(legacyLookCheckbox);
 
-    autoJumpCheckbox = new LegacyOptionCheckbox(BUTTON_AUTO_JUMP, x, legacyLayout.rowY(row++), w, h,
+    autoJumpCheckbox = new LegacyOptionCheckbox(BUTTON_AUTO_JUMP, rightX, legacyLayout.rowY(2), colW, h,
         uiText("Auto-Jump"), settings->autoJump);
     controlList.push_back(autoJumpCheckbox);
 
-    legacyCraftingCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_CRAFTING, x, legacyLayout.rowY(row++), w, h,
+    legacyCraftingCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_CRAFTING, rightX, legacyLayout.rowY(3), colW, h,
         uiText("Legacy Crafting"), settings->legacyCrafting);
     controlList.push_back(legacyCraftingCheckbox);
 
-    legacyCreativeCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_CREATIVE, x, legacyLayout.rowY(row++), w, h,
+    legacyCreativeCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_CREATIVE, rightX, legacyLayout.rowY(4), colW, h,
         uiText("Legacy Creative"), settings->legacyCreative);
     controlList.push_back(legacyCreativeCheckbox);
 
 #ifdef WII_PLATFORM
-    alternativeControlsCheckbox = new LegacyOptionCheckbox(BUTTON_ALTERNATIVE_CONTROLS, x,
-        legacyLayout.rowY(row++), w, h, uiText("Alternative Controls"), settings->alternativeControllerLayout);
+    alternativeControlsCheckbox = new LegacyOptionCheckbox(BUTTON_ALTERNATIVE_CONTROLS, rightX,
+        legacyLayout.rowY(5), colW, h, uiText("Alternative Controls"), settings->alternativeControllerLayout);
     controlList.push_back(alternativeControlsCheckbox);
 #endif
-
-#if PLATFORM_HAS_CONTROLLER_CALIBRATION
-    controlList.push_back(new LegacyGuiButton(BUTTON_DEADZONE, x, legacyLayout.rowY(row++), w, h,
-        uiText("Deadzone Settings")));
-#endif
-
-    controlList.push_back(new LegacyGuiButton(BUTTON_DONE, x, legacyLayout.rowY(row), w, h, uiText("Done")));
 }
 
 void LegacyHeritageOptions::saveIdentity()

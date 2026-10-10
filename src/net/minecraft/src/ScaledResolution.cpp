@@ -6,6 +6,7 @@
 #include "client/Minecraft.h"
 #include "platform/ConsoleAspectRatio.h"
 #include "platform/PlatformTuning.h"
+#include "GuiContainerCreative.h"
 
 ScaledResolution::ScaledResolution(GameSettings *gamesettings, int_t i, int_t j)
 {
@@ -57,7 +58,17 @@ ScaledResolution::ScaledResolution(GameSettings *gamesettings, int_t i, int_t j)
 		}
 		else
 		{
-			exactScaleFactor = PLATFORM_LEGACY_GUI_SCALE;
+			if (mc != nullptr && dynamic_cast<GuiContainerCreative *>(mc->currentScreen) != nullptr)
+			{
+				// Creative inventory is 208px container + 22px category tabs = 230px tall.
+				// Scaling by 0.84 provides ~266px logical height on PS2 448p,
+				// comfortably fitting the category tabs above and the controller hint HUD below.
+				exactScaleFactor = PLATFORM_LEGACY_GUI_SCALE * 0.84;
+			}
+			else
+			{
+				exactScaleFactor = PLATFORM_LEGACY_GUI_SCALE;
+			}
 		}
 	}
 	else

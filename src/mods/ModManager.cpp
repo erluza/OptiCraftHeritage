@@ -137,6 +137,9 @@ void ModManager::scanAndLoadPacks()
     auto packs = OchPackReader::scanDirectory(modsDir);
     for (const auto &pack : packs)
     {
+        if (pack.type == "texturepack" || pack.type == "texture" || pack.type == "textures")
+            continue;
+
         IMod *existing = getMod(pack.id);
         if (existing != nullptr)
         {
@@ -186,6 +189,12 @@ bool ModManager::installModPack(const std::string &sourcePath, std::string &outE
     if (!OchPackReader::readInfo(sourcePath, info))
     {
         outError = "Failed to read .ochpack archive or missing mod.info.";
+        return false;
+    }
+
+    if (info.type == "texturepack" || info.type == "texture" || info.type == "textures")
+    {
+        outError = "Este paquete es un paquete de texturas (.ochpack) y no un mod de juego.";
         return false;
     }
 

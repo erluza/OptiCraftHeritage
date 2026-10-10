@@ -12,6 +12,7 @@ struct OchPackInfo
     std::string version;
     std::string author;
     std::string description;
+    std::string type = "mod";
     bool valid = false;
 };
 

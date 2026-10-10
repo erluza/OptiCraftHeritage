@@ -210,8 +210,6 @@ void LegacyDebugOptions::keyTyped(char_t c, int_t key)
 void LegacyDebugOptions::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 {
     drawLegacyBackground(partialTick);
-    legacyDrawOptionLabel(fontRenderer, uiText("Debug Cheats"), legacyLayout.contentX,
-        legacyLayout.rowY(2) + (legacyLayout.rowHeight - 8) / 2);
     updateLegacyPointerHover(mouseX, mouseY);
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }

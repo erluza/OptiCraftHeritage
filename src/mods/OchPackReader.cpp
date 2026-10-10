@@ -48,6 +48,12 @@ static void parseModInfoString(const std::string &content, OchPackInfo &outInfo)
                 outInfo.author = val;
             else if (key == "description")
                 outInfo.description = val;
+            else if (key == "type")
+            {
+                std::string t = val;
+                std::transform(t.begin(), t.end(), t.begin(), ::tolower);
+                outInfo.type = t;
+            }
         }
     }
 }

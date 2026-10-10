@@ -1,87 +1,208 @@
 #include "GuiTexturePacks.h"
 #include "GuiTexturePackSlot.h"
-#include "GuiSmallButton.h"
 #include "GuiButton.h"
+#include "GuiYesNo.h"
+#include "GuiLoadTexturePacksMenu.h"
 #include "StringTranslate.h"
 #include "TexturePackList.h"
+#include "TexturePackBase.h"
 #include "RenderEngine.h"
 #include "FontRenderer.h"
+#include "SoundManager.h"
 #include "Minecraft.h"
-#include "java/File.h"
-#include "java/System.h"
-#include "java/String.h"
-#include <memory>
+
+#if PLATFORM_PS2 || PLATFORM_WII
+#include "platform/Input.h"
+#endif
 
 GuiTexturePacks::GuiTexturePacks(GuiScreen *guiscreen)
-	: field_6454_o(-1)
-	, fileLocation("")
-	, guiScreen(guiscreen)
+	: guiScreen(guiscreen)
 	, guiTexturePackSlot(nullptr)
+	, screenTitle("Texture Pack Manager")
+	, selectedPackIndex(-1)
+	, initialPack(nullptr)
+	, deleteButton(nullptr)
+	, applyButton(nullptr)
 {
 }
 
 GuiTexturePacks::~GuiTexturePacks()
 {
 	delete guiTexturePackSlot;
+	guiTexturePackSlot = nullptr;
+}
+
+void GuiTexturePacks::setSelectedPackIndex(int_t index)
+{
+	selectedPackIndex = index;
+	const auto &packs = mc->texturePackList->getAvailableTexturePacks();
+	if (selectedPackIndex >= 0 && selectedPackIndex < static_cast<int_t>(packs.size()))
+	{
+		TexturePackBase *pack = packs[selectedPackIndex];
+		if (deleteButton != nullptr)
+			deleteButton->enabled = !pack->isDefault();
+		if (applyButton != nullptr)
+			applyButton->enabled = (mc->texturePackList->getSelectedTexturePack() != pack);
+	}
+	else
+	{
+		if (deleteButton != nullptr)
+			deleteButton->enabled = false;
+		if (applyButton != nullptr)
+			applyButton->enabled = false;
+	}
+}
+
+void GuiTexturePacks::applySelectedPack()
+{
+	const auto &packs = mc->texturePackList->getAvailableTexturePacks();
+	if (selectedPackIndex >= 0 && selectedPackIndex < static_cast<int_t>(packs.size()))
+	{
+		TexturePackBase *pack = packs[selectedPackIndex];
+		if (mc->texturePackList->getSelectedTexturePack() != pack)
+		{
+			mc->texturePackList->setTexturePack(pack);
+			mc->refreshResources();
+			if (mc->sndManager != nullptr)
+				mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
+			setSelectedPackIndex(selectedPackIndex);
+		}
+	}
 }
 
 void GuiTexturePacks::initGui()
 {
 	StringTranslate *stringtranslate = StringTranslate::getInstance();
-	controlList.push_back(new GuiSmallButton(5, width / 2 - 154, height - 48, stringtranslate->translateKey("texturePack.openFolder")));
-	controlList.push_back(new GuiSmallButton(6, width / 2 + 4,   height - 48, stringtranslate->translateKey("gui.done")));
+	screenTitle = "Texture Pack Manager";
+
 	mc->texturePackList->updateAvailableTexturePacks();
-	std::unique_ptr<File> texturePackDirectory(File::open(*Minecraft::getMinecraftDir(), "texturepacks"));
-	fileLocation = texturePackDirectory->toString();
+	initialPack = mc->texturePackList->getSelectedTexturePack();
+
 	delete guiTexturePackSlot;
 	guiTexturePackSlot = new GuiTexturePackSlot(this);
 	guiTexturePackSlot->registerScrollButtons(controlList, 7, 8);
+
+	controlList.clear();
+
+	// Row 1 buttons (Y = height - 48)
+	controlList.push_back(new GuiButton(101, width / 2 - 155, height - 48, 150, 20, "Load Packs"));
+	deleteButton = new GuiButton(102, width / 2 + 5, height - 48, 150, 20, "Delete Pack");
+	controlList.push_back(deleteButton);
+
+	// Row 2 buttons (Y = height - 25)
+	applyButton = new GuiButton(103, width / 2 - 155, height - 25, 150, 20, "Apply Pack");
+	controlList.push_back(applyButton);
+	controlList.push_back(new GuiButton(200, width / 2 + 5, height - 25, 150, 20, stringtranslate->translateKey("gui.done")));
+
+	// Determine initial selection index matching currently active pack
+	const auto &packs = mc->texturePackList->getAvailableTexturePacks();
+	selectedPackIndex = 0;
+	for (size_t idx = 0; idx < packs.size(); ++idx)
+	{
+		if (packs[idx] == initialPack)
+		{
+			selectedPackIndex = static_cast<int_t>(idx);
+			break;
+		}
+	}
+	setSelectedPackIndex(selectedPackIndex);
 }
 
 void GuiTexturePacks::actionPerformed(GuiButton *guibutton)
 {
-	if (!guibutton->enabled) return;
-	if (guibutton->id == 5)
+	if (!guibutton->enabled)
+		return;
+
+	if (guibutton->id == 101) // Load Packs
 	{
-		System::openURL("file://" + fileLocation);
+		mc->displayGuiScreen(new GuiLoadTexturePacksMenu(this));
 	}
-	else if (guibutton->id == 6)
+	else if (guibutton->id == 102) // Delete Pack
 	{
-		mc->refreshResources();
+		const auto &packs = mc->texturePackList->getAvailableTexturePacks();
+		if (selectedPackIndex >= 0 && selectedPackIndex < static_cast<int_t>(packs.size()))
+		{
+			TexturePackBase *pack = packs[selectedPackIndex];
+			if (!pack->isDefault())
+			{
+				std::string name = pack->texturePackFileName;
+				mc->displayGuiScreen(new GuiYesNo(this, "Are you sure you want to delete this texture pack?", name, "Delete", "Cancel", 1));
+			}
+		}
+	}
+	else if (guibutton->id == 103) // Apply Pack
+	{
+		applySelectedPack();
+	}
+	else if (guibutton->id == 200) // Done
+	{
+		if (mc->texturePackList->getSelectedTexturePack() != initialPack)
+		{
+			mc->refreshResources();
+		}
 		mc->displayGuiScreen(guiScreen);
 	}
-	else
+	else if (guiTexturePackSlot != nullptr)
 	{
 		guiTexturePackSlot->actionPerformed(guibutton);
 	}
 }
 
-void GuiTexturePacks::mouseClicked(int_t i, int_t j, int_t k)
+void GuiTexturePacks::confirmClicked(bool confirmed, int_t id)
 {
-	GuiScreen::mouseClicked(i, j, k);
-}
-
-void GuiTexturePacks::mouseMovedOrUp(int_t i, int_t j, int_t k)
-{
-	GuiScreen::mouseMovedOrUp(i, j, k);
-}
-
-void GuiTexturePacks::drawScreen(int_t i, int_t j, float_t f)
-{
-	guiTexturePackSlot->drawScreen(i, j, f);
-	if (field_6454_o <= 0)
+	if (confirmed && id == 1)
 	{
-		mc->texturePackList->updateAvailableTexturePacks();
-		field_6454_o += 20;
+		const auto &packs = mc->texturePackList->getAvailableTexturePacks();
+		if (selectedPackIndex >= 0 && selectedPackIndex < static_cast<int_t>(packs.size()))
+		{
+			TexturePackBase *pack = packs[selectedPackIndex];
+			if (!pack->isDefault())
+			{
+				mc->texturePackList->deleteTexturePack(pack);
+				setSelectedPackIndex(0);
+			}
+		}
 	}
-	StringTranslate *stringtranslate = StringTranslate::getInstance();
-	drawCenteredString(fontRenderer, stringtranslate->translateKey("texturePack.title"),      width / 2,      16,            0xffffff);
-	drawCenteredString(fontRenderer, stringtranslate->translateKey("texturePack.folderInfo"), width / 2 - 77, height - 26,   0x808080);
-	GuiScreen::drawScreen(i, j, f);
+	mc->displayGuiScreen(this);
 }
 
-void GuiTexturePacks::updateScreen()
+void GuiTexturePacks::handleSpecializedMenuInput()
 {
-	GuiScreen::updateScreen();
-	field_6454_o--;
+#if PLATFORM_PS2 || PLATFORM_WII
+	const PlatformTextInputSnapshot pad = platformTextInputSnapshot(platformMenuPad());
+	if ((pad.pressed & (PLATFORM_TEXT_BACK | PLATFORM_TEXT_CLOSE)) != 0)
+	{
+		if (mc->texturePackList->getSelectedTexturePack() != initialPack)
+		{
+			mc->refreshResources();
+		}
+		mc->displayGuiScreen(guiScreen);
+		return;
+	}
+#endif
+}
+
+void GuiTexturePacks::keyTyped(char_t c, int_t key)
+{
+	if (key == 1) // ESC
+	{
+		if (mc->texturePackList->getSelectedTexturePack() != initialPack)
+		{
+			mc->refreshResources();
+		}
+		mc->displayGuiScreen(guiScreen);
+		return;
+	}
+	GuiScreen::keyTyped(c, key);
+}
+
+void GuiTexturePacks::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
+{
+	if (guiTexturePackSlot != nullptr)
+		guiTexturePackSlot->drawScreen(mouseX, mouseY, partialTick);
+
+	drawCenteredString(fontRenderer, screenTitle, width / 2, 10, 0xFFFFFF);
+	drawCenteredString(fontRenderer, std::string("\xc2\xa7") + "7OptiCraft Heritage Texture System (.ochpack / .zip)", width / 2, 23, 0x888888);
+
+	GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }

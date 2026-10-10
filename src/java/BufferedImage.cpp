@@ -174,4 +174,88 @@ BufferedImage BufferedImage::ImageIO_read(std::istream &in)
     stbi_image_free(raw_data);
 
     return BufferedImage(w, h, std::move(data));
-};
+}
+
+BufferedImage BufferedImage::downscaleToMax(int_t maxDim) const
+{
+    if (width <= maxDim && height <= maxDim)
+    {
+        const std::size_t byteCount = checkedRgbaByteCount(width, height);
+        auto copy = Util::make_unique<unsigned char[]>(byteCount);
+        std::memcpy(copy.get(), raw_pixels.get(), byteCount);
+        return BufferedImage(width, height, std::move(copy));
+    }
+
+    int_t newWidth = width;
+    int_t newHeight = height;
+
+    if (width >= height)
+    {
+        newWidth = maxDim;
+        newHeight = std::max<int_t>(1, (height * maxDim) / width);
+    }
+    else
+    {
+        newHeight = maxDim;
+        newWidth = std::max<int_t>(1, (width * maxDim) / height);
+    }
+
+    const std::size_t newByteCount = checkedRgbaByteCount(newWidth, newHeight);
+    auto newPixels = Util::make_unique<unsigned char[]>(newByteCount);
+    unsigned char *dst = newPixels.get();
+    const unsigned char *src = raw_pixels.get();
+
+    for (int_t dy = 0; dy < newHeight; ++dy)
+    {
+        const int_t sy0 = (dy * height) / newHeight;
+        int_t sy1 = ((dy + 1) * height) / newHeight;
+        if (sy1 <= sy0) sy1 = sy0 + 1;
+
+        for (int_t dx = 0; dx < newWidth; ++dx)
+        {
+            const int_t sx0 = (dx * width) / newWidth;
+            int_t sx1 = ((dx + 1) * width) / newWidth;
+            if (sx1 <= sx0) sx1 = sx0 + 1;
+
+            std::uint64_t sumR = 0, sumG = 0, sumB = 0, sumA = 0;
+            int_t count = 0;
+            int_t opaqueCount = 0;
+
+            for (int_t sy = sy0; sy < sy1; ++sy)
+            {
+                for (int_t sx = sx0; sx < sx1; ++sx)
+                {
+                    const std::size_t sidx = (static_cast<std::size_t>(sy) * static_cast<std::size_t>(width) + static_cast<std::size_t>(sx)) * 4u;
+                    const unsigned char a = src[sidx + 3];
+                    if (a > 0)
+                    {
+                        sumR += src[sidx + 0];
+                        sumG += src[sidx + 1];
+                        sumB += src[sidx + 2];
+                        opaqueCount++;
+                    }
+                    sumA += a;
+                    count++;
+                }
+            }
+
+            const std::size_t didx = (static_cast<std::size_t>(dy) * static_cast<std::size_t>(newWidth) + static_cast<std::size_t>(dx)) * 4u;
+            if (opaqueCount > 0)
+            {
+                dst[didx + 0] = static_cast<unsigned char>(sumR / opaqueCount);
+                dst[didx + 1] = static_cast<unsigned char>(sumG / opaqueCount);
+                dst[didx + 2] = static_cast<unsigned char>(sumB / opaqueCount);
+                dst[didx + 3] = static_cast<unsigned char>(sumA / count);
+            }
+            else
+            {
+                dst[didx + 0] = 0;
+                dst[didx + 1] = 0;
+                dst[didx + 2] = 0;
+                dst[didx + 3] = 0;
+            }
+        }
+    }
+
+    return BufferedImage(newWidth, newHeight, std::move(newPixels));
+}
