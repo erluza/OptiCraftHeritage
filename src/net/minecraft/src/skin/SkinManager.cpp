@@ -119,50 +119,110 @@ void copyPixelRect(const unsigned char *src, int srcW, int srcH,
     }
 }
 
+// Checks and clears fully opaque hat layers (Minecraft Java ImageBufferDownload parity).
+// Classic skins like Notch often have the hat layer (32,0 to 64,16) filled with solid black
+// instead of transparent. If no pixel has transparency, the entire hat layer is wiped to alpha 0.
+void fixSkinTransparency(unsigned char *rgba, int w, int h)
+{
+    if (rgba == nullptr || w != 64 || (h != 32 && h != 64))
+        return;
+
+    bool hasTransparentInHat = false;
+    for (int y = 0; y < 16; ++y)
+    {
+        for (int x = 32; x < 64; ++x)
+        {
+            if (rgba[(y * 64 + x) * 4 + 3] < 128)
+            {
+                hasTransparentInHat = true;
+                break;
+            }
+        }
+        if (hasTransparentInHat)
+            break;
+    }
+
+    if (!hasTransparentInHat)
+    {
+        for (int y = 0; y < 16; ++y)
+        {
+            for (int x = 32; x < 64; ++x)
+            {
+                rgba[(y * 64 + x) * 4 + 3] = 0;
+            }
+        }
+    }
+}
+
 // Assembles a 16x32 front preview image from a standard 64x32 or 64x64 Minecraft skin
 bool assembleFrontPreview(const unsigned char *rgba, int w, int h, std::vector<unsigned char> &outFront)
 {
     if (rgba == nullptr || w != 64 || (h != 32 && h != 64))
         return false;
 
+    // Work on a copy with transparency sanitization applied
+    std::vector<unsigned char> cleanRgba(w * h * 4);
+    std::memcpy(cleanRgba.data(), rgba, cleanRgba.size());
+    fixSkinTransparency(cleanRgba.data(), w, h);
+    const unsigned char *src = cleanRgba.data();
+
     outFront.assign(16 * 32 * 4, 0);
     unsigned char *dst = outFront.data();
 
     // 1. Head front (8x8 at 8,8 -> dst 4,0)
-    copyPixelRect(rgba, w, h, 8, 8, 8, 8, dst, 16, 32, 4, 0, false, false);
+    copyPixelRect(src, w, h, 8, 8, 8, 8, dst, 16, 32, 4, 0, false, false);
 
     // 2. Hat/Helmet overlay (8x8 at 40,8 -> dst 4,0 with alpha blend)
-    copyPixelRect(rgba, w, h, 40, 8, 8, 8, dst, 16, 32, 4, 0, false, true);
+    copyPixelRect(src, w, h, 40, 8, 8, 8, dst, 16, 32, 4, 0, false, true);
 
     // 3. Torso front (8x12 at 20,20 -> dst 4,8)
-    copyPixelRect(rgba, w, h, 20, 20, 8, 12, dst, 16, 32, 4, 8, false, false);
+    copyPixelRect(src, w, h, 20, 20, 8, 12, dst, 16, 32, 4, 8, false, false);
+    if (h == 64)
+    {
+        // 3b. Torso jacket overlay front (8x12 at 20,36 -> dst 4,8 with alpha blend)
+        copyPixelRect(src, w, h, 20, 36, 8, 12, dst, 16, 32, 4, 8, false, true);
+    }
 
     // 4. Right Arm front (4x12 at 44,20 -> dst 0,8)
-    copyPixelRect(rgba, w, h, 44, 20, 4, 12, dst, 16, 32, 0, 8, false, false);
+    copyPixelRect(src, w, h, 44, 20, 4, 12, dst, 16, 32, 0, 8, false, false);
+    if (h == 64)
+    {
+        // 4b. Right Arm sleeve overlay (4x12 at 44,36 -> dst 0,8 with alpha blend)
+        copyPixelRect(src, w, h, 44, 36, 4, 12, dst, 16, 32, 0, 8, false, true);
+    }
 
     // 5. Left Arm front (4x12 at 12,8)
     if (h == 64)
     {
-        copyPixelRect(rgba, w, h, 36, 52, 4, 12, dst, 16, 32, 12, 8, false, false);
+        copyPixelRect(src, w, h, 36, 52, 4, 12, dst, 16, 32, 12, 8, false, false);
+        // 5b. Left Arm sleeve overlay (4x12 at 52,52 -> dst 12,8 with alpha blend)
+        copyPixelRect(src, w, h, 52, 52, 4, 12, dst, 16, 32, 12, 8, false, true);
     }
     else
     {
         // 64x32: Left arm is mirrored right arm
-        copyPixelRect(rgba, w, h, 44, 20, 4, 12, dst, 16, 32, 12, 8, true, false);
+        copyPixelRect(src, w, h, 44, 20, 4, 12, dst, 16, 32, 12, 8, true, false);
     }
 
     // 6. Right Leg front (4x12 at 4,20 -> dst 4,20)
-    copyPixelRect(rgba, w, h, 4, 20, 4, 12, dst, 16, 32, 4, 20, false, false);
+    copyPixelRect(src, w, h, 4, 20, 4, 12, dst, 16, 32, 4, 20, false, false);
+    if (h == 64)
+    {
+        // 6b. Right Leg pants overlay (4x12 at 4,36 -> dst 4,20 with alpha blend)
+        copyPixelRect(src, w, h, 4, 36, 4, 12, dst, 16, 32, 4, 20, false, true);
+    }
 
     // 7. Left Leg front (4x12 at 8,20)
     if (h == 64)
     {
-        copyPixelRect(rgba, w, h, 20, 52, 4, 12, dst, 16, 32, 8, 20, false, false);
+        copyPixelRect(src, w, h, 20, 52, 4, 12, dst, 16, 32, 8, 20, false, false);
+        // 7b. Left Leg pants overlay (4x12 at 4,52 -> dst 8,20 with alpha blend)
+        copyPixelRect(src, w, h, 4, 52, 4, 12, dst, 16, 32, 8, 20, false, true);
     }
     else
     {
         // 64x32: Left leg is mirrored right leg
-        copyPixelRect(rgba, w, h, 4, 20, 4, 12, dst, 16, 32, 8, 20, true, false);
+        copyPixelRect(src, w, h, 4, 20, 4, 12, dst, 16, 32, 8, 20, true, false);
     }
 
     return true;
@@ -174,18 +234,23 @@ bool makeRetro32(const unsigned char *rgba, int w, int h, std::vector<unsigned c
     if (rgba == nullptr || w != 64 || (h != 32 && h != 64))
         return false;
 
+    std::vector<unsigned char> cleanRgba(w * h * 4);
+    std::memcpy(cleanRgba.data(), rgba, cleanRgba.size());
+    fixSkinTransparency(cleanRgba.data(), w, h);
+    const unsigned char *src = cleanRgba.data();
+
     outRetro.assign(64 * 32 * 4, 0);
-    std::memcpy(outRetro.data(), rgba, 64 * 32 * 4);
+    std::memcpy(outRetro.data(), src, 64 * 32 * 4);
 
     if (h == 64)
     {
         // Composite modern 64x64 second-layer overlays onto base body parts:
         // Torso overlay: (16, 32, 24, 16) -> (16, 16, 24, 16)
-        copyPixelRect(rgba, w, h, 16, 32, 24, 16, outRetro.data(), 64, 32, 16, 16, false, true);
+        copyPixelRect(src, w, h, 16, 32, 24, 16, outRetro.data(), 64, 32, 16, 16, false, true);
         // Right Arm overlay: (40, 32, 16, 16) -> (40, 16, 16, 16)
-        copyPixelRect(rgba, w, h, 40, 32, 16, 16, outRetro.data(), 64, 32, 40, 16, false, true);
+        copyPixelRect(src, w, h, 40, 32, 16, 16, outRetro.data(), 64, 32, 40, 16, false, true);
         // Right Leg overlay: (0, 32, 16, 16) -> (0, 16, 16, 16)
-        copyPixelRect(rgba, w, h, 0, 32, 16, 16, outRetro.data(), 64, 32, 0, 16, false, true);
+        copyPixelRect(src, w, h, 0, 32, 16, 16, outRetro.data(), 64, 32, 0, 16, false, true);
     }
 
     // Set base skin regions opaque (Minecraft 1.2.5 spec)
@@ -197,6 +262,8 @@ bool makeRetro32(const unsigned char *rgba, int w, int h, std::vector<unsigned c
     for (int y = 16; y < 32; ++y)
         for (int x = 0; x < 64; ++x)
             outRetro[(x + y * 64) * 4 + 3] = 255;
+
+    // DO NOT touch (32, 0, 64, 16) -- that is the hat overlay layer!
 
     return true;
 }
@@ -276,17 +343,24 @@ void SkinManager::init()
 std::string SkinManager::getSkinsDir()
 {
 #ifdef PS2_PLATFORM
-    if (Ps2MemoryCard::isFormatted())
+    std::string inst = Ps2Assets::installDir();
+    if (!inst.empty() && inst.compare(0, 4, "mc0:") != 0 && inst.compare(0, 4, "mc1:") != 0)
     {
-        return "mc0:OPTCRAFT/skins";
+        return PlatformStorage::join(inst, "skins");
     }
-#endif
+    if (PlatformStorage::exists("mass:/OptiCraftHeritage") || PlatformStorage::exists("mass:/"))
+    {
+        return "mass:/OptiCraftHeritage/skins";
+    }
+    return "usb/skins";
+#else
     File *dataDir = Minecraft::getMinecraftDir();
     if (dataDir != nullptr)
     {
         return PlatformStorage::join(dataDir->toString(), "skins");
     }
     return "skins";
+#endif
 }
 
 void SkinManager::scanCustomSkins()
@@ -298,8 +372,21 @@ void SkinManager::scanCustomSkins()
     searchDirs.push_back(primaryDir);
 
 #ifdef PS2_PLATFORM
-    if (primaryDir != "mc0:/OPTCRAFT/skins")
-        searchDirs.push_back("mc0:/OPTCRAFT/skins");
+    std::string inst = Ps2Assets::installDir();
+    if (!inst.empty())
+    {
+        searchDirs.push_back(PlatformStorage::join(inst, "skins"));
+        searchDirs.push_back(PlatformStorage::join(inst, "SKINS"));
+    }
+    searchDirs.push_back("mass:/OptiCraftHeritage/skins");
+    searchDirs.push_back("mass:/skins");
+    searchDirs.push_back("mass:/SKINS");
+    searchDirs.push_back("mass0:/OptiCraftHeritage/skins");
+    searchDirs.push_back("mass0:/skins");
+    searchDirs.push_back("usb/skins");
+    searchDirs.push_back("./usb/skins");
+    searchDirs.push_back("host:skins");
+    searchDirs.push_back("host:/skins");
 #endif
     if (primaryDir != "skins" && primaryDir != "./skins")
         searchDirs.push_back("skins");
@@ -308,6 +395,8 @@ void SkinManager::scanCustomSkins()
         searchDirs.push_back(baseSkins);
     if (std::find(searchDirs.begin(), searchDirs.end(), "./skins") == searchDirs.end())
         searchDirs.push_back("./skins");
+
+    MC_LOG_INFO("skins", "[SkinScan] Scanning for custom skins. Primary dir: '%s'\n", primaryDir.c_str());
 
     std::vector<std::string> seenIds;
 
@@ -319,6 +408,8 @@ void SkinManager::scanCustomSkins()
         std::vector<std::string> entries;
         if (!PlatformStorage::listPathEntries(dir, entries))
             continue;
+
+        MC_LOG_INFO("skins", "[SkinScan] Directory '%s': found %zu entries\n", dir.c_str(), entries.size());
 
         for (const auto &entry : entries)
         {
@@ -337,14 +428,23 @@ void SkinManager::scanCustomSkins()
             std::string fullPath = PlatformStorage::join(dir, entry);
             std::vector<unsigned char> rawBytes;
             if (!PlatformStorage::readFile(fullPath, rawBytes) || rawBytes.empty())
+            {
+                MC_LOG_WARN("skins", "[SkinScan] Could not read '%s'\n", fullPath.c_str());
                 continue;
+            }
 
             int w = 0, h = 0, comp = 0;
             if (!stbi_info_from_memory(rawBytes.data(), static_cast<int>(rawBytes.size()), &w, &h, &comp))
+            {
+                MC_LOG_WARN("skins", "[SkinScan] stbi_info failed for '%s'\n", fullPath.c_str());
                 continue;
+            }
 
             if (w != 64 || (h != 32 && h != 64))
+            {
+                MC_LOG_WARN("skins", "[SkinScan] Unsupported dimensions %dx%d for '%s'\n", w, h, fullPath.c_str());
                 continue;
+            }
 
             std::string baseName = entry.substr(0, entry.size() - 4);
             std::string id = "custom_" + baseName;
@@ -365,6 +465,7 @@ void SkinManager::scanCustomSkins()
 #if defined(CTR_PLATFORM)
                     flipRgbaRowsVertically(rgba, w, h); // disc convention -> Java rows
 #endif
+                    fixSkinTransparency(rgba, w, h);
                     std::vector<unsigned char> retro32;
                     if (makeRetro32(rgba, w, h, retro32))
                     {
@@ -401,6 +502,7 @@ void SkinManager::scanCustomSkins()
 #if defined(CTR_PLATFORM)
                     flipRgbaRowsVertically(rgba, w, h); // disc convention -> Java rows
 #endif
+                    fixSkinTransparency(rgba, w, h);
                     std::vector<unsigned char> frontRgba;
                     if (assembleFrontPreview(rgba, w, h, frontRgba))
                     {
@@ -492,6 +594,11 @@ const std::vector<SkinEntry>& SkinManager::getCustomSkins()
     return s_customSkins;
 }
 
+void SkinManager::fixSkinTransparency(unsigned char *rgba, int w, int h)
+{
+    ::fixSkinTransparency(rgba, w, h);
+}
+
 bool SkinManager::installCustomSkin(const std::string &sourcePath, const std::string &skinName, std::string &outError)
 {
     std::vector<unsigned char> rawBytes;
@@ -500,70 +607,88 @@ bool SkinManager::installCustomSkin(const std::string &sourcePath, const std::st
         outError = "Could not read skin file from source.";
         return false;
     }
+    return installCustomSkinFromMemory(rawBytes.data(), rawBytes.size(), skinName, outError);
+}
+
+bool SkinManager::installCustomSkinFromMemory(const unsigned char *data, size_t size, const std::string &skinName, std::string &outError)
+{
+    MC_LOG_INFO("skins", "[SkinInstall] Beginning install for '%s' (%zu bytes)\n", skinName.c_str(), size);
+
+    if (data == nullptr || size < 8)
+    {
+        outError = "Invalid or empty skin data.";
+        MC_LOG_ERROR("skins", "[SkinInstall] %s\n", outError.c_str());
+        return false;
+    }
 
     int w = 0, h = 0, comp = 0;
-    unsigned char *rgba = stbi_load_from_memory(rawBytes.data(), static_cast<int>(rawBytes.size()), &w, &h, &comp, 4);
+    unsigned char *rgba = stbi_load_from_memory(data, static_cast<int>(size), &w, &h, &comp, 4);
     if (rgba == nullptr)
     {
         outError = "Invalid image file (must be standard PNG).";
+        MC_LOG_ERROR("skins", "[SkinInstall] %s\n", outError.c_str());
         return false;
     }
+
+    MC_LOG_INFO("skins", "[SkinInstall] Decoded image dimensions: %dx%d (components: %d)\n", w, h, comp);
 
     if (w != 64 || (h != 32 && h != 64))
     {
         stbi_image_free(rgba);
         outError = "Skin dimensions must be 64x32 or 64x64 pixels.";
+        MC_LOG_ERROR("skins", "[SkinInstall] %s\n", outError.c_str());
         return false;
     }
 
-    // Source orientation is always Java (a file in the wild, a folder drop).
-    // The 3DS write below re-encodes the main file into this console's disc
-    // convention; the derived images get it through writeSkinPngToMem.
-
-    std::string destDir = getSkinsDir();
-    if (!PlatformStorage::mkdirs(destDir))
-    {
-        stbi_image_free(rgba);
-        outError = "Failed to access/create skins storage directory.";
-        return false;
-    }
+    // Sanitize hat overlay transparency (fixes Notch solid black helmet bug)
+    fixSkinTransparency(rgba, w, h);
+    MC_LOG_INFO("skins", "[SkinInstall] fixSkinTransparency applied\n");
 
     std::string base = sanitizeSkinName(skinName);
+    std::string destDir = getSkinsDir();
+    MC_LOG_INFO("skins", "[SkinInstall] Destination directory: '%s'\n", destDir.c_str());
+
+    if (!PlatformStorage::mkdirs(destDir))
+    {
+        MC_LOG_WARN("skins", "[SkinInstall] mkdirs failed for '%s', falling back to 'skins'\n", destDir.c_str());
+        destDir = "skins";
+        PlatformStorage::mkdirs(destDir);
+    }
+
     std::string mainPath = PlatformStorage::join(destDir, base + ".png");
     std::string model32Path = PlatformStorage::join(destDir, base + "_32.png");
     std::string frontPath = PlatformStorage::join(destDir, base + "_Front.png");
 
-    // 1. Write the original raw file
-#if defined(CTR_PLATFORM)
-    // Every file in this console's skins dir is stored flipped vertically
-    // (the MC-3DS disc convention the texture upload samples natively --
-    // see src/3ds/assets/DsAssetConvert.h), so the Java-orientation source
-    // is re-encoded instead of byte-copied. On every other platform the
-    // skins dir holds Java-orientation files: plain copy.
+    // 1. Write the cleaned base skin file
+    int encLen = 0;
+    unsigned char *cleanPng = writeSkinPngToMem(rgba, w, h, &encLen);
+    const void *bytesToWrite = (cleanPng != nullptr) ? cleanPng : data;
+    size_t sizeToWrite = (cleanPng != nullptr) ? static_cast<size_t>(encLen) : size;
+
+    bool written = PlatformStorage::writeFile(mainPath, bytesToWrite, sizeToWrite);
+    MC_LOG_INFO("skins", "[SkinInstall] Write '%s' result: %d (%zu bytes)\n", mainPath.c_str(), (int)written, sizeToWrite);
+
+    if (!written)
     {
-        int len = 0;
-        unsigned char *png = writeSkinPngToMem(rgba, w, h, &len);
-        bool written = false;
-        if (png != nullptr)
-        {
-            written = PlatformStorage::writeFile(mainPath, png, len);
-            STBIW_FREE(png);
-        }
-        if (!written)
-        {
-            stbi_image_free(rgba);
-            outError = "Failed to save skin to storage.";
-            return false;
-        }
+        destDir = "skins";
+        PlatformStorage::mkdirs(destDir);
+        mainPath = PlatformStorage::join(destDir, base + ".png");
+        model32Path = PlatformStorage::join(destDir, base + "_32.png");
+        frontPath = PlatformStorage::join(destDir, base + "_Front.png");
+        written = PlatformStorage::writeFile(mainPath, bytesToWrite, sizeToWrite);
+        MC_LOG_INFO("skins", "[SkinInstall] Fallback write '%s' result: %d\n", mainPath.c_str(), (int)written);
     }
-#else
-    if (!PlatformStorage::writeFile(mainPath, rawBytes.data(), rawBytes.size()))
+    if (cleanPng != nullptr)
+    {
+        STBIW_FREE(cleanPng);
+    }
+    if (!written)
     {
         stbi_image_free(rgba);
         outError = "Failed to save skin to storage.";
+        MC_LOG_ERROR("skins", "[SkinInstall] %s\n", outError.c_str());
         return false;
     }
-#endif
 
     // 2. Generate 64x32 retro texture if source is 64x64
     if (h == 64)
@@ -602,6 +727,9 @@ bool SkinManager::installCustomSkin(const std::string &sourcePath, const std::st
     std::string skinId = "custom_" + base;
     setSelectedSkinId(skinId);
 
+    MC_LOG_INFO("skins", "[SkinInstall] scanCustomSkins finished: %zu custom skins loaded, selected: '%s'\n",
+                s_customSkins.size(), skinId.c_str());
+
     Minecraft *mc = Minecraft::getMinecraft();
     if (mc != nullptr)
     {
@@ -615,10 +743,11 @@ bool SkinManager::installCustomSkin(const std::string &sourcePath, const std::st
             std::string activeModelPath = (h == 64 && PlatformStorage::exists(model32Path)) ? model32Path : mainPath;
             mc->thePlayer->setEntityTexture(activeModelPath);
             mc->thePlayer->skinUrl = "";
+            MC_LOG_INFO("skins", "[SkinInstall] Applied active player model texture: '%s'\n", activeModelPath.c_str());
         }
     }
 
-    MC_LOG_INFO("skins", "Custom skin installed successfully: %s\n", base.c_str());
+    MC_LOG_INFO("skins", "[SkinInstall] Custom skin installed successfully: %s\n", base.c_str());
     return true;
 }
 

@@ -357,23 +357,32 @@ void SoundManager::tryToSetLibraryAndCodecs()
     if (loaded)
         return;
 
-    sceSifInitRpc(0);
-    SifLoadFileInit();
+    if (SifLoadModule("rom0:LIBSD", 0, NULL) < 0)
+        SifLoadModule("rom0:XLIBSD", 0, NULL);
 
-    SifLoadModule("rom0:LIBSD", 0, NULL);
-    Ps2IrxLoader::load("irx/audsrv.irx", "host:audsrv.irx");
+    int irxLoaded = Ps2IrxLoader::load("irx/audsrv.irx", "host:audsrv.irx");
+    if (irxLoaded < 0)
+    {
+        irxLoaded = Ps2IrxLoader::load("data/irx/audsrv.irx", nullptr);
+    }
+
+    if (irxLoaded < 0)
+    {
+        MC_LOG_WARN("audio", "[PS2] audsrv.irx could not be loaded; sound disabled to avoid freeze\n");
+        return;
+    }
 
     int r = audsrv_init();
     if (r != 0)
     {
-        MC_LOG_DEBUG("audio", "audsrv_init failed err=%d %s\n", r, audsrv_get_error_string());
+        MC_LOG_WARN("audio", "audsrv_init failed err=%d %s\n", r, audsrv_get_error_string());
         return;
     }
 
     r = audsrv_adpcm_init();
     if (r != 0)
     {
-        MC_LOG_DEBUG("audio", "audsrv_adpcm_init failed err=%d %s\n", r, audsrv_get_error_string());
+        MC_LOG_WARN("audio", "audsrv_adpcm_init failed err=%d %s\n", r, audsrv_get_error_string());
         audsrv_quit();
         return;
     }
@@ -381,7 +390,7 @@ void SoundManager::tryToSetLibraryAndCodecs()
     ps2ResetVoiceTracking();
     audsrv_set_volume(MAX_VOLUME);
     loaded = true;
-    MC_LOG_DEBUG("audio", "audsrv ready\n");
+    MC_LOG_INFO("audio", "audsrv ready\n");
 }
 
 void SoundManager::onSoundOptionsChanged()

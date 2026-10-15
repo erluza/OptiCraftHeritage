@@ -34,13 +34,14 @@ private:
     LegacyOptionCheckbox *autoJumpCheckbox;
     LegacyOptionCheckbox *legacyCraftingCheckbox;
     LegacyOptionCheckbox *legacyCreativeCheckbox;
+    LegacyOptionCheckbox *originalLogoCheckbox;
     LegacyOptionCheckbox *alternativeControlsCheckbox;
+    LegacyOptionCheckbox *toggleShiftCheckbox;
 #if defined(CTR_PLATFORM)
     LegacyOptionCheckbox *faceCameraCheckbox;
     LegacyOptionCheckbox *touchMapCheckbox;
     LegacyOptionCheckbox *touchCoordsCheckbox;
     LegacyOptionCheckbox *pocketTouchCheckbox;
-    LegacyOptionCheckbox *toggleShiftCheckbox;
     LegacyOptionCheckbox *touchHudSwapCheckbox;
 #endif
 };

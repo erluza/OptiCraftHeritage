@@ -23,6 +23,8 @@ public:
 	const std::string &getTexturePackDir() const { return texturePackDir; }
 	TexturePackDefault *getDefaultTexturePack() const { return defaultTexturePack; }
 	bool deleteTexturePack(TexturePackBase *pack);
+	bool isPackInstalled(const std::string &fileName) const;
+	void purgeCachedPack(const std::string &fileName);
 
 private:
 	std::vector<TexturePackBase*> availableTexturePacks;

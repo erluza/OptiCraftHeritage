@@ -45,6 +45,8 @@ void MovementInputFromOptions::resetKeyState()
 {
     if (padPort == 0)
         KeyBinding::unPressAllKeys();
+    toggleSneakLatched = false;
+    toggleSneakRawHeld = false;
 }
 
 void MovementInputFromOptions::updatePlayerMoveState(EntityPlayer *entityplayer)
@@ -78,7 +80,7 @@ void MovementInputFromOptions::updatePlayerMoveState(EntityPlayer *entityplayer)
         if (ps2Snap.connected && !(minecraft != nullptr && minecraft->isPlayerScreenActive(1)))
         {
             jump = (ps2Snap.held & PS2_PAD_CROSS) != 0;
-            sneak = (ps2Snap.held & PS2_PAD_R3) != 0;
+            sneak = (ps2Snap.held & (PS2_PAD_L3 | PS2_PAD_R3)) != 0;
         }
         else
         {

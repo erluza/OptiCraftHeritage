@@ -230,6 +230,8 @@ void GameSettings::loadOptions()
 #endif
 				if (key == "splitscreenVertical")
 					splitscreenVertical = (value == "true");
+				if (key == "originalTitleLogo")
+					originalTitleLogo = (value == "true");
 				for (int_t i = 0; i < (int_t)keyBindings.size(); i++)
 				{
 					if (key == "key_" + keyBindings[i]->keyDescription)
@@ -440,10 +442,10 @@ void GameSettings::saveOptions()
 		"music", "sound", "invertYMouse", "mouseSensitivity", "fov", "viewDistance",
 		"guiScale", "particles", "bobView", "anaglyph3d", "advancedOpengl", "fpsLimit",
 		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI",
-		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "legacyGuiScaleRestore",
+		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
 		"alternativeControllerLayout", "wiiAlternativeControls", "controllerDeadzone", "wiiStickDeadzone",
 #if defined(CTR_PLATFORM)
-		"faceButtonCamera", "touchMap", "touchCoords", "touchHudSwap", "pocketTouch", "toggleShift",
+		"faceButtonCamera", "touchMap", "touchCoords", "touchHudSwap", "pocketTouch",
 #endif
 		"ofFogFancy", "ofFogOff", "ofFogStart", "ofLoadFar", "ofPreloadedChunks", "ofOcclusionFancy",
 		"ofSmoothFps", "ofSmoothInput", "ofBrightness", "ofAoLevel", "ofClouds",
@@ -528,14 +530,14 @@ void GameSettings::saveOptions()
 	printwriter << "legacyGuiScaleRestore:" << legacyGuiScaleRestore << "\n";
 	printwriter << "alternativeControllerLayout:" << (alternativeControllerLayout ? "true" : "false") << "\n";
 	printwriter << "controllerDeadzone:" << controllerDeadzone << "\n";
-	printwriter << "autoJump:" << (autoJump ? "true" : "false") << "\n";
+	printwriter << "originalTitleLogo:" << (originalTitleLogo ? "true" : "false") << "\n";
+	printwriter << "toggleShift:" << (toggleShift ? "true" : "false") << "\n";
 #if defined(CTR_PLATFORM)
 	printwriter << "faceButtonCamera:" << (faceButtonCamera ? "true" : "false") << "\n";
 	printwriter << "touchMap:" << (touchMap ? "true" : "false") << "\n";
 	printwriter << "touchCoords:" << (touchCoords ? "true" : "false") << "\n";
 	printwriter << "touchHudSwap:" << (touchHudSwap ? "true" : "false") << "\n";
 	printwriter << "pocketTouch:" << (pocketTouch ? "true" : "false") << "\n";
-	printwriter << "toggleShift:" << (toggleShift ? "true" : "false") << "\n";
 #endif
 #ifndef PS2_PLATFORM
 	platformGameSettingsWriteOptions(*this, printwriter);

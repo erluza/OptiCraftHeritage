@@ -77,10 +77,6 @@ void GuiTexturePacks::initGui()
 	mc->texturePackList->updateAvailableTexturePacks();
 	initialPack = mc->texturePackList->getSelectedTexturePack();
 
-	delete guiTexturePackSlot;
-	guiTexturePackSlot = new GuiTexturePackSlot(this);
-	guiTexturePackSlot->registerScrollButtons(controlList, 7, 8);
-
 	controlList.clear();
 
 	// Row 1 buttons (Y = height - 48)
@@ -92,6 +88,10 @@ void GuiTexturePacks::initGui()
 	applyButton = new GuiButton(103, width / 2 - 155, height - 25, 150, 20, "Apply Pack");
 	controlList.push_back(applyButton);
 	controlList.push_back(new GuiButton(200, width / 2 + 5, height - 25, 150, 20, stringtranslate->translateKey("gui.done")));
+
+	delete guiTexturePackSlot;
+	guiTexturePackSlot = new GuiTexturePackSlot(this);
+	guiTexturePackSlot->registerScrollButtons(controlList, 7, 8);
 
 	// Determine initial selection index matching currently active pack
 	const auto &packs = mc->texturePackList->getAvailableTexturePacks();
@@ -135,10 +135,7 @@ void GuiTexturePacks::actionPerformed(GuiButton *guibutton)
 	}
 	else if (guibutton->id == 200) // Done
 	{
-		if (mc->texturePackList->getSelectedTexturePack() != initialPack)
-		{
-			mc->refreshResources();
-		}
+		applySelectedPack();
 		mc->displayGuiScreen(guiScreen);
 	}
 	else if (guiTexturePackSlot != nullptr)
@@ -158,6 +155,8 @@ void GuiTexturePacks::confirmClicked(bool confirmed, int_t id)
 			if (!pack->isDefault())
 			{
 				mc->texturePackList->deleteTexturePack(pack);
+				mc->refreshResources();
+				initialPack = mc->texturePackList->getSelectedTexturePack();
 				setSelectedPackIndex(0);
 			}
 		}

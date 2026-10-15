@@ -182,6 +182,9 @@ static void generateCandidates(const std::string &path, std::vector<std::string>
 
 static bool readFileBytesInternal(const std::string &path, std::vector<unsigned char> &out, std::string *resolvedPath = nullptr)
 {
+    if (path.compare(0, 7, "nosave:") == 0)
+        return false;
+
     std::vector<std::string> candidates;
     generateCandidates(path, candidates);
 
@@ -248,7 +251,7 @@ static bool readFileBytesInternal(const std::string &path, std::vector<unsigned 
 
 namespace OchPackReader
 {
-bool readInfoFromBytes(const std::vector<unsigned char> &data, const std::string &originalPath, OchPackInfo &outInfo)
+static bool readInfoFromUnzHandle(unzFile uf, const std::string &originalPath, OchPackInfo &outInfo)
 {
     outInfo.valid = false;
     outInfo.filePath = originalPath;
@@ -256,6 +259,139 @@ bool readInfoFromBytes(const std::vector<unsigned char> &data, const std::string
     size_t lastSep = originalPath.find_last_of("/\\");
     outInfo.fileName = (lastSep == std::string::npos) ? originalPath : originalPath.substr(lastSep + 1);
 
+    if (!uf)
+        return false;
+
+    int res = unzLocateFile(uf, "mod.info", 2);
+    if (res != UNZ_OK)
+        res = unzLocateFile(uf, "manifest.txt", 2);
+
+    if (res != UNZ_OK)
+    {
+        // Check if this .ochpack is a texture pack containing terrain.png, pack.png, or pack.txt
+        int hasPackTxt = unzLocateFile(uf, "pack.txt", 2);
+        int hasTerrain = unzLocateFile(uf, "terrain.png", 2);
+        int hasPackPng = unzLocateFile(uf, "pack.png", 2);
+
+        // Check nested files if not found at root
+        if (hasPackTxt != UNZ_OK && hasTerrain != UNZ_OK && hasPackPng != UNZ_OK)
+        {
+            if (unzGoToFirstFile(uf) == UNZ_OK)
+            {
+                do {
+                    char fn[256];
+                    if (unzGetCurrentFileInfo(uf, nullptr, fn, sizeof(fn), nullptr, 0, nullptr, 0) == UNZ_OK)
+                    {
+                        std::string s(fn);
+                        std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+                        if (s.size() >= 8 && s.compare(s.size() - 8, 8, "pack.txt") == 0) hasPackTxt = UNZ_OK;
+                        if (s.size() >= 11 && s.compare(s.size() - 11, 11, "terrain.png") == 0) hasTerrain = UNZ_OK;
+                        if (s.size() >= 8 && s.compare(s.size() - 8, 8, "pack.png") == 0) hasPackPng = UNZ_OK;
+                        if (hasPackTxt == UNZ_OK || hasTerrain == UNZ_OK || hasPackPng == UNZ_OK) break;
+                    }
+                } while (unzGoToNextFile(uf) == UNZ_OK);
+            }
+        }
+
+        if (hasPackTxt == UNZ_OK || hasTerrain == UNZ_OK || hasPackPng == UNZ_OK)
+        {
+            outInfo.type = "texturepack";
+            if (hasPackTxt == UNZ_OK && unzOpenCurrentFile(uf) == UNZ_OK)
+            {
+                unz_file_info pInfo;
+                if (unzGetCurrentFileInfo(uf, &pInfo, nullptr, 0, nullptr, 0, nullptr, 0) == UNZ_OK)
+                {
+                    uLong pRead = pInfo.uncompressed_size > 1024 ? 1024 : pInfo.uncompressed_size;
+                    std::vector<char> pBuf(pRead + 1, 0);
+                    int pr = unzReadCurrentFile(uf, pBuf.data(), static_cast<unsigned int>(pRead));
+                    if (pr > 0)
+                    {
+                        pBuf[pr] = '\0';
+                        outInfo.description = pBuf.data();
+                        while (!outInfo.description.empty() && (outInfo.description.back() == '\r' || outInfo.description.back() == '\n'))
+                            outInfo.description.pop_back();
+                    }
+                }
+                unzCloseCurrentFile(uf);
+            }
+
+            std::string base = outInfo.fileName;
+            size_t dot = base.find_last_of('.');
+            if (dot != std::string::npos)
+                base = base.substr(0, dot);
+            outInfo.id = base;
+            outInfo.name = base;
+            outInfo.version = "1.0";
+            if (outInfo.description.empty())
+                outInfo.description = "Texture Pack";
+            outInfo.valid = true;
+            std::printf("[OptiCraftMods] Recognized texture pack (no mod.info): id='%s' name='%s' (%s)\n",
+                        outInfo.id.c_str(), outInfo.name.c_str(), originalPath.c_str());
+            return true;
+        }
+
+        std::printf("[OptiCraftMods] mod.info not found inside '%s'\n", originalPath.c_str());
+        return false;
+    }
+
+    unz_file_info fileInfo;
+    if (unzGetCurrentFileInfo(uf, &fileInfo, nullptr, 0, nullptr, 0, nullptr, 0) != UNZ_OK)
+    {
+        return false;
+    }
+
+    if (unzOpenCurrentFile(uf) != UNZ_OK)
+    {
+        return false;
+    }
+
+    uLong toRead = fileInfo.uncompressed_size > 4096 ? 4096 : fileInfo.uncompressed_size;
+    std::vector<char> buffer(toRead + 1, 0);
+    int readBytes = unzReadCurrentFile(uf, buffer.data(), static_cast<unsigned int>(toRead));
+    unzCloseCurrentFile(uf);
+
+    if (readBytes <= 0)
+    {
+        return false;
+    }
+
+    buffer[readBytes] = '\0';
+    parseModInfoString(std::string(buffer.data()), outInfo);
+
+    // If type was not specified or was defaulted to mod, check if it's actually a texturepack
+    if (outInfo.type != "texturepack")
+    {
+        int hasTerrain = unzLocateFile(uf, "terrain.png", 2);
+        int hasPackPng = unzLocateFile(uf, "pack.png", 2);
+        int hasPackTxt = unzLocateFile(uf, "pack.txt", 2);
+        if (hasTerrain == UNZ_OK || hasPackPng == UNZ_OK || hasPackTxt == UNZ_OK)
+        {
+            outInfo.type = "texturepack";
+        }
+    }
+
+    if (outInfo.id.empty())
+    {
+        std::string base = outInfo.fileName;
+        size_t dot = base.find_last_of('.');
+        if (dot != std::string::npos)
+            base = base.substr(0, dot);
+        outInfo.id = base;
+    }
+    if (outInfo.name.empty())
+        outInfo.name = outInfo.id;
+    if (outInfo.version.empty())
+        outInfo.version = "1.0";
+
+    outInfo.valid = true;
+    std::printf("[OptiCraftMods] Loaded: id='%s' name='%s' ver='%s' type='%s' (%s)\n",
+                outInfo.id.c_str(), outInfo.name.c_str(), outInfo.version.c_str(), outInfo.type.c_str(), originalPath.c_str());
+    return true;
+}
+
+bool readInfoFromBytes(const std::vector<unsigned char> &data, const std::string &originalPath, OchPackInfo &outInfo)
+{
+    outInfo.valid = false;
     if (data.size() < 22)
         return false;
 
@@ -277,59 +413,9 @@ bool readInfoFromBytes(const std::vector<unsigned char> &data, const std::string
         return false;
     }
 
-    int res = unzLocateFile(uf, "mod.info", 2);
-    if (res != UNZ_OK)
-        res = unzLocateFile(uf, "manifest.txt", 2);
-
-    if (res != UNZ_OK)
-    {
-        std::printf("[OptiCraftMods] mod.info not found inside '%s'\n", originalPath.c_str());
-        unzClose(uf);
-        return false;
-    }
-
-    unz_file_info fileInfo;
-    if (unzGetCurrentFileInfo(uf, &fileInfo, nullptr, 0, nullptr, 0, nullptr, 0) != UNZ_OK)
-    {
-        unzClose(uf);
-        return false;
-    }
-
-    if (unzOpenCurrentFile(uf) != UNZ_OK)
-    {
-        unzClose(uf);
-        return false;
-    }
-
-    uLong toRead = fileInfo.uncompressed_size > 4096 ? 4096 : fileInfo.uncompressed_size;
-    std::vector<char> buffer(toRead + 1, 0);
-    int readBytes = unzReadCurrentFile(uf, buffer.data(), static_cast<unsigned int>(toRead));
-    unzCloseCurrentFile(uf);
+    bool ok = readInfoFromUnzHandle(uf, originalPath, outInfo);
     unzClose(uf);
-
-    if (readBytes <= 0)
-        return false;
-
-    buffer[readBytes] = '\0';
-    parseModInfoString(std::string(buffer.data()), outInfo);
-
-    if (outInfo.id.empty())
-    {
-        std::string base = outInfo.fileName;
-        size_t dot = base.find_last_of('.');
-        if (dot != std::string::npos)
-            base = base.substr(0, dot);
-        outInfo.id = base;
-    }
-    if (outInfo.name.empty())
-        outInfo.name = outInfo.id;
-    if (outInfo.version.empty())
-        outInfo.version = "1.0";
-
-    outInfo.valid = true;
-    std::printf("[OptiCraftMods] Loaded: id='%s' name='%s' ver='%s' (%s)\n",
-                outInfo.id.c_str(), outInfo.name.c_str(), outInfo.version.c_str(), originalPath.c_str());
-    return true;
+    return ok;
 }
 
 bool readFileBytes(const std::string &path, std::vector<unsigned char> &out, std::string *resolvedPath)
@@ -339,16 +425,50 @@ bool readFileBytes(const std::string &path, std::vector<unsigned char> &out, std
 
 bool readInfo(const std::string &filePath, OchPackInfo &outInfo)
 {
-    std::vector<unsigned char> data;
-    std::string resolved;
-    if (!readFileBytes(filePath, data, &resolved))
+    outInfo.valid = false;
+    if (filePath.compare(0, 7, "nosave:") == 0)
         return false;
-    return readInfoFromBytes(data, resolved, outInfo);
+
+    std::vector<std::string> candidates;
+    generateCandidates(filePath, candidates);
+
+    for (const auto &candidate : candidates)
+    {
+        unzFile uf = unzOpen(candidate.c_str());
+        if (uf)
+        {
+            bool ok = readInfoFromUnzHandle(uf, candidate, outInfo);
+            unzClose(uf);
+            if (ok)
+                return true;
+        }
+    }
+
+    // Fallback: only for small files (<= 256KB) try buffered reading in RAM to protect PS2 heap
+    for (const auto &candidate : candidates)
+    {
+        std::int64_t sz = PlatformStorage::getFileSize(candidate);
+        if (sz > 0 && sz <= 256 * 1024)
+        {
+            std::vector<unsigned char> data;
+            std::string resolved;
+            if (readFileBytesInternal(candidate, data, &resolved))
+            {
+                if (readInfoFromBytes(data, resolved, outInfo))
+                    return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 std::vector<OchPackInfo> scanDirectory(const std::string &dirPath, std::vector<std::string> *outDebugLogs)
 {
     std::vector<OchPackInfo> results;
+    if (dirPath.compare(0, 7, "nosave:") == 0)
+        return results;
+
     std::vector<std::string> candidateFiles;
 
     if (outDebugLogs)
@@ -438,28 +558,23 @@ std::vector<OchPackInfo> scanDirectory(const std::string &dirPath, std::vector<s
     for (const auto &fileName : candidateFiles)
     {
         std::string fullPath = PlatformStorage::join(dirPath, fileName);
-        std::vector<unsigned char> fileData;
-        std::string resolved;
-        if (readFileBytes(fullPath, fileData, &resolved))
+        OchPackInfo info;
+        if (readInfo(fullPath, info))
         {
-            OchPackInfo info;
-            if (readInfoFromBytes(fileData, resolved, info))
+            bool duplicate = false;
+            for (const auto &existing : results)
             {
-                bool duplicate = false;
-                for (const auto &existing : results)
+                if (existing.id == info.id)
                 {
-                    if (existing.id == info.id)
-                    {
-                        duplicate = true;
-                        break;
-                    }
+                    duplicate = true;
+                    break;
                 }
-                if (!duplicate)
-                {
-                    results.push_back(info);
-                    if (outDebugLogs)
-                        outDebugLogs->push_back("Found mod: " + info.name + " (" + info.version + ")");
-                }
+            }
+            if (!duplicate)
+            {
+                results.push_back(info);
+                if (outDebugLogs)
+                    outDebugLogs->push_back("Found mod: " + info.name + " (" + info.version + ")");
             }
         }
     }

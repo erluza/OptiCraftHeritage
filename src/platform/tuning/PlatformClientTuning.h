@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/PlatformConfig.h"
+
 // -----------------------------------------------------------------------------
 // Client lifecycle policies
 // -----------------------------------------------------------------------------
@@ -102,3 +104,12 @@
 #  define PLATFORM_RETURN_TO_MENU_ON_OOM             0
 #  define PLATFORM_RELEASE_OLD_WORLD_BEFORE_PORTAL   0
 #endif
+
+// Online skin download by Minecraft username (HTTP via minotar.net on port 80).
+// Enabled on PS2 and desktop by default; can be enabled on any other console platform.
+#if PLATFORM_PS2 || !defined(PLATFORM_CONSOLE)
+#  define PLATFORM_HAS_ONLINE_SKIN_DOWNLOAD 1
+#else
+#  define PLATFORM_HAS_ONLINE_SKIN_DOWNLOAD 0
+#endif
+

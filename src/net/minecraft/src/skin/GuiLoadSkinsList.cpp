@@ -1,5 +1,6 @@
 #include "GuiLoadSkinsList.h"
 #include "GuiConfirmSkinInstall.h"
+#include "SkinManager.h"
 #include "GuiSlot.h"
 #include "GuiButton.h"
 #include "Minecraft.h"
@@ -154,6 +155,7 @@ void GuiLoadSkinsList::setSelectedIndex(int idx)
         unsigned char *rgba = stbi_load_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &comp, 4);
         if (rgba != nullptr)
         {
+            SkinManager::fixSkinTransparency(rgba, w, h);
             std::unique_ptr<unsigned char[]> pixels = Util::make_unique<unsigned char[]>(w * h * 4);
             std::memcpy(pixels.get(), rgba, w * h * 4);
             stbi_image_free(rgba);
@@ -179,7 +181,9 @@ void GuiLoadSkinsList::scanSkins()
             scanDirs.push_back(PlatformStorage::join(inst, "skins"));
             scanDirs.push_back(PlatformStorage::join(inst, "SKINS"));
         }
-        scanDirs.push_back("mc0:/OPTCRAFT/skins");
+        scanDirs.push_back("mass:/OptiCraftHeritage/skins");
+        scanDirs.push_back("mass:/skins");
+        scanDirs.push_back("usb/skins");
         scanDirs.push_back("cdrom0:/skins");
         scanDirs.push_back("host:skins");
 #endif

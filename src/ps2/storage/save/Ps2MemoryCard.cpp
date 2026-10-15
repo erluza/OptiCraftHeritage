@@ -125,45 +125,79 @@ bool initialize()
     Ps2Iop::initFileServices();
     Ps2Iop::ensureRomModule(Ps2Iop::RomModule::MemoryCardManager);
     Ps2Iop::ensureRomModule(Ps2Iop::RomModule::MemoryCardServer);
-    DelayThread(500 * 1000);
+    DelayThread(300 * 1000);
 
-    if (mcInit(MC_TYPE_MC) >= 0)
+    if (mcInit(MC_TYPE_MC) < 0)
+    {
+        MC_LOG_ERROR("save", "[PS2] mcInit failed\n");
+        return false;
+    }
+
+    // Give MCMAN time to scan and detect card in slot 0 (up to 30 iterations of 50ms = 1.5s)
+    bool detected = false;
+    for (int retry = 0; retry < 30; ++retry)
     {
         s_type = 0;
         s_freeClusters = 0;
         s_format = 0;
-        s_result = 0;
+        s_result = -100;
         if (mcGetInfo(0, 0, &s_type, &s_freeClusters, &s_format) >= 0 && waitResult(&s_result))
         {
-            MC_LOG_INFO("save", "[PS2] mc0: type=%d free=%d format=%d\n",
-                        s_type, s_freeClusters, s_format);
+            // s_type: 2 = MC_TYPE_PS2
+            // s_result: 0 = same card, -1 = formatted card inserted, -2 = unformatted card inserted
+            if (s_result == -1)
+            {
+                // Card changed: call again to query updated card properties
+                mcGetInfo(0, 0, &s_type, &s_freeClusters, &s_format);
+                waitResult(&s_result);
+            }
+
+            if (s_type == MC_TYPE_PS2 || s_result == 0 || s_result == -1)
+            {
+                if (s_type == 0)
+                    s_type = MC_TYPE_PS2;
+                if (s_format == 0)
+                    s_format = MC_FORMATTED;
+                detected = true;
+                break;
+            }
         }
+        DelayThread(50 * 1000);
     }
 
-    if (s_type == MC_TYPE_NONE || s_type == 0)
+    if (!detected && s_type != MC_TYPE_PS2 && s_result != 0 && s_result != -1)
     {
-        MC_LOG_INFO("save", "[PS2] mc0 not detected\n");
+        MC_LOG_INFO("save", "[PS2] mc0 not detected (type=%d, res=%d)\n", s_type, s_result);
         return false;
     }
-    if (s_format != MC_FORMATTED && s_result == -2)
+
+    if (s_type == 0 && (s_result == 0 || s_result == -1))
     {
-        MC_LOG_INFO("save", "[PS2] mc0 not formatted\n");
+        s_type = MC_TYPE_PS2;
+        s_format = MC_FORMATTED;
+    }
+
+    if (s_result == -2 || (s_format != MC_FORMATTED && s_result < 0 && s_result != -1))
+    {
+        MC_LOG_INFO("save", "[PS2] mc0 not formatted (result=%d, format=%d)\n", s_result, s_format);
         return false;
     }
+
+    // If card is detected and reported formatted, probe writability but don't fail completely on probe quirks
     if (!probeWritable())
     {
-        MC_LOG_INFO("save", "[PS2] mc0 not writable\n");
-        return false;
+        MC_LOG_WARN("save", "[PS2] mc0 write probe failed, but card is formatted; proceeding\n");
     }
 
-    MC_LOG_INFO("save", "[PS2] mc0 writable\n");
+    MC_LOG_INFO("save", "[PS2] mc0 ready (type=%d, freeClusters=%d, format=%d, res=%d)\n",
+                s_type, s_freeClusters, s_format, s_result);
     return true;
 }
 
 bool isFormatted()
 {
     std::lock_guard<std::recursive_mutex> lock(Ps2MemoryCardFileSystem::getMcIoMutex());
-    return s_format == MC_FORMATTED;
+    return s_format == MC_FORMATTED || s_result == 0 || s_result == -1;
 }
 
 } // namespace Ps2MemoryCard

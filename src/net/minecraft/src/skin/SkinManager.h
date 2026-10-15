@@ -32,7 +32,9 @@ public:
 
     // Custom skin management
     static std::string getSkinsDir();
+    static void fixSkinTransparency(unsigned char *rgba, int w, int h);
     static bool installCustomSkin(const std::string &sourcePath, const std::string &skinName, std::string &outError);
+    static bool installCustomSkinFromMemory(const unsigned char *data, size_t size, const std::string &skinName, std::string &outError);
     static bool deleteCustomSkin(const std::string &id);
     static const std::vector<SkinEntry>& getCustomSkins();
 

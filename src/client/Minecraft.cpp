@@ -2320,6 +2320,8 @@ void Minecraft::refreshResources()
         fontRenderer->refresh(renderEngine);
     if (standardGalacticFontRenderer != nullptr)
         standardGalacticFontRenderer->refresh(renderEngine);
+    if (renderGlobal != nullptr)
+        renderGlobal->loadRenderers();
 }
 
 void Minecraft::forceReload()

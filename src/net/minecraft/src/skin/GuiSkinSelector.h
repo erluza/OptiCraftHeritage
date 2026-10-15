@@ -29,6 +29,9 @@ public:
     void actionPerformed(GuiButton *button) override;
     bool doesGuiPauseGame() override;
 
+    void switchPack(int newPackIndex);
+    void setSelectedSkinIndex(int index);
+
 protected:
     bool allowsPlatformPointerInput() const override { return true; }
     void handleSpecializedMenuInput() override;
@@ -36,7 +39,6 @@ protected:
 private:
     void nextSkin();
     void prevSkin();
-    void switchPack(int newPackIndex);
     void selectAndConfirm();
     void cancelAndReturn();
     void deleteCurrentCustomSkin();
@@ -71,6 +73,7 @@ private:
     GuiButton *buttonTabCustom;
     GuiButton *buttonPlayer2Skin;
     GuiButton *buttonLoadSkins;
+    GuiButton *buttonDownloadSkin;
     GuiButton *buttonDeleteSkin;
 
 #if PLATFORM_PS2

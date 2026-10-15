@@ -42,6 +42,7 @@ void platformGameSettingsInitialize(GameSettings& settings)
 	settings.keyBindRight->keyCode = PS2_KEY_DPAD_RIGHT;
 	settings.keyBindJump->keyCode = PS2_KEY_CROSS;
 	settings.keyBindSneak->keyCode = PS2_KEY_L3;
+	settings.toggleShift = true;
 	platformGameSettingsApplyLegacyCrafting(settings);
 }
 
@@ -53,6 +54,7 @@ void platformGameSettingsResetControlBindings(GameSettings& settings)
 	settings.keyBindRight->keyCode = PS2_KEY_DPAD_RIGHT;
 	settings.keyBindJump->keyCode = PS2_KEY_CROSS;
 	settings.keyBindSneak->keyCode = PS2_KEY_L3;
+	settings.toggleShift = true;
 	platformGameSettingsApplyLegacyCrafting(settings);
 }
 

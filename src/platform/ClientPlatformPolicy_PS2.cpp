@@ -42,6 +42,7 @@ void applyGameSettingsDefaults(GameSettings* settings)
     settings->ofAnimatedSmoke = false;
     settings->advancedOpengl = false;
     settings->ofOcclusionFancy = false;
+    settings->toggleShift = true;
 }
 
 void preloadStartupTextures(RenderEngine* renderEngine)

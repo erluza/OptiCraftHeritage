@@ -31,6 +31,7 @@ public:
 	std::istream* getResourceAsStream(const std::string &s) override;
 	std::vector<std::string> listResources(const std::string &prefix, const std::string &suffix) override;
 	bool isDefault() const override { return false; }
+	bool isValid() const override { return texturePackZipFile != nullptr ? !entryIndex.empty() : isFileValid; }
 	std::string getFilePath() const override { return texturePackFile; }
 
 private:
@@ -41,11 +42,11 @@ private:
 	int_t texturePackName; // Renderer texture handle
 	std::unique_ptr<BufferedImage> texturePackThumbnail;
 	std::string texturePackFile;
+	bool isFileValid = false;
 
 	struct FilePosData {
 		uint64_t pos_in_zip_directory;
 		uint64_t num_of_file;
 	};
 	std::unordered_map<std::string, FilePosData> entryIndex;
-	std::vector<std::string> allEntryNames;
 };

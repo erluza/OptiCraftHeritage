@@ -195,6 +195,9 @@ bool posixReadFile(const std::string& path, std::vector<unsigned char>& out)
 
 bool posixWriteFile(const std::string& path, const void* data, std::size_t length)
 {
+    if (isDirectory(path))
+        removePath(path);
+
     if (!makeDirectories(parent(path)))
         return false;
 
@@ -210,6 +213,9 @@ bool posixWriteFile(const std::string& path, const void* data, std::size_t lengt
 
 bool posixAppendFile(const std::string& path, const void* data, std::size_t length)
 {
+    if (isDirectory(path))
+        removePath(path);
+
     const std::string parentDir = parent(path);
     if (!parentDir.empty() && !makeDirectories(parentDir))
         return false;

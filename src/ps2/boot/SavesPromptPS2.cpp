@@ -236,7 +236,8 @@ SaveLocation ps2_show_saves_prompt() {
         if ((just & (PAD_RIGHT | PAD_R1)) && sel < BTN_COUNT - 1)   sel++;
         if (just & PAD_SELECT)                              s_lang ^= 1;
         if (just & PAD_CROSS)                                        done = 1;
-        if (just & (PAD_CIRCLE | PAD_TRIANGLE | PAD_START)) { sel = SEL_NONE; done = 1; }
+        if (just & PAD_START)                                        done = 1; // START confirms current selection (Memory Card)
+        if (just & (PAD_CIRCLE | PAD_TRIANGLE))             { sel = SEL_NONE; done = 1; }
 
         T = (s_lang == 0) ? &kSavePromptEn : &kSavePromptEs;
 

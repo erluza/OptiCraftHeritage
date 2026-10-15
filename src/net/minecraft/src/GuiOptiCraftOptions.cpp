@@ -28,9 +28,11 @@ constexpr int_t BUTTON_LEGACY_LOOK = 205;
 constexpr int_t BUTTON_EDIT_PLAYER_NAME = 206;
 constexpr int_t BUTTON_LEGACY_CRAFTING = 207;
 constexpr int_t BUTTON_LEGACY_CREATIVE = 208;
-// The auto-jump toggle (see EntityPlayerSP::queueAutoJump): every platform,
-// the one row this screen adds outside the 3DS block below.
+// The auto-jump toggle (see EntityPlayerSP::queueAutoJump): every platform.
 constexpr int_t BUTTON_AUTO_JUMP = 212;
+constexpr int_t BUTTON_ORIGINAL_LOGO = 216;
+// The toggle-sneak option (see GameSettings::toggleShift): every platform.
+constexpr int_t BUTTON_TOGGLE_SHIFT = 214;
 #if defined(CTR_PLATFORM)
 // The face-button camera toggle (see DsInput.cpp): the option only exists
 // on the 3DS, where it remaps gameplay controls; on the other platforms the
@@ -45,9 +47,6 @@ constexpr int_t BUTTON_TOUCH_COORDS = 211;
 // "Touch Click"; the stored settings key stays pocketTouch so existing
 // options.txt files keep their value.
 constexpr int_t BUTTON_POCKET_TOUCH = 213;
-// The toggle-sneak option (see GameSettings::toggleShift): the option only
-// exists on the 3DS, paired with Touch Click in the same row.
-constexpr int_t BUTTON_TOGGLE_SHIFT = 214;
 // The dual-screen HUD side swap (GameSettings::touchHudSwap): minimap to
 // the right edge, action buttons to the left (TouchHudLayout::swappedSides).
 // 3DS only, like the rest of this block.
@@ -95,14 +94,11 @@ void GuiOptiCraftOptions::initGui()
 		uiText("Legacy Creative: ") + std::string(settings->legacyCreative ? uiText("ON") : uiText("OFF"))));
 	by += 24;
 
-	// Row 3: Auto Jump, on every platform. Toggle Shift rides the row's
-	// right column on the 3DS (its old slot moved up from the touch block).
+	// Row 3: Auto Jump & Toggle Sneak, on every platform.
 	controlList.push_back(new GuiSmallButton(BUTTON_AUTO_JUMP, width / 2 - 155, by,
 		uiText("Auto Jump: ") + std::string(settings->autoJump ? uiText("ON") : uiText("OFF"))));
-#ifdef CTR_PLATFORM
 	controlList.push_back(new GuiSmallButton(BUTTON_TOGGLE_SHIFT, width / 2 + 5, by,
-		uiText("Toggle Shift: ") + std::string(settings->toggleShift ? uiText("ON") : uiText("OFF"))));
-#endif
+		uiText("Toggle Sneak: ") + std::string(settings->toggleShift ? uiText("ON") : uiText("OFF"))));
 	by += 24;
 
 #if defined(CTR_PLATFORM)
@@ -122,8 +118,7 @@ void GuiOptiCraftOptions::initGui()
 	controlList.push_back(new GuiSmallButton(BUTTON_TOUCH_HUD_SWAP, width / 2 - 155, by,
 		uiText("Swap Touch HUD: ") + std::string(settings->touchHudSwap ? uiText("ON") : uiText("OFF"))));
 	by += 24;
-#endif
-
+#else
 #if PLATFORM_HAS_ASPECT_RATIO_OPTION
 	controlList.push_back(new GuiSmallButton(BUTTON_ASPECT_RATIO, width / 2 - 155, by,
 		settings->getKeyBinding(EnumOptions::ASPECT_RATIO)));
@@ -131,23 +126,40 @@ void GuiOptiCraftOptions::initGui()
 	controlList.push_back(new GuiSmallButton(BUTTON_ALTERNATIVE_CONTROLS, width / 2 + 5, by,
 		uiText("Alt Controls: ") + std::string(settings->alternativeControllerLayout ? uiText("ON") : uiText("OFF"))));
 	by += 24;
-	controlList.push_back(new GuiButton(BUTTON_DEADZONE, width / 2 - 100, by, uiText("Deadzone Settings...")));
-	by += 24;
-#elif PLATFORM_HAS_CONTROLLER_CALIBRATION
+	controlList.push_back(new GuiSmallButton(BUTTON_ORIGINAL_LOGO, width / 2 - 155, by,
+		uiText("Original Logo: ") + std::string(settings->originalTitleLogo ? uiText("ON") : uiText("OFF"))));
 	controlList.push_back(new GuiSmallButton(BUTTON_DEADZONE, width / 2 + 5, by, uiText("Deadzone Settings...")));
 	by += 24;
+#elif PLATFORM_HAS_CONTROLLER_CALIBRATION
+	controlList.push_back(new GuiSmallButton(BUTTON_ORIGINAL_LOGO, width / 2 + 5, by,
+		uiText("Original Logo: ") + std::string(settings->originalTitleLogo ? uiText("ON") : uiText("OFF"))));
+	by += 24;
+	controlList.push_back(new GuiButton(BUTTON_DEADZONE, width / 2 - 100, by, uiText("Deadzone Settings...")));
+	by += 24;
 #else
+	controlList.push_back(new GuiSmallButton(BUTTON_ORIGINAL_LOGO, width / 2 + 5, by,
+		uiText("Original Logo: ") + std::string(settings->originalTitleLogo ? uiText("ON") : uiText("OFF"))));
 	by += 24;
 #endif
 #else
 #ifdef WII_PLATFORM
 	controlList.push_back(new GuiSmallButton(BUTTON_ALTERNATIVE_CONTROLS, width / 2 - 155, by,
 		uiText("Alt Controls: ") + std::string(settings->alternativeControllerLayout ? uiText("ON") : uiText("OFF"))));
-	controlList.push_back(new GuiSmallButton(BUTTON_DEADZONE, width / 2 + 5, by, uiText("Deadzone Settings...")));
+	controlList.push_back(new GuiSmallButton(BUTTON_ORIGINAL_LOGO, width / 2 + 5, by,
+		uiText("Original Logo: ") + std::string(settings->originalTitleLogo ? uiText("ON") : uiText("OFF"))));
 	by += 24;
-#elif PLATFORM_HAS_CONTROLLER_CALIBRATION
 	controlList.push_back(new GuiButton(BUTTON_DEADZONE, width / 2 - 100, by, uiText("Deadzone Settings...")));
 	by += 24;
+#elif PLATFORM_HAS_CONTROLLER_CALIBRATION
+	controlList.push_back(new GuiSmallButton(BUTTON_ORIGINAL_LOGO, width / 2 - 155, by,
+		uiText("Original Logo: ") + std::string(settings->originalTitleLogo ? uiText("ON") : uiText("OFF"))));
+	controlList.push_back(new GuiSmallButton(BUTTON_DEADZONE, width / 2 + 5, by, uiText("Deadzone Settings...")));
+	by += 24;
+#else
+	controlList.push_back(new GuiSmallButton(BUTTON_ORIGINAL_LOGO, width / 2 - 155, by,
+		uiText("Original Logo: ") + std::string(settings->originalTitleLogo ? uiText("ON") : uiText("OFF"))));
+	by += 24;
+#endif
 #endif
 #endif
 
@@ -283,6 +295,22 @@ void GuiOptiCraftOptions::actionPerformed(GuiButton *button)
 		settings->saveOptions();
 		return;
 	}
+	if (button->id == BUTTON_ORIGINAL_LOGO)
+	{
+		settings->originalTitleLogo = !settings->originalTitleLogo;
+		button->displayString = uiText("Original Logo: ") +
+			std::string(settings->originalTitleLogo ? uiText("ON") : uiText("OFF"));
+		settings->saveOptions();
+		return;
+	}
+	if (button->id == BUTTON_TOGGLE_SHIFT)
+	{
+		settings->toggleShift = !settings->toggleShift;
+		button->displayString = uiText("Toggle Sneak: ") +
+			std::string(settings->toggleShift ? uiText("ON") : uiText("OFF"));
+		settings->saveOptions();
+		return;
+	}
 #if defined(CTR_PLATFORM)
 	if (button->id == BUTTON_FACE_CAMERA)
 	{
@@ -312,14 +340,6 @@ void GuiOptiCraftOptions::actionPerformed(GuiButton *button)
 		settings->setPocketTouch(!settings->pocketTouch);
 		button->displayString = uiText("Touch Click: ") +
 			std::string(settings->pocketTouch ? uiText("ON") : uiText("OFF"));
-		return;
-	}
-	if (button->id == BUTTON_TOGGLE_SHIFT)
-	{
-		settings->toggleShift = !settings->toggleShift;
-		button->displayString = uiText("Toggle Shift: ") +
-			std::string(settings->toggleShift ? uiText("ON") : uiText("OFF"));
-		settings->saveOptions();
 		return;
 	}
 	if (button->id == BUTTON_TOUCH_HUD_SWAP)

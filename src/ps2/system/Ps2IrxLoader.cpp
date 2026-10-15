@@ -61,20 +61,34 @@ int load(const char* assetKey, const char* fallbackPath)
         std::string upperFilename = filename;
         std::transform(upperFilename.begin(), upperFilename.end(), upperFilename.begin(), ::toupper);
 
-        std::vector<std::string> fileCandidates = {
-            std::string("host:data/irx/") + filename,
-            std::string("host:/data/irx/") + filename,
-            std::string("host:irx/") + filename,
-            std::string("host:/irx/") + filename,
-            std::string("host:") + filename,
-            std::string("cdrom0:/DATA/IRX/") + upperFilename,
-            std::string("cdrom0:/DATA/IRX/") + upperFilename + ";1",
-            std::string("cdrom0:/data/irx/") + filename,
-            std::string("mass:/OptiCraftHeritage/data/irx/") + filename,
-            std::string("mass:/data/irx/") + filename,
-            std::string("data/irx/") + filename,
-            std::string("irx/") + filename
-        };
+        std::vector<std::string> fileCandidates;
+        std::string inst = Ps2Assets::installDir();
+        if (!inst.empty())
+        {
+            fileCandidates.push_back(PlatformStorage::join(inst, "data/irx/" + filename));
+            fileCandidates.push_back(PlatformStorage::join(inst, "irx/" + filename));
+            fileCandidates.push_back(PlatformStorage::join(inst, "DATA/IRX/" + upperFilename));
+            fileCandidates.push_back(PlatformStorage::join(inst, "DATA/IRX/" + upperFilename + ";1"));
+        }
+        fileCandidates.push_back(std::string("mass:/MCBETA/data/irx/") + filename);
+        fileCandidates.push_back(std::string("mass:/MCBETA/irx/") + filename);
+        fileCandidates.push_back(std::string("mass0:/MCBETA/data/irx/") + filename);
+        fileCandidates.push_back(std::string("mass0:/MCBETA/irx/") + filename);
+        fileCandidates.push_back(std::string("mass:/OptiCraftHeritage/data/irx/") + filename);
+        fileCandidates.push_back(std::string("mass:/OptiCraftHeritage/irx/") + filename);
+        fileCandidates.push_back(std::string("mass:/data/irx/") + filename);
+        fileCandidates.push_back(std::string("mass0:/OptiCraftHeritage/data/irx/") + filename);
+        fileCandidates.push_back(std::string("mass0:/data/irx/") + filename);
+        fileCandidates.push_back(std::string("host:data/irx/") + filename);
+        fileCandidates.push_back(std::string("host:/data/irx/") + filename);
+        fileCandidates.push_back(std::string("host:irx/") + filename);
+        fileCandidates.push_back(std::string("host:/irx/") + filename);
+        fileCandidates.push_back(std::string("host:") + filename);
+        fileCandidates.push_back(std::string("cdrom0:/DATA/IRX/") + upperFilename);
+        fileCandidates.push_back(std::string("cdrom0:/DATA/IRX/") + upperFilename + ";1");
+        fileCandidates.push_back(std::string("cdrom0:/data/irx/") + filename);
+        fileCandidates.push_back(std::string("data/irx/") + filename);
+        fileCandidates.push_back(std::string("irx/") + filename);
 
         if (fallbackPath && fallbackPath[0] != '\0')
             fileCandidates.push_back(fallbackPath);

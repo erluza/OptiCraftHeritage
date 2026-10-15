@@ -90,7 +90,7 @@ def main():
             try:
                 p_cfg = subprocess.run([
                     cmake_exe, "--preset", "ps2-release",
-                    "-DPS2_ENABLE_SOUND=OFF", "-DPS2_ENABLE_PERSPECTIVE_TEXTURES=ON",
+                    "-DPS2_ENABLE_SOUND=ON", "-DPS2_ENABLE_PERSPECTIVE_TEXTURES=ON",
                     "-DPS2_RENDER_STATS=OFF", "-DPS2_ENABLE_VU1_TERRAIN=ON", "-DMC_LOG_LEVEL=0"
                 ], cwd=repo_dir)
                 if p_cfg.returncode == 0:

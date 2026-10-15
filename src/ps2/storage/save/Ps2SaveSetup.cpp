@@ -7,6 +7,7 @@
 #include "ps2/boot/SavesPromptPS2.h"
 #include "ps2/storage/save/Ps2MemoryCard.h"
 #include "ps2/storage/save/Ps2SaveStorage.h"
+#include "ps2/storage/save/MassSavePS2.h"
 
 #include <cstdio>
 
@@ -20,22 +21,26 @@ void selectStorage()
     MC_LOG_INFO("save", "[PS2] save loc: %d\n", static_cast<int>(saveLocation));
 
     bool mcUsable = false;
-    if (saveLocation == SAVE_LOC_MC)
+    if (saveLocation == SAVE_LOC_MC || saveLocation == SAVE_LOC_NONE)
     {
         MC_LOG_INFO("save", "[PS2] init memory card...\n");
         bool cardReady = Ps2MemoryCard::initialize();
-        MC_LOG_DEBUG("ps2.boot", "[PS2] memory card init done\n");
-        if (!cardReady && !Ps2MemoryCard::isFormatted())
+        if (!cardReady)
+            cardReady = Ps2MemoryCard::initialize();
+        MC_LOG_DEBUG("ps2.boot", "[PS2] memory card init done (ready=%d)\n", cardReady ? 1 : 0);
+        if (!cardReady && !Ps2MemoryCard::isFormatted() && saveLocation == SAVE_LOC_MC)
         {
             if (ps2_show_format_prompt() && ps2_do_format_mc())
-                cardReady = Ps2MemoryCard::probeWritable();
+                cardReady = Ps2MemoryCard::initialize();
         }
-        mcUsable = cardReady;
+        mcUsable = cardReady || Ps2MemoryCard::isFormatted();
     }
 
-    if (saveLocation == SAVE_LOC_MC && mcUsable)
+    if (saveLocation == SAVE_LOC_MASS)
+        Ps2SaveStorage::setTarget(Ps2SaveStorage::Target::MassStorage);
+    else if (mcUsable || saveLocation == SAVE_LOC_MC)
         Ps2SaveStorage::setTarget(Ps2SaveStorage::Target::MemoryCard);
-    else if (saveLocation == SAVE_LOC_MASS)
+    else if (ps2_mass_connected())
         Ps2SaveStorage::setTarget(Ps2SaveStorage::Target::MassStorage);
     else
         Ps2SaveStorage::setTarget(Ps2SaveStorage::Target::Disabled);

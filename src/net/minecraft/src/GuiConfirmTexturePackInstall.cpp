@@ -1,14 +1,20 @@
 #include "GuiConfirmTexturePackInstall.h"
+#include "platform/Log.h"
 #include "GuiButton.h"
 #include "Minecraft.h"
 #include "FontRenderer.h"
 #include "SoundManager.h"
 #include "TexturePackList.h"
 #include "GuiTexturePacks.h"
+#include "GuiLoadTexturePacksList.h"
+#include "GuiLoadTexturePacksMenu.h"
 #include "platform/Storage.h"
+#include "mods/OchPackReader.h"
 
 #include <cstdio>
 #include <vector>
+#include <algorithm>
+#include <cctype>
 
 #if PLATFORM_PS2 || PLATFORM_WII
 #include "platform/Input.h"
@@ -16,6 +22,9 @@
 
 static std::string resolveSourcePath(const std::string &path)
 {
+    if (PlatformStorage::exists(path))
+        return path;
+
     std::vector<std::string> candidates;
     candidates.push_back(path);
 
@@ -62,6 +71,8 @@ static std::string resolveSourcePath(const std::string &path)
 
     for (const auto &cand : candidates)
     {
+        if (PlatformStorage::exists(cand))
+            return cand;
         FILE *f = std::fopen(cand.c_str(), "rb");
         if (f)
         {
@@ -75,32 +86,114 @@ static std::string resolveSourcePath(const std::string &path)
 static bool copyFileChunked(const std::string &srcPath, const std::string &dstPath)
 {
     std::string resolved = resolveSourcePath(srcPath);
-    FILE *in = std::fopen(resolved.c_str(), "rb");
-    if (!in)
-        return false;
+    MC_LOG_INFO("texturepacks", "[Copy] Start: src='%s' (resolved='%s') -> dst='%s'\n",
+                srcPath.c_str(), resolved.c_str(), dstPath.c_str());
 
-    FILE *out = std::fopen(dstPath.c_str(), "wb");
-    if (!out)
+    if (resolved.empty() || dstPath.empty())
     {
-        std::fclose(in);
+        MC_LOG_ERROR("texturepacks", "[Copy] Empty path error!\n");
         return false;
     }
 
-    std::vector<char> buffer(32768);
-    size_t n = 0;
-    bool ok = true;
-    while ((n = std::fread(buffer.data(), 1, buffer.size(), in)) > 0)
+    if (resolved == dstPath)
     {
-        if (std::fwrite(buffer.data(), 1, n, out) != n)
+        MC_LOG_INFO("texturepacks", "[Copy] Source and destination are identical, skipping copy.\n");
+        return true;
+    }
+
+    if (PlatformStorage::pathIsDirectory(dstPath))
+    {
+        MC_LOG_WARN("texturepacks", "[Copy] Target exists as directory! Removing '%s'\n", dstPath.c_str());
+        PlatformStorage::removeFile(dstPath);
+    }
+    else
+    {
+        PlatformStorage::removeFile(dstPath);
+    }
+
+    // Primary: direct C stdio streaming (fastest, lowest memory overhead, single handle)
+    FILE *in = std::fopen(resolved.c_str(), "rb");
+    if (in)
+    {
+        FILE *out = std::fopen(dstPath.c_str(), "wb");
+        if (out)
         {
-            ok = false;
-            break;
+            std::vector<char> buffer(65536);
+            size_t n = 0;
+            size_t totalCopied = 0;
+            bool ok = true;
+            while ((n = std::fread(buffer.data(), 1, buffer.size(), in)) > 0)
+            {
+                if (std::fwrite(buffer.data(), 1, n, out) != n)
+                {
+                    ok = false;
+                    break;
+                }
+                totalCopied += n;
+            }
+            std::fflush(out);
+            std::fclose(out);
+            std::fclose(in);
+
+            int64_t finalDstSize = PlatformStorage::getFileSize(dstPath);
+            int64_t srcSize = PlatformStorage::getFileSize(resolved);
+            if (ok && totalCopied > 0 && (srcSize <= 0 || finalDstSize == srcSize))
+            {
+                MC_LOG_INFO("texturepacks", "[Copy] Stdio streaming copy succeeded! %zu bytes copied\n", totalCopied);
+                return true;
+            }
+            MC_LOG_WARN("texturepacks", "[Copy] Stdio streaming copy incomplete (copied=%zu, dstSize=%lld, srcSize=%lld), trying chunked fallback\n",
+                        totalCopied, (long long)finalDstSize, (long long)srcSize);
+        }
+        else
+        {
+            std::fclose(in);
+            MC_LOG_WARN("texturepacks", "[Copy] std::fopen for write failed: '%s'\n", dstPath.c_str());
         }
     }
+    else
+    {
+        MC_LOG_WARN("texturepacks", "[Copy] std::fopen for read failed: '%s'\n", resolved.c_str());
+    }
 
-    std::fclose(in);
-    std::fclose(out);
-    return ok;
+    int64_t totalSize = PlatformStorage::getFileSize(resolved);
+    MC_LOG_INFO("texturepacks", "[Copy] Chunked fallback source size: %lld bytes\n", (long long)totalSize);
+
+    if (totalSize > 0)
+    {
+        const size_t chunkSize = 65536;
+        std::vector<unsigned char> chunk(chunkSize);
+        size_t offset = 0;
+        bool ok = true;
+        while (offset < static_cast<size_t>(totalSize))
+        {
+            size_t toRead = std::min(chunkSize, static_cast<size_t>(totalSize) - offset);
+            if (!PlatformStorage::readFileRange(resolved, offset, chunk.data(), toRead))
+            {
+                MC_LOG_WARN("texturepacks", "[Copy] readFileRange failed at offset %zu\n", offset);
+                ok = false;
+                break;
+            }
+            if (!PlatformStorage::appendFile(dstPath, chunk.data(), toRead))
+            {
+                MC_LOG_WARN("texturepacks", "[Copy] appendFile failed at offset %zu\n", offset);
+                ok = false;
+                break;
+            }
+            offset += toRead;
+        }
+
+        int64_t finalDstSize = PlatformStorage::getFileSize(dstPath);
+        if (ok && offset == static_cast<size_t>(totalSize) && finalDstSize == totalSize)
+        {
+            MC_LOG_INFO("texturepacks", "[Copy] Chunked copy success! Copied %zu bytes, verified on disk\n", offset);
+            return true;
+        }
+        MC_LOG_WARN("texturepacks", "[Copy] Chunked copy incomplete (offset=%zu, dstSize=%lld)\n",
+                    offset, (long long)finalDstSize);
+    }
+
+    return false;
 }
 
 GuiConfirmTexturePackInstall::GuiConfirmTexturePackInstall(GuiScreen *parent, const TexturePackCandidate &pack)
@@ -116,12 +209,14 @@ void GuiConfirmTexturePackInstall::initGui()
     std::string btnText = packInfo.isInstalled ? "Update / Reinstall" : "Install";
     GuiButton *installBtn = new GuiButton(1, width / 2 - 155, height / 4 + 115, 150, 20, btnText);
 
-    if (packInfo.type == "mod")
+    std::string lowerFileName = packInfo.fileName;
+    std::transform(lowerFileName.begin(), lowerFileName.end(), lowerFileName.begin(), ::tolower);
+    if (packInfo.type == "mod" && (lowerFileName.find("pack") != std::string::npos || lowerFileName.find("texture") != std::string::npos))
     {
-        installBtn->enabled = false;
-        statusMessage = "Error: Este paquete es un mod de juego (.ochpack), no un pack de texturas.";
-        isError = true;
+        packInfo.type = "texturepack";
     }
+
+    installBtn->enabled = true;
 
     controlList.push_back(installBtn);
     controlList.push_back(new GuiButton(2, width / 2 + 5, height / 4 + 115, 150, 20, "Cancel"));
@@ -138,25 +233,57 @@ void GuiConfirmTexturePackInstall::actionPerformed(GuiButton *button)
             ? mc->texturePackList->getTexturePackDir()
             : "texturepacks";
 
+        MC_LOG_INFO("texturepacks", "[Install] Installing '%s' into '%s'\n", packInfo.fileName.c_str(), targetDir.c_str());
+
         PlatformStorage::mkdirs(targetDir);
         std::string destPath = PlatformStorage::join(targetDir, packInfo.fileName);
 
-        bool ok = copyFileChunked(packInfo.filePath, destPath);
+        bool ok = false;
+        std::string resolvedSrc = resolveSourcePath(packInfo.filePath);
+        if (resolvedSrc == destPath)
+        {
+            MC_LOG_INFO("texturepacks", "[Install] Source is already at destination '%s'\n", destPath.c_str());
+            ok = true;
+        }
+        else
+        {
+            ok = copyFileChunked(packInfo.filePath, destPath);
+        }
+
         if (ok)
         {
+            MC_LOG_INFO("texturepacks", "[Install] File copy succeeded to '%s'\n", destPath.c_str());
+
             if (mc != nullptr && mc->sndManager != nullptr)
                 mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
 
             if (mc != nullptr && mc->texturePackList != nullptr)
+            {
+                mc->texturePackList->purgeCachedPack(packInfo.fileName);
                 mc->texturePackList->updateAvailableTexturePacks();
 
-            // Navigate back to the texture pack manager screen
-            mc->displayGuiScreen(new GuiTexturePacks(nullptr));
+                bool verified = mc->texturePackList->isPackInstalled(packInfo.fileName);
+                MC_LOG_INFO("texturepacks", "[Install] Post-update verification: isPackInstalled('%s') = %d\n",
+                            packInfo.fileName.c_str(), (int)verified);
+            }
+
+            // Return to the original GuiTexturePacks screen through the parent chain
+            GuiScreen *target = parentScreen;
+            auto *listScreen = dynamic_cast<GuiLoadTexturePacksList*>(target);
+            if (listScreen && listScreen->getParent())
+            {
+                auto *menuScreen = dynamic_cast<GuiLoadTexturePacksMenu*>(listScreen->getParent());
+                if (menuScreen && menuScreen->getParent())
+                    target = menuScreen->getParent();
+            }
+            mc->displayGuiScreen(target);
         }
         else
         {
             statusMessage = "Error al copiar el archivo al directorio de texturas.";
             isError = true;
+            MC_LOG_ERROR("texturepacks", "[Install] Failed to copy '%s' -> '%s'\n",
+                         packInfo.filePath.c_str(), destPath.c_str());
         }
     }
     else if (button->id == 2) // Cancel

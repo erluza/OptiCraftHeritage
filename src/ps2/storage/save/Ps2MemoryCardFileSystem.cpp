@@ -353,17 +353,30 @@ bool listEntries(const std::string& path, std::vector<std::string>& out)
     // same reason the disc code stopped trusting that glue: it misreports on
     // this driver stack. Listing was the one place still assuming POSIX was
     // fine on mc0:. Use libmc's own directory API instead.
-    std::string pattern = toCardPath(path);
-    if (pattern.empty() || pattern.back() != '/')
-        pattern.push_back('/');
-    pattern.push_back('*');
+    std::string cardPath = toCardPath(path);
+    std::string subPrefix;
+    std::string dirPattern = cardPath;
+    const std::size_t firstSlash = dirPattern.find('/', 1);
+    if (firstSlash != std::string::npos)
+    {
+        subPrefix = dirPattern.substr(firstSlash + 1);
+        while (!subPrefix.empty() && subPrefix.back() == '/')
+            subPrefix.pop_back();
+        if (!subPrefix.empty())
+            subPrefix += "_";
+        dirPattern = dirPattern.substr(0, firstSlash);
+    }
+
+    if (dirPattern.empty() || dirPattern.back() != '/')
+        dirPattern.push_back('/');
+    dirPattern.push_back('*');
 
     constexpr int kMaxEntriesPerCall = sizeof(s_dirEntries) / sizeof(s_dirEntries[0]);
 
     unsigned mode = 0;
     for (;;)
     {
-        const int request = mcGetDir(0, 0, pattern.c_str(), mode, kMaxEntriesPerCall, s_dirEntries);
+        const int request = mcGetDir(0, 0, dirPattern.c_str(), mode, kMaxEntriesPerCall, s_dirEntries);
         if (request < 0)
             break;
         const int count = mcWait();
@@ -375,12 +388,22 @@ bool listEntries(const std::string& path, std::vector<std::string>& out)
             const char* name = reinterpret_cast<const char*>(s_dirEntries[i].EntryName);
             if (name[0] == '\0' || std::strcmp(name, ".") == 0 || std::strcmp(name, "..") == 0)
                 continue;
-            out.emplace_back(name);
+            std::string entryName(name);
+            if (!subPrefix.empty())
+            {
+                if (entryName.compare(0, subPrefix.size(), subPrefix) == 0)
+                {
+                    out.emplace_back(entryName.substr(subPrefix.size()));
+                }
+            }
+            else
+            {
+                out.emplace_back(entryName);
+            }
         }
 
         if (count < kMaxEntriesPerCall)
             break;
-        // Continuation: subsequent mcGetDir calls resume where the last left off.
         mode = 1;
     }
     return true;

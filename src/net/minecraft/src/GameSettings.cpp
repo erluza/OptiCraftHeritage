@@ -164,12 +164,18 @@ void GameSettings::setDefaults()
     // Every platform; off by default (unlike MCPE's auto-jump, which
     // defaults on).
     autoJump = false;
-    // 3DS only; hold-to-sneak stays the default.
+#if defined(PS2_PLATFORM)
+    // On PS2, toggle sneak via L3 is enabled by default to prevent stick strain
+    toggleShift = true;
+#else
+    // Hold-to-sneak stays the default on other platforms.
     toggleShift = false;
+#endif
     controllerDeadzone = 0.20f;
     wiiDeflicker = true;
     widescreen = ConsoleAspectRatio::getDefaultWidescreen();
     splitscreenVertical = false;
+    originalTitleLogo = false;
     field_22275_C = false;
     smoothCamera = false;
     field_22273_E = false;

@@ -21,6 +21,7 @@ public:
 	virtual std::istream* getResourceAsStream(const std::string &s);
 	virtual std::vector<std::string> listResources(const std::string &prefix, const std::string &suffix);
 	virtual bool isDefault() const { return false; }
+	virtual bool isValid() const { return true; }
 	virtual std::string getFilePath() const { return ""; }
 
 	jstring texturePackFileName;

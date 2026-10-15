@@ -378,7 +378,7 @@ bool RenderEngine::loadTextureStreamInto(const std::string &s, int_t texture, st
 		// Minecraft 1.2.5 player/biped models use 64x32 texture format.
 		// Convert only player-skin resources: several mob models (notably villagers)
 		// legitimately use 64x64 textures and must retain their full image/UV space.
-		if (image && image->getWidth() == 64 && image->getHeight() == 64)
+		if (image && image->getWidth() == 64 && (image->getHeight() == 64 || image->getHeight() == 32))
 		{
 			std::string lowerPath = normalizedPath;
 			for (char &c : lowerPath)
@@ -387,78 +387,121 @@ bool RenderEngine::loadTextureStreamInto(const std::string &s, int_t texture, st
 			    lowerPath.find("char") != std::string::npos ||
 			    lowerPath.find("player") != std::string::npos)
 			{
-				std::vector<unsigned char> srcRgba(BufferedImage::checkedRgbaByteCount(64, 64));
-				image->getRGB(0, 0, 64, 64, srcRgba.data());
+				const int_t curH = image->getHeight();
+				std::vector<unsigned char> srcRgba(BufferedImage::checkedRgbaByteCount(64, curH));
+				image->getRGB(0, 0, 64, curH, srcRgba.data());
 #if PLATFORM_3DS
-				// Las texturas van almacenadas en orientacion MC-3DS (volteadas
-				// en Y respecto a Java, ver DsTexture.cpp): la fila 0 leida aqui
-				// es la Java 63, y sin esta inversion la conversion de debajo
-				// mezclaba la mitad de overlay como base (las texturas 64x64 de
-				// entidades de un pack convertido salian deformadas). Trabajamos
-				// siempre en orden Java y devolvemos el resultado volteado.
 				{
 					std::vector<unsigned char> reversed(srcRgba.size());
-					for (int_t y = 0; y < 64; ++y)
-						std::memcpy(&reversed[static_cast<size_t>(63 - y) * 64 * 4],
+					for (int_t y = 0; y < curH; ++y)
+						std::memcpy(&reversed[static_cast<size_t>(curH - 1 - y) * 64 * 4],
 						            &srcRgba[static_cast<size_t>(y) * 64 * 4],
 						            64 * 4);
 					srcRgba.swap(reversed);
 				}
 #endif
-				std::vector<unsigned char> dstRgba(BufferedImage::checkedRgbaByteCount(64, 32), 0);
-				std::memcpy(dstRgba.data(), srcRgba.data(), 64 * 32 * 4);
 
-				// Alpha composite 64x64 2nd-layer overlays:
-				auto blendRect = [&](int sx, int sy, int rw, int rh, int dx, int dy) {
-					for (int y = 0; y < rh; ++y)
+				// Sanitize hat layer transparency (Minecraft Java ImageBufferDownload parity).
+				// If the entire hat overlay (32,0 to 64,16) has no transparent pixels (< 128),
+				// wipe the hat layer to transparent so classic skins like Notch don't get a pitch-black helmet.
+				bool hasTransparentInHat = false;
+				for (int y = 0; y < 16; ++y)
+				{
+					for (int x = 32; x < 64; ++x)
 					{
-						int srcY = sy + y;
-						int dstY = dy + y;
-						for (int x = 0; x < rw; ++x)
+						if (srcRgba[(y * 64 + x) * 4 + 3] < 128)
 						{
-							int srcX = sx + x;
-							int dstX = dx + x;
-							const unsigned char *sp = &srcRgba[(srcY * 64 + srcX) * 4];
-							unsigned char *dp = &dstRgba[(dstY * 64 + dstX) * 4];
-							float a = sp[3] / 255.0f;
-							if (a > 0.01f)
-							{
-								dp[0] = static_cast<unsigned char>(sp[0] * a + dp[0] * (1.0f - a));
-								dp[1] = static_cast<unsigned char>(sp[1] * a + dp[1] * (1.0f - a));
-								dp[2] = static_cast<unsigned char>(sp[2] * a + dp[2] * (1.0f - a));
-								dp[3] = 255;
-							}
+							hasTransparentInHat = true;
+							break;
 						}
 					}
-				};
-
-				blendRect(16, 32, 24, 16, 16, 16); // Torso overlay
-				blendRect(40, 32, 16, 16, 40, 16); // Right Arm overlay
-				blendRect(0, 32, 16, 16, 0, 16);   // Right Leg overlay
-
-				// Make base skin regions opaque (head, torso, limbs)
-				for (int y = 0; y < 16; ++y)
-					for (int x = 0; x < 32; ++x)
-						dstRgba[(x + y * 64) * 4 + 3] = 255;
-				for (int y = 16; y < 32; ++y)
-					for (int x = 0; x < 64; ++x)
-						dstRgba[(x + y * 64) * 4 + 3] = 255;
-
-				auto retro = std::make_unique<BufferedImage>(64, 32);
-#if PLATFORM_3DS
-				// dstRgba esta en orden Java; la textura almacenada debe quedar
-				// volteada (misma convencion que el pak y los packs convertidos).
-				{
-					std::vector<unsigned char> stored(dstRgba.size());
-					for (int_t y = 0; y < 32; ++y)
-						std::memcpy(&stored[static_cast<size_t>(31 - y) * 64 * 4],
-						            &dstRgba[static_cast<size_t>(y) * 64 * 4],
-						            64 * 4);
-					dstRgba.swap(stored);
+					if (hasTransparentInHat)
+						break;
 				}
+				if (!hasTransparentInHat)
+				{
+					for (int y = 0; y < 16; ++y)
+						for (int x = 32; x < 64; ++x)
+							srcRgba[(y * 64 + x) * 4 + 3] = 0;
+				}
+
+				if (curH == 64)
+				{
+					std::vector<unsigned char> dstRgba(BufferedImage::checkedRgbaByteCount(64, 32), 0);
+					std::memcpy(dstRgba.data(), srcRgba.data(), 64 * 32 * 4);
+
+					// Alpha composite 64x64 2nd-layer overlays:
+					auto blendRect = [&](int sx, int sy, int rw, int rh, int dx, int dy) {
+						for (int y = 0; y < rh; ++y)
+						{
+							int srcY = sy + y;
+							int dstY = dy + y;
+							for (int x = 0; x < rw; ++x)
+							{
+								int srcX = sx + x;
+								int dstX = dx + x;
+								const unsigned char *sp = &srcRgba[(srcY * 64 + srcX) * 4];
+								unsigned char *dp = &dstRgba[(dstY * 64 + dstX) * 4];
+								float a = sp[3] / 255.0f;
+								if (a > 0.01f)
+								{
+									dp[0] = static_cast<unsigned char>(sp[0] * a + dp[0] * (1.0f - a));
+									dp[1] = static_cast<unsigned char>(sp[1] * a + dp[1] * (1.0f - a));
+									dp[2] = static_cast<unsigned char>(sp[2] * a + dp[2] * (1.0f - a));
+									dp[3] = 255;
+								}
+							}
+						}
+					};
+
+					blendRect(16, 32, 24, 16, 16, 16); // Torso overlay
+					blendRect(40, 32, 16, 16, 40, 16); // Right Arm overlay
+					blendRect(0, 32, 16, 16, 0, 16);   // Right Leg overlay
+
+					// Make base skin regions opaque (head, torso, limbs)
+					for (int y = 0; y < 16; ++y)
+						for (int x = 0; x < 32; ++x)
+							dstRgba[(x + y * 64) * 4 + 3] = 255;
+					for (int y = 16; y < 32; ++y)
+						for (int x = 0; x < 64; ++x)
+							dstRgba[(x + y * 64) * 4 + 3] = 255;
+
+					auto retro = std::make_unique<BufferedImage>(64, 32);
+#if PLATFORM_3DS
+					{
+						std::vector<unsigned char> stored(dstRgba.size());
+						for (int_t y = 0; y < 32; ++y)
+							std::memcpy(&stored[static_cast<size_t>(31 - y) * 64 * 4],
+							            &dstRgba[static_cast<size_t>(y) * 64 * 4],
+							            64 * 4);
+						dstRgba.swap(stored);
+					}
 #endif
-				retro->setRGB(0, 0, 64, 32, dstRgba.data());
-				image = std::move(retro);
+					retro->setRGB(0, 0, 64, 32, dstRgba.data());
+					image = std::move(retro);
+				}
+				else // curH == 32
+				{
+					// For 64x32 skins, ensure base areas are opaque and write back the fixed pixels
+					for (int y = 0; y < 16; ++y)
+						for (int x = 0; x < 32; ++x)
+							srcRgba[(x + y * 64) * 4 + 3] = 255;
+					for (int y = 16; y < 32; ++y)
+						for (int x = 0; x < 64; ++x)
+							srcRgba[(x + y * 64) * 4 + 3] = 255;
+
+#if PLATFORM_3DS
+					{
+						std::vector<unsigned char> stored(srcRgba.size());
+						for (int_t y = 0; y < 32; ++y)
+							std::memcpy(&stored[static_cast<size_t>(31 - y) * 64 * 4],
+							            &srcRgba[static_cast<size_t>(y) * 64 * 4],
+							            64 * 4);
+						srcRgba.swap(stored);
+					}
+#endif
+					image->setRGB(0, 0, 64, 32, srcRgba.data());
+				}
 			}
 		}
 #ifdef WII_PLATFORM

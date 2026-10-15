@@ -5,6 +5,8 @@
 #include <algorithm>
 #if !defined(PS2_PLATFORM) && !defined(WII_PLATFORM) && !defined(PSP_PLATFORM)
 #include <filesystem>
+#else
+#include "java/Resource.h"
 #endif
 
 TexturePackBase::TexturePackBase()
@@ -33,9 +35,26 @@ void TexturePackBase::bindThumbnailTexture(Minecraft *minecraft)
 
 std::istream* TexturePackBase::getResourceAsStream(const std::string &s)
 {
+	if (s.find(':') != std::string::npos || s.rfind("./", 0) == 0)
+	{
+		auto st = GameResources::open(s);
+		if (st)
+			return st.release();
+	}
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || defined(PSP_PLATFORM)
+	try
+	{
+		return Resource::getResource(s);
+	}
+	catch (...)
+	{
+		return nullptr;
+	}
+#else
 	// Java getResourceAsStream fallback: resolve against the vanilla asset root.
 	auto stream = GameResources::open(s);
 	return stream.release();
+#endif
 }
 
 std::vector<std::string> TexturePackBase::listResources(const std::string &prefix, const std::string &suffix)

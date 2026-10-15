@@ -168,6 +168,7 @@ private:
 	bool wiiDeflicker;
 	bool widescreen;
 	bool splitscreenVertical;
+	bool originalTitleLogo;
 	bool field_22275_C;
 	bool smoothCamera;
 	bool field_22273_E;

@@ -177,7 +177,12 @@ void GuiLoadTexturePacksList::scanPacks()
         scanDirs.push_back("mass:/TEXTUREPACKS");
         scanDirs.push_back("mass0:/OptiCraftHeritage/texturepacks");
         scanDirs.push_back("mass0:/texturepacks");
+        scanDirs.push_back("mass:/");
+        scanDirs.push_back("mass0:/");
         scanDirs.push_back("usb/texturepacks");
+        scanDirs.push_back("./usb/texturepacks");
+        scanDirs.push_back("usb");
+        scanDirs.push_back("./usb");
     }
 
     std::string installedDir = mc != nullptr && mc->texturePackList != nullptr
@@ -231,8 +236,15 @@ void GuiLoadTexturePacksList::scanPacks()
                 candidate.type = "texturepack";
             }
 
-            std::string destFile = PlatformStorage::join(installedDir, filename);
-            candidate.isInstalled = PlatformStorage::exists(destFile);
+            if (mc != nullptr && mc->texturePackList != nullptr)
+            {
+                candidate.isInstalled = mc->texturePackList->isPackInstalled(filename);
+            }
+            else
+            {
+                std::string destFile = PlatformStorage::join(installedDir, filename);
+                candidate.isInstalled = PlatformStorage::exists(destFile);
+            }
 
             bool duplicate = false;
             for (const auto &existing : availablePacks)
@@ -249,9 +261,6 @@ void GuiLoadTexturePacksList::scanPacks()
                 debugLogs.push_back("Found pack: " + candidate.name);
             }
         }
-
-        if (!availablePacks.empty())
-            break;
     }
 }
 

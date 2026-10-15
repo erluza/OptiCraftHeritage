@@ -25,7 +25,7 @@
 // Errors and warnings always commit immediately, regardless of this value.
 #ifndef MC_LOG_COMMIT_EVERY
 #  if PLATFORM_PS2
-#    define MC_LOG_COMMIT_EVERY 16
+#    define MC_LOG_COMMIT_EVERY 1
 #  else
 #    define MC_LOG_COMMIT_EVERY 1
 #  endif

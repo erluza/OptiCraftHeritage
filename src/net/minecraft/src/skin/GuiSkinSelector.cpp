@@ -2,6 +2,7 @@
 #include "net/minecraft/src/UiStrings.h"
 #include "GuiSkinSelector.h"
 #include "GuiLoadSkinsMenu.h"
+#include "GuiDownloadSkin.h"
 #include "SkinManager.h"
 #include "GuiButton.h"
 #include "Minecraft.h"
@@ -43,6 +44,7 @@ constexpr int_t BUTTON_ID_NEXT_SKIN = 4;
 constexpr int_t BUTTON_ID_PLAYER2 = 10;
 constexpr int_t BUTTON_ID_LOAD_SKINS = 11;
 constexpr int_t BUTTON_ID_DELETE_SKIN = 12;
+constexpr int_t BUTTON_ID_DOWNLOAD_SKIN = 13;
 
 std::string toUpperString(const std::string &str)
 {
@@ -75,6 +77,7 @@ GuiSkinSelector::GuiSkinSelector(GuiScreen *parent, bool isPlayer2)
     , buttonTabCustom(nullptr)
     , buttonPlayer2Skin(nullptr)
     , buttonLoadSkins(nullptr)
+    , buttonDownloadSkin(nullptr)
     , buttonDeleteSkin(nullptr)
 #if PLATFORM_PS2
     , ps2ActionReleaseLatch(true)
@@ -211,11 +214,17 @@ void GuiSkinSelector::initGui()
         buttonPlayer2Skin = nullptr;
     }
 
-    const int_t loadBtnWidth = isLowRes ? 78 : 85;
+    const int_t loadBtnWidth = isLowRes ? 72 : 78;
+    const int_t dlBtnWidth = isLowRes ? 78 : 84;
     const int_t loadBtnX = (buttonPlayer2Skin != nullptr) ? (p2BtnX - loadBtnWidth - 4) : (dialogLeft + dialogWidth - loadBtnWidth);
     std::string loadBtnText = isEs ? "Cargar Skins" : "Load Skins";
     buttonLoadSkins = new GuiButton(BUTTON_ID_LOAD_SKINS, loadBtnX, btnY, loadBtnWidth, p2BtnHeight, loadBtnText);
     controlList.push_back(buttonLoadSkins);
+
+    const int_t dlBtnX = loadBtnX - dlBtnWidth - 4;
+    std::string dlBtnText = isEs ? "Descargar" : "Download";
+    buttonDownloadSkin = new GuiButton(BUTTON_ID_DOWNLOAD_SKIN, dlBtnX, btnY, dlBtnWidth, p2BtnHeight, dlBtnText);
+    controlList.push_back(buttonDownloadSkin);
 
     if (currentPackIndex == 1 && !SkinManager::getCustomSkins().empty())
     {
@@ -227,6 +236,21 @@ void GuiSkinSelector::initGui()
     else
     {
         buttonDeleteSkin = nullptr;
+    }
+}
+
+void GuiSkinSelector::setSelectedSkinIndex(int index)
+{
+    const int count = SkinManager::getSkinCountForPack(currentPackIndex);
+    if (count > 0)
+    {
+        currentSkinIndex = std::max(0, std::min(index, count - 1));
+        if (!isPlayer2Skin)
+        {
+            SkinManager::setSelectedPackIndex(currentPackIndex);
+            SkinManager::setSelectedIndex(currentSkinIndex);
+        }
+        scrollOffset = 0.0f;
     }
 }
 
@@ -663,6 +687,12 @@ void GuiSkinSelector::actionPerformed(GuiButton *button)
         if (mc != nullptr && mc->sndManager != nullptr)
             mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
         mc->displayGuiScreen(new GuiLoadSkinsMenu(this));
+    }
+    else if (button->id == BUTTON_ID_DOWNLOAD_SKIN)
+    {
+        if (mc != nullptr && mc->sndManager != nullptr)
+            mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
+        mc->displayGuiScreen(new GuiDownloadSkin(this));
     }
     else if (button->id == BUTTON_ID_DELETE_SKIN)
     {

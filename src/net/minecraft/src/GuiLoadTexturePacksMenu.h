@@ -16,6 +16,7 @@ public:
     void keyTyped(char_t c, int_t key) override;
     void handleSpecializedMenuInput() override;
     bool allowsPlatformPointerInput() const override { return true; }
+    GuiScreen *getParent() const { return parentScreen; }
 
 private:
     GuiScreen *parentScreen;

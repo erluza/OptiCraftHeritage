@@ -11,6 +11,9 @@
 #include "World.h"
 #include "java/BufferedImage.h"
 #include "GameResources.h"
+#include "Minecraft.h"
+#include "TexturePackList.h"
+#include "TexturePackBase.h"
 
 TerrainTextureManager::TerrainTextureManager()
 {
@@ -234,6 +237,30 @@ void TerrainTextureManager::blendWaterPixels()
 
 bool TerrainTextureManager::loadTerrainPixels(std::vector<int_t> &pixels)
 {
+	Minecraft *mc = Minecraft::getMinecraft();
+	if (mc && mc->texturePackList && mc->texturePackList->getSelectedTexturePack())
+	{
+		std::unique_ptr<std::istream> input(mc->texturePackList->getSelectedTexturePack()->getResourceAsStream("/terrain.png"));
+		if (input)
+		{
+			BufferedImage image = BufferedImage::ImageIO_read(*input);
+			if (image.getWidth() >= 256 && image.getHeight() >= 256)
+			{
+				pixels.resize(0x10000);
+				const unsigned char *raw = image.getRawPixels();
+				for (int_t i = 0; i < 0x10000; i++)
+				{
+					int_t r = raw[i * 4 + 0] & 0xff;
+					int_t g = raw[i * 4 + 1] & 0xff;
+					int_t b = raw[i * 4 + 2] & 0xff;
+					int_t a = raw[i * 4 + 3] & 0xff;
+					pixels[i] = JavaArithmetic::intFromBits((static_cast<uint_t>(a) << 24) | (static_cast<uint_t>(r) << 16) | (static_cast<uint_t>(g) << 8) | static_cast<uint_t>(b));
+				}
+				return true;
+			}
+		}
+	}
+
 	std::vector<std::string> candidates = {
 		"terrain.png",
 		"resources/terrain.png",

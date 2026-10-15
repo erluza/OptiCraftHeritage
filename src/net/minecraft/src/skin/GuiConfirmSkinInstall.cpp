@@ -44,6 +44,7 @@ void GuiConfirmSkinInstall::initGui()
             unsigned char *rgba = stbi_load_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &comp, 4);
             if (rgba != nullptr)
             {
+                SkinManager::fixSkinTransparency(rgba, w, h);
                 std::unique_ptr<unsigned char[]> pixels = Util::make_unique<unsigned char[]>(w * h * 4);
                 std::memcpy(pixels.get(), rgba, w * h * 4);
                 stbi_image_free(rgba);

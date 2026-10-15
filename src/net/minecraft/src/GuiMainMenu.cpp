@@ -593,7 +593,8 @@ void GuiMainMenu::drawTitleArt(int_t mouseX, int_t mouseY, float_t partialTick)
 
     LegacyUiRect legacyTitleRect{};
     bool legacyTitleDrawn = false;
-    if (legacyUi)
+    const bool showOriginalLogo = (mc != nullptr && mc->gameSettings != nullptr && mc->gameSettings->originalTitleLogo);
+    if (legacyUi && !showOriginalLogo)
     {
         const LegacySceneLayout scene = legacySceneLayout(width, height);
         LegacyMainMenuLayout titleLayout{};

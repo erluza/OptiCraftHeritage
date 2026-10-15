@@ -1,9 +1,11 @@
 #include "GuiLoadSkinsMenu.h"
 #include "GuiLoadSkinsList.h"
+#include "GuiDownloadSkin.h"
 #include "GuiButton.h"
 #include "Minecraft.h"
 #include "FontRenderer.h"
 #include "SoundManager.h"
+#include "platform/tuning/PlatformClientTuning.h"
 
 #if PLATFORM_PS2 || PLATFORM_WII
 #include "platform/Input.h"
@@ -35,6 +37,10 @@ void GuiLoadSkinsMenu::initGui()
     controlList.push_back(new GuiButton(1, centerX, nextY, btnW, btnH, "Load from USB Storage"));
     nextY += 28;
 #endif
+#if PLATFORM_HAS_ONLINE_SKIN_DOWNLOAD
+    controlList.push_back(new GuiButton(4, centerX, nextY, btnW, btnH, "Download Skin by Username (Online)"));
+    nextY += 28;
+#endif
     controlList.push_back(new GuiButton(3, centerX, nextY + 14, btnW, btnH, "Back"));
 }
 
@@ -53,6 +59,10 @@ void GuiLoadSkinsMenu::actionPerformed(GuiButton *button)
     else if (button->id == 2) // Device
     {
         mc->displayGuiScreen(new GuiLoadSkinsList(this, GuiLoadSkinsList::Source::Device));
+    }
+    else if (button->id == 4) // Download Skin by Username (Online)
+    {
+        mc->displayGuiScreen(new GuiDownloadSkin(parentScreen));
     }
     else if (button->id == 3) // Back
     {

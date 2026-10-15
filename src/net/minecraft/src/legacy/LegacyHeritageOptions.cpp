@@ -34,17 +34,19 @@ constexpr int_t BUTTON_SPLITSCREEN_LAYOUT = 607;
 constexpr int_t BUTTON_AUTO_JUMP = 608;
 constexpr int_t BUTTON_LEGACY_CRAFTING = 609;
 constexpr int_t BUTTON_LEGACY_CREATIVE = 610;
+constexpr int_t BUTTON_ORIGINAL_LOGO = 611;
+constexpr int_t BUTTON_TOGGLE_SHIFT = 612;
 
 }
 
 LegacyHeritageOptions::LegacyHeritageOptions(GuiScreen *parent, GameSettings *settingsValue,
     LegacyOptionsBackgroundMode backgroundModeValue)
     : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), nameField(nullptr), legacyUiCheckbox(nullptr),
-      legacyLookCheckbox(nullptr), autoJumpCheckbox(nullptr), legacyCraftingCheckbox(nullptr), legacyCreativeCheckbox(nullptr),
-      alternativeControlsCheckbox(nullptr)
+      legacyLookCheckbox(nullptr), autoJumpCheckbox(nullptr), toggleShiftCheckbox(nullptr), legacyCraftingCheckbox(nullptr), legacyCreativeCheckbox(nullptr),
+      originalLogoCheckbox(nullptr), alternativeControlsCheckbox(nullptr)
 #if defined(CTR_PLATFORM)
       , faceCameraCheckbox(nullptr), touchMapCheckbox(nullptr), touchCoordsCheckbox(nullptr),
-      pocketTouchCheckbox(nullptr), toggleShiftCheckbox(nullptr), touchHudSwapCheckbox(nullptr)
+      pocketTouchCheckbox(nullptr), touchHudSwapCheckbox(nullptr)
 #endif
 {
 }
@@ -57,7 +59,7 @@ LegacyHeritageOptions::~LegacyHeritageOptions()
 
 void LegacyHeritageOptions::initGui()
 {
-    const int_t rowCount = 6;
+    const int_t rowCount = 7;
     configureLegacyLayout(rowCount, true, LegacyOptionsLayoutPreset::Wide);
     const int_t x = legacyLayout.contentX;
     const int_t w = legacyLayout.contentWidth;
@@ -92,9 +94,9 @@ void LegacyHeritageOptions::initGui()
 #if PLATFORM_HAS_CONTROLLER_CALIBRATION
     controlList.push_back(new LegacyGuiButton(BUTTON_DEADZONE, leftX, legacyLayout.rowY(4), colW, h,
         uiText("Deadzone Settings")));
-    controlList.push_back(new LegacyGuiButton(BUTTON_DONE, leftX, legacyLayout.rowY(5), colW, h, uiText("Done")));
+    controlList.push_back(new LegacyGuiButton(BUTTON_DONE, leftX, legacyLayout.rowY(6), colW, h, uiText("Done")));
 #else
-    controlList.push_back(new LegacyGuiButton(BUTTON_DONE, leftX, legacyLayout.rowY(4), colW, h, uiText("Done")));
+    controlList.push_back(new LegacyGuiButton(BUTTON_DONE, leftX, legacyLayout.rowY(6), colW, h, uiText("Done")));
 #endif
 
     // --- Right Column: Legacy Gameplay & Visual Checkboxes ---
@@ -110,18 +112,26 @@ void LegacyHeritageOptions::initGui()
         uiText("Auto-Jump"), settings->autoJump);
     controlList.push_back(autoJumpCheckbox);
 
-    legacyCraftingCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_CRAFTING, rightX, legacyLayout.rowY(3), colW, h,
+    toggleShiftCheckbox = new LegacyOptionCheckbox(BUTTON_TOGGLE_SHIFT, rightX, legacyLayout.rowY(3), colW, h,
+        uiText("Toggle Sneak"), settings->toggleShift);
+    controlList.push_back(toggleShiftCheckbox);
+
+    legacyCraftingCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_CRAFTING, rightX, legacyLayout.rowY(4), colW, h,
         uiText("Legacy Crafting"), settings->legacyCrafting);
     controlList.push_back(legacyCraftingCheckbox);
 
-    legacyCreativeCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_CREATIVE, rightX, legacyLayout.rowY(4), colW, h,
+    legacyCreativeCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_CREATIVE, rightX, legacyLayout.rowY(5), colW, h,
         uiText("Legacy Creative"), settings->legacyCreative);
     controlList.push_back(legacyCreativeCheckbox);
 
 #ifdef WII_PLATFORM
     alternativeControlsCheckbox = new LegacyOptionCheckbox(BUTTON_ALTERNATIVE_CONTROLS, rightX,
-        legacyLayout.rowY(5), colW, h, uiText("Alternative Controls"), settings->alternativeControllerLayout);
+        legacyLayout.rowY(6), colW, h, uiText("Alternative Controls"), settings->alternativeControllerLayout);
     controlList.push_back(alternativeControlsCheckbox);
+#else
+    originalLogoCheckbox = new LegacyOptionCheckbox(BUTTON_ORIGINAL_LOGO, rightX,
+        legacyLayout.rowY(6), colW, h, uiText("Original Logo"), settings->originalTitleLogo);
+    controlList.push_back(originalLogoCheckbox);
 #endif
 }
 
@@ -249,6 +259,15 @@ void LegacyHeritageOptions::actionPerformed(GuiButton *button)
         return;
     }
 
+    if (button->id == BUTTON_TOGGLE_SHIFT)
+    {
+        settings->toggleShift = !settings->toggleShift;
+        if (toggleShiftCheckbox != nullptr)
+            toggleShiftCheckbox->setChecked(settings->toggleShift);
+        settings->saveOptions();
+        return;
+    }
+
     if (button->id == BUTTON_LEGACY_CRAFTING)
     {
         settings->legacyCrafting = !settings->legacyCrafting;
@@ -275,6 +294,15 @@ void LegacyHeritageOptions::actionPerformed(GuiButton *button)
         PlatformUserSettings::setAlternativeControls(settings->alternativeControllerLayout);
         if (alternativeControlsCheckbox != nullptr)
             alternativeControlsCheckbox->setChecked(settings->alternativeControllerLayout);
+        settings->saveOptions();
+        return;
+    }
+#else
+    if (button->id == BUTTON_ORIGINAL_LOGO)
+    {
+        settings->originalTitleLogo = !settings->originalTitleLogo;
+        if (originalLogoCheckbox != nullptr)
+            originalLogoCheckbox->setChecked(settings->originalTitleLogo);
         settings->saveOptions();
         return;
     }

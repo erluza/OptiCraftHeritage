@@ -2,7 +2,9 @@
 #include "TexturePackCustom.h"
 #include "java/String.h"
 #include "java/BufferedImage.h"
+#include "mods/OchPackReader.h"
 #include "unzip.h"
+#include "stb_image.h"
 
 #include <iostream>
 #include <algorithm>
@@ -16,6 +18,8 @@
 #include "Minecraft.h"
 #include "RenderEngine.h"
 #include "platform/RenderAPI.h"
+
+
 
 static std::string resolveZipPath(const std::string &path)
 {
@@ -179,7 +183,6 @@ std::string TexturePackCustom::truncateString(const std::string &s)
 void TexturePackCustom::buildIndex()
 {
 	entryIndex.clear();
-	allEntryNames.clear();
 
 	if (!texturePackZipFile)
 		return;
@@ -206,7 +209,6 @@ void TexturePackCustom::buildIndex()
 			d.pos_in_zip_directory = filePos.pos_in_zip_directory;
 			d.num_of_file = filePos.num_of_file;
 			entryIndex[lowerName] = d;
-			allEntryNames.push_back(name);
 		}
 	} while (unzGoToNextFile(uf) == UNZ_OK);
 }
@@ -226,9 +228,32 @@ void TexturePackCustom::getTexturePackFolder(Minecraft *minecraft)
 		return;
 	}
 
+	isFileValid = true;
+
 	// 1. Read pack.txt if present
 	std::vector<char> packTxtBuf;
-	if (readZipEntryDirect(zipfile, "pack.txt", packTxtBuf) && !packTxtBuf.empty())
+	if (!readZipEntryDirect(zipfile, "pack.txt", packTxtBuf))
+	{
+		// Check nested entries ending in /pack.txt
+		if (unzGoToFirstFile(zipfile) == UNZ_OK)
+		{
+			do {
+				char fn[256];
+				if (unzGetCurrentFileInfo(zipfile, nullptr, fn, sizeof(fn), nullptr, 0, nullptr, 0) == UNZ_OK)
+				{
+					std::string s(fn);
+					std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+					if (s.size() >= 8 && s.compare(s.size() - 8, 8, "pack.txt") == 0)
+					{
+						readZipEntryDirect(zipfile, fn, packTxtBuf);
+						break;
+					}
+				}
+			} while (unzGoToNextFile(zipfile) == UNZ_OK);
+		}
+	}
+
+	if (!packTxtBuf.empty())
 	{
 		packTxtBuf.push_back('\0');
 		std::istringstream iss(packTxtBuf.data());
@@ -270,27 +295,79 @@ void TexturePackCustom::getTexturePackFolder(Minecraft *minecraft)
 				if (!desc.empty()) secondDescriptionLine = truncateString(desc);
 			}
 		}
+		if (firstDescriptionLine.empty())
+		{
+			firstDescriptionLine = truncateString(texturePackFileName);
+			secondDescriptionLine = "Custom Texture Pack";
+		}
 	}
 
 	// 2. Read pack.png (or icon.png) for thumbnail
 	texturePackThumbnail.reset();
 	std::vector<char> packPngBuf;
-	if (readZipEntryDirect(zipfile, "pack.png", packPngBuf) || readZipEntryDirect(zipfile, "icon.png", packPngBuf))
+	if (!readZipEntryDirect(zipfile, "pack.png", packPngBuf) && !readZipEntryDirect(zipfile, "icon.png", packPngBuf))
 	{
-		if (!packPngBuf.empty())
+		// Check nested entries ending in /pack.png or /icon.png
+		if (unzGoToFirstFile(zipfile) == UNZ_OK)
 		{
-			try
+			do {
+				char fn[256];
+				if (unzGetCurrentFileInfo(zipfile, nullptr, fn, sizeof(fn), nullptr, 0, nullptr, 0) == UNZ_OK)
+				{
+					std::string s(fn);
+					std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+					if ((s.size() >= 8 && s.compare(s.size() - 8, 8, "pack.png") == 0) ||
+					    (s.size() >= 8 && s.compare(s.size() - 8, 8, "icon.png") == 0))
+					{
+						readZipEntryDirect(zipfile, fn, packPngBuf);
+						break;
+					}
+				}
+			} while (unzGoToNextFile(zipfile) == UNZ_OK);
+		}
+	}
+
+	if (!packPngBuf.empty())
+	{
+		try
+		{
+			int w = 0, h = 0, comp = 0;
+			if (stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(packPngBuf.data()), static_cast<int>(packPngBuf.size()), &w, &h, &comp))
 			{
-				std::istringstream imageStream(std::string(packPngBuf.data(), packPngBuf.size()), std::ios_base::in | std::ios_base::binary);
-				BufferedImage img = BufferedImage::ImageIO_read(imageStream);
-				if (img.getWidth() > 128 || img.getHeight() > 128)
-					img = img.downscaleToMax(128);
-				texturePackThumbnail.reset(new BufferedImage(std::move(img)));
+#ifdef PS2_PLATFORM
+				constexpr int MAX_THUMB_SOURCE_DIM = 256;
+#else
+				constexpr int MAX_THUMB_SOURCE_DIM = 512;
+#endif
+				if (w > 0 && h > 0 && w <= MAX_THUMB_SOURCE_DIM && h <= MAX_THUMB_SOURCE_DIM)
+				{
+					stbi_uc *raw_data = stbi_load_from_memory(
+						reinterpret_cast<const stbi_uc*>(packPngBuf.data()),
+						static_cast<int>(packPngBuf.size()),
+						&w, &h, &comp, STBI_rgb_alpha);
+					if (raw_data != nullptr)
+					{
+						const std::size_t byteCount = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4u;
+						auto rawBuf = Util::make_unique<unsigned char[]>(byteCount);
+						std::memcpy(rawBuf.get(), raw_data, byteCount);
+						stbi_image_free(raw_data);
+
+						BufferedImage img(w, h, std::move(rawBuf));
+						if (img.getWidth() > 64 || img.getHeight() > 64)
+							img = img.downscaleToMax(64);
+						texturePackThumbnail = Util::make_unique<BufferedImage>(std::move(img));
+					}
+				}
+				else
+				{
+					MC_LOG_INFO("texturepacks", "[TexturePackCustom] Thumbnail %dx%d exceeds limit (%d), skipping to conserve RAM\n",
+					            w, h, MAX_THUMB_SOURCE_DIM);
+				}
 			}
-			catch (...)
-			{
-				texturePackThumbnail.reset();
-			}
+		}
+		catch (...)
+		{
+			texturePackThumbnail.reset();
 		}
 	}
 
@@ -313,8 +390,11 @@ void TexturePackCustom::bindThumbnailTexture(Minecraft *minecraft)
 		return;
 
 	if (texturePackThumbnail != nullptr && texturePackName < 0)
+	{
 		texturePackName = minecraft->renderEngine->allocateAndSetupTexture(texturePackThumbnail.get());
-	if (texturePackThumbnail != nullptr && texturePackName >= 0)
+		texturePackThumbnail.reset(); // Free EE RAM buffer immediately after GPU upload
+	}
+	if (texturePackName >= 0)
 	{
 		minecraft->renderEngine->bindTexture(texturePackName);
 		return;
@@ -332,7 +412,15 @@ void TexturePackCustom::loadTexturePack()
 	{
 		texturePackFile = resolved;
 	}
+	else
+	{
+		MC_LOG_ERROR("resources", "Failed to open texture pack: %s\n", texturePackFile.c_str());
+		return;
+	}
+
 	buildIndex();
+	if (texturePackZipFile && !entryIndex.empty())
+		isFileValid = true;
 }
 
 void TexturePackCustom::closeTexturePackFile()
@@ -343,7 +431,6 @@ void TexturePackCustom::closeTexturePackFile()
 		texturePackZipFile = nullptr;
 	}
 	entryIndex.clear();
-	allEntryNames.clear();
 }
 
 std::istream* TexturePackCustom::getResourceAsStream(const std::string &s)
@@ -359,6 +446,21 @@ std::istream* TexturePackCustom::getResourceAsStream(const std::string &s)
 		std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
 
 		auto it = entryIndex.find(lowerName);
+		if (it == entryIndex.end())
+		{
+			// Check if entry was nested inside a root folder (e.g. MyPack/terrain.png)
+			std::string suffix = "/" + lowerName;
+			for (auto pair = entryIndex.begin(); pair != entryIndex.end(); ++pair)
+			{
+				if (pair->first.size() >= suffix.size() &&
+				    pair->first.compare(pair->first.size() - suffix.size(), suffix.size(), suffix) == 0)
+				{
+					it = pair;
+					break;
+				}
+			}
+		}
+
 		if (it != entryIndex.end())
 		{
 			unzFile uf = static_cast<unzFile>(texturePackZipFile);
@@ -390,19 +492,24 @@ std::istream* TexturePackCustom::getResourceAsStream(const std::string &s)
 
 std::vector<std::string> TexturePackCustom::listResources(const std::string &prefix, const std::string &suffix)
 {
-	if (texturePackZipFile == nullptr || allEntryNames.empty())
+	if (texturePackZipFile == nullptr || entryIndex.empty())
 		return TexturePackBase::listResources(prefix, suffix);
 
 	std::vector<std::string> result;
 	std::string normalizedPrefix = prefix;
 	while (!normalizedPrefix.empty() && (normalizedPrefix.front() == '/' || normalizedPrefix.front() == '\\'))
 		normalizedPrefix.erase(normalizedPrefix.begin());
+	std::transform(normalizedPrefix.begin(), normalizedPrefix.end(), normalizedPrefix.begin(), ::tolower);
 
-	for (const auto &name : allEntryNames)
+	std::string lowerSuffix = suffix;
+	std::transform(lowerSuffix.begin(), lowerSuffix.end(), lowerSuffix.begin(), ::tolower);
+
+	for (const auto &pair : entryIndex)
 	{
+		const std::string &name = pair.first;
 		if (name.rfind(normalizedPrefix, 0) == 0)
 		{
-			if (suffix.empty() || (name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0))
+			if (lowerSuffix.empty() || (name.size() >= lowerSuffix.size() && name.compare(name.size() - lowerSuffix.size(), lowerSuffix.size(), lowerSuffix) == 0))
 			{
 				result.push_back("/" + name);
 			}
