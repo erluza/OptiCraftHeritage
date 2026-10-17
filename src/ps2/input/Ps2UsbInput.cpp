@@ -35,9 +35,9 @@ int s_prevButtons = 0;
 // ---------------------------------------------------------------------------
 // HID usage -> LWJGL key + US-layout characters. The PS2 driver hands the raw
 // USB HID usage code (ps2kbd.h), so the layout lives here: letters honour the
-// Shift/Caps Lock state, everything else only Shift. The keypad reports key
-// codes without characters -- whether those keys type digits or act as arrows
-// depends on NumLock, whose LED state libkbd cannot read back.
+// Shift/Caps Lock state, everything else only Shift. The keypad types digits
+// and operators as if NumLock were on: its LED state is not readable through
+// libkbd, and a keyboard starts that way on a normal boot.
 // ---------------------------------------------------------------------------
 struct HidKey
 {
@@ -130,24 +130,24 @@ const HidKey kHidKeys[] = {
     {0x50, lwjgl::Keyboard::KEY_LEFT, 0, 0},
     {0x51, lwjgl::Keyboard::KEY_DOWN, 0, 0},
     {0x52, lwjgl::Keyboard::KEY_UP, 0, 0},
-    // Keypad: key codes only (see the comment above the table).
+    // Keypad (see the comment above the table for the NumLock policy).
     {0x53, lwjgl::Keyboard::KEY_NUMLOCK, 0, 0},
-    {0x54, lwjgl::Keyboard::KEY_DIVIDE, 0, 0},
-    {0x55, lwjgl::Keyboard::KEY_MULTIPLY, 0, 0},
-    {0x56, lwjgl::Keyboard::KEY_SUBTRACT, 0, 0},
-    {0x57, lwjgl::Keyboard::KEY_ADD, 0, 0},
+    {0x54, lwjgl::Keyboard::KEY_DIVIDE, '/', '/'},
+    {0x55, lwjgl::Keyboard::KEY_MULTIPLY, '*', '*'},
+    {0x56, lwjgl::Keyboard::KEY_SUBTRACT, '-', '-'},
+    {0x57, lwjgl::Keyboard::KEY_ADD, '+', '+'},
     {0x58, lwjgl::Keyboard::KEY_NUMPADENTER, 0, 0},
-    {0x59, lwjgl::Keyboard::KEY_NUMPAD1, 0, 0},
-    {0x5A, lwjgl::Keyboard::KEY_NUMPAD2, 0, 0},
-    {0x5B, lwjgl::Keyboard::KEY_NUMPAD3, 0, 0},
-    {0x5C, lwjgl::Keyboard::KEY_NUMPAD4, 0, 0},
-    {0x5D, lwjgl::Keyboard::KEY_NUMPAD5, 0, 0},
-    {0x5E, lwjgl::Keyboard::KEY_NUMPAD6, 0, 0},
-    {0x5F, lwjgl::Keyboard::KEY_NUMPAD7, 0, 0},
-    {0x60, lwjgl::Keyboard::KEY_NUMPAD8, 0, 0},
-    {0x61, lwjgl::Keyboard::KEY_NUMPAD9, 0, 0},
-    {0x62, lwjgl::Keyboard::KEY_NUMPAD0, 0, 0},
-    {0x63, lwjgl::Keyboard::KEY_DECIMAL, 0, 0},
+    {0x59, lwjgl::Keyboard::KEY_NUMPAD1, '1', '1'},
+    {0x5A, lwjgl::Keyboard::KEY_NUMPAD2, '2', '2'},
+    {0x5B, lwjgl::Keyboard::KEY_NUMPAD3, '3', '3'},
+    {0x5C, lwjgl::Keyboard::KEY_NUMPAD4, '4', '4'},
+    {0x5D, lwjgl::Keyboard::KEY_NUMPAD5, '5', '5'},
+    {0x5E, lwjgl::Keyboard::KEY_NUMPAD6, '6', '6'},
+    {0x5F, lwjgl::Keyboard::KEY_NUMPAD7, '7', '7'},
+    {0x60, lwjgl::Keyboard::KEY_NUMPAD8, '8', '8'},
+    {0x61, lwjgl::Keyboard::KEY_NUMPAD9, '9', '9'},
+    {0x62, lwjgl::Keyboard::KEY_NUMPAD0, '0', '0'},
+    {0x63, lwjgl::Keyboard::KEY_DECIMAL, '.', '.'},
     // Modifiers (tracked as a mask below; also pushed as held keys).
     {0xE0, lwjgl::Keyboard::KEY_LCONTROL, 0, 0},
     {0xE1, lwjgl::Keyboard::KEY_LSHIFT, 0, 0},
@@ -265,7 +265,7 @@ void onKeyboardUp(const HidKey& entry)
     }
 }
 
-void pollKeyboard()
+void pollKeyboard(bool inMenu)
 {
     kbd_rawkey key = {};
     for (int guard = 0; guard < 32; ++guard)
@@ -300,8 +300,10 @@ void pollKeyboard()
             onKeyboardUp(*entry);
     }
 
-    // Software auto-repeat for the keys still held.
-    if (s_heldCount > 0)
+    // Software auto-repeat for the keys still held, while a screen is up:
+    // that is where the repeats land in text fields. Gameplay ignores held
+    // typing keys, so there is nothing to repeat there.
+    if (inMenu && s_heldCount > 0)
     {
         const int now = consoleInputNowMs();
         for (int i = 0; i < s_heldCount; ++i)
@@ -373,15 +375,40 @@ void pollMouse(bool inMenu)
 // the running stack alone"; a missing module leaves the device unavailable
 // while the pad keeps working.
 // ---------------------------------------------------------------------------
+// Load one HID driver, bringing up the USB stack first when it is missing.
+// ps2kbd and ps2mouse both import the usbd library, so without a running USB
+// stack their load fails before anything of theirs starts -- that failure is
+// exactly the signal that usbd.irx has to be brought up. On a USB boot the
+// launcher already runs usbd for mass:, the first attempt succeeds and the
+// live system stack is never touched; on disc/HDD boots usbd is loaded from
+// data/irx -- once, on demand (the flag keeps the second driver from touching
+// usbd again if the first one's recovery already ran).
+bool s_usbdTried = false;
+
+int loadHidDriver(const char* assetKey, const char* fallbackPath)
+{
+    int module = Ps2IrxLoader::load(assetKey, fallbackPath);
+    if (module < 0 && !s_usbdTried)
+    {
+        s_usbdTried = true;
+        Ps2IrxLoader::load("irx/usbd.irx", "host:usbd.irx");
+        module = Ps2IrxLoader::load(assetKey, fallbackPath);
+    }
+    return module;
+}
+
 void initThread(void*)
 {
-    Ps2IrxLoader::load("irx/usbd.irx", "host:usbd.irx");
-    const int kbdIrx = Ps2IrxLoader::load("irx/ps2kbd.irx", "host:ps2kbd.irx");
-    const int mouseIrx = Ps2IrxLoader::load("irx/ps2mouse.irx", "host:ps2mouse.irx");
+    const int kbdIrx = loadHidDriver("irx/ps2kbd.irx", "host:ps2kbd.irx");
+    const int mouseIrx = loadHidDriver("irx/ps2mouse.irx", "host:ps2mouse.irx");
 
-    // Both RPC clients wait briefly for their IOP server and then fail, so a
-    // missing module costs a short bounded delay on this thread only.
-    if (PS2KbdInit() >= 0)
+    // Binding only ever runs after the driver module reported a successful
+    // load, so its RPC server exists and libkbd/libmouse cannot spin waiting
+    // for one. Return conventions (ps2sdk): PS2KbdInit is 1 on success, 2 when
+    // already up and 0 on failure; PS2MouseInit is 1 on success, 0 when
+    // already up and -1 on failure. Anything else leaves the device to the
+    // pad untouched.
+    if (kbdIrx >= 0 && PS2KbdInit() > 0)
     {
         PS2KbdSetReadmode(PS2KBD_READMODE_RAW);
         PS2KbdSetBlockingMode(PS2KBD_NONBLOCKING);
@@ -390,10 +417,10 @@ void initThread(void*)
     }
     else
     {
-        MC_LOG_ERROR("input", "[PS2] USB keyboard unavailable (irx=%d)\n", kbdIrx);
+        MC_LOG_INFO("input", "[PS2] USB keyboard unavailable (irx=%d)\n", kbdIrx);
     }
 
-    if (PS2MouseInit() >= 0)
+    if (mouseIrx >= 0 && PS2MouseInit() >= 0)
     {
         PS2MouseSetReadMode(PS2MOUSE_READMODE_DIFF);
         s_mouseReady = true;
@@ -401,7 +428,7 @@ void initThread(void*)
     }
     else
     {
-        MC_LOG_ERROR("input", "[PS2] USB mouse unavailable (irx=%d)\n", mouseIrx);
+        MC_LOG_INFO("input", "[PS2] USB mouse unavailable (irx=%d)\n", mouseIrx);
     }
 
     ExitThread();
@@ -435,7 +462,7 @@ void initialize()
 void poll(bool inMenu)
 {
     if (s_kbdReady)
-        pollKeyboard();
+        pollKeyboard(inMenu);
     if (s_mouseReady)
         pollMouse(inMenu);
 }

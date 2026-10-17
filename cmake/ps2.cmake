@@ -532,11 +532,11 @@ if(PS2_ENABLE_SOUND)
 endif()
 
 # USB input modules for the native keyboard/mouse support (Ps2UsbInput.cpp).
-# usbd.irx is the USB stack itself -- on a USB-booted console it is already
-# resident and the re-load simply fails, which the loader treats as "leave the
-# running stack alone" -- while ps2kbd/ps2mouse are the HID drivers the EE-side
-# libkbd/libmouse clients bind to. None of them is required: without them the
-# pad path keeps working exactly as before, so a missing file is a warning.
+# ps2kbd/ps2mouse are the HID drivers the EE-side libkbd/libmouse clients bind
+# to; usbd.irx is the USB stack they import, shipped for disc/HDD boots and
+# only loaded when the drivers cannot load without it -- a USB boot keeps the
+# launcher's live usbd. None of them is required: without them the pad path
+# keeps working exactly as before, so a missing file is a warning.
 foreach(_PS2_USB_IRX usbd ps2kbd ps2mouse)
     set(_PS2_USB_IRX_SOURCE "${PS2SDK}/iop/irx/${_PS2_USB_IRX}.irx")
     if(EXISTS "${_PS2_USB_IRX_SOURCE}")

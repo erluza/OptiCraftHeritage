@@ -1,8 +1,12 @@
 #pragma once
 #ifdef PS2_PLATFORM
 
-// Native USB keyboard and mouse for the PS2 port: usbd.irx plus the ps2kbd and
-// ps2mouse drivers, spoken to through the EE-side libkbd/libmouse RPC clients.
+// Native USB keyboard and mouse for the PS2 port: the ps2kbd and ps2mouse
+// drivers, spoken to through the EE-side libkbd/libmouse clients. The USB
+// stack itself (usbd.irx) is only brought up when those drivers fail to load
+// without it, so a console that already runs it -- any USB boot, where the
+// launcher loaded it for mass: -- keeps its live stack untouched, while a
+// disc/HDD boot gets it from data/irx on demand.
 //
 // Both devices are strictly additive to the pad path. The keyboard injects
 // ordinary lwjgl key/char events -- the same queue the pad's synthetic keys and
