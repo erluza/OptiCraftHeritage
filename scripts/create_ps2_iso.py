@@ -20,7 +20,8 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 BOOT_NAME = "SLUS_420.69"
-MODULES = ("audsrv.irx", "ps2dev9.irx", "netman.irx", "smap.irx")
+MODULES = ("audsrv.irx", "ps2dev9.irx", "netman.irx", "smap.irx",
+           "usbd.irx", "ps2kbd.irx", "ps2mouse.irx")
 
 
 def require_file(path):

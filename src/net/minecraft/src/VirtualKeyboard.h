@@ -78,6 +78,12 @@ private:
 	float_t        panelY = 0.0f;
 	int            lastMoveMs = 0;
 	bool           panelPositionInitialized = false;
+#if defined(PS2_PLATFORM)
+	// A real USB keyboard is typing into this field: the panel is not drawn
+	// and the pad stops feeding characters until a pad press asks for the
+	// panel back (enter and close keep working throughout). See tick().
+	bool           usbKeyboardHidesPanel = false;
+#endif
 #if defined(CTR_PLATFORM)
 	// A focus event launched the system keyboard on the next tick (deferred
 	// so the screen finishes wiring the field first).

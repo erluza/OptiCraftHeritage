@@ -132,6 +132,12 @@ opticraft_add_optional_test(ProtocolTranslator189Tests
     src/net/minecraft/src/AuthJson.cpp
 )
 
+opticraft_add_optional_test(LauncherAccountsTests
+    tests/LauncherAccountsTests.cpp
+    src/net/minecraft/src/LauncherAccounts.cpp
+    src/net/minecraft/src/AuthJson.cpp
+)
+
 opticraft_add_optional_test(JavaHashSetTests
     tests/JavaHashSetTests.cpp
     src/net/minecraft/src/ChunkCoordIntPair.cpp

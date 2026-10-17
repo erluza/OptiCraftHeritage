@@ -46,6 +46,9 @@ if /I "%~1"=="data" (
     if errorlevel 1 exit /b 1
     if not exist "!USBDATA!\irx" mkdir "!USBDATA!\irx"
     copy /Y "psdevwindows\ps2sdk\iop\irx\audsrv.irx" "!USBDATA!\irx\audsrv.irx" >nul
+    copy /Y "psdevwindows\ps2sdk\iop\irx\usbd.irx" "!USBDATA!\irx\usbd.irx" >nul
+    copy /Y "psdevwindows\ps2sdk\iop\irx\ps2kbd.irx" "!USBDATA!\irx\ps2kbd.irx" >nul
+    copy /Y "psdevwindows\ps2sdk\iop\irx\ps2mouse.irx" "!USBDATA!\irx\ps2mouse.irx" >nul
     echo.
     echo Done. Copy the contents of bin\ps2\usb to the root of the USB drive:
     echo     %CD%\bin\ps2\usb

@@ -7,11 +7,9 @@
 #include "GuiButton.h"
 #include "GuiSmallButton.h"
 #include "GuiDeadzoneSettings.h"
-#include "GuiTextField.h"
-#include "GuiTextFieldSelector.h"
+#include "GuiPlayerSettings.h"
 #include "Minecraft.h"
 #include "ScaledResolution.h"
-#include "Session.h"
 #include "pc/lwjgl/Keyboard.h"
 #include "platform/PlatformConfig.h"
 #include "platform/PlatformUserSettings.h"
@@ -25,7 +23,8 @@ constexpr int_t BUTTON_DEADZONE = 202;
 constexpr int_t BUTTON_ASPECT_RATIO = 203;
 constexpr int_t BUTTON_LEGACY_UI = 204;
 constexpr int_t BUTTON_LEGACY_LOOK = 205;
-constexpr int_t BUTTON_EDIT_PLAYER_NAME = 206;
+// Opens GuiPlayerSettings; the offline name itself lives on that screen now.
+constexpr int_t BUTTON_PLAYER_SETTINGS = 206;
 constexpr int_t BUTTON_LEGACY_CRAFTING = 207;
 constexpr int_t BUTTON_LEGACY_CREATIVE = 208;
 // The auto-jump toggle (see EntityPlayerSP::queueAutoJump): every platform.
@@ -55,29 +54,21 @@ constexpr int_t BUTTON_TOUCH_HUD_SWAP = 215;
 }
 
 GuiOptiCraftOptions::GuiOptiCraftOptions(GuiScreen *parent, GameSettings *options)
-	: parentScreen(parent), settings(options), nameField(nullptr)
+	: parentScreen(parent), settings(options)
 {
-}
-
-GuiOptiCraftOptions::~GuiOptiCraftOptions()
-{
-	delete nameField;
 }
 
 void GuiOptiCraftOptions::initGui()
 {
 	controlList.clear();
-	delete nameField;
 
 	int_t topY = height / 6 - 8;
 	if (topY < 18) topY = 18;
 
-	nameField = new GuiTextField(this, fontRenderer,
-		width / 2 - 100, topY + 14, 200, 20, settings->playerName);
-	nameField->setMaxStringLength(16);
-	nameField->setFocused(false);
-	controlList.push_back(new GuiTextFieldSelector(BUTTON_EDIT_PLAYER_NAME,
-		width / 2 - 100, topY + 14, 200, 20));
+	// The player identity (offline name + Microsoft account) has its own
+	// screen, reachable from here and from the multiplayer list.
+	controlList.push_back(new GuiButton(BUTTON_PLAYER_SETTINGS, width / 2 - 100, topY + 14,
+		uiText("Player Settings...")));
 
 	int_t by = topY + 40;
 	// Row 1: Legacy UI & Legacy Look
@@ -166,44 +157,8 @@ void GuiOptiCraftOptions::initGui()
 	controlList.push_back(new GuiButton(BUTTON_DONE, width / 2 - 100, by + 4, uiText("Done")));
 }
 
-void GuiOptiCraftOptions::updateScreen()
-{
-    GuiScreen::updateScreen();
-	if (nameField != nullptr)
-		nameField->updateCursorCounter();
-}
-
-void GuiOptiCraftOptions::onGuiClosed()
-{
-	if (nameField != nullptr)
-		nameField->setFocused(false);
-}
-
-std::string GuiOptiCraftOptions::sanitizeName(const std::string &name)
-{
-	std::string result;
-	for (char c : name)
-	{
-		bool valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-			(c >= '0' && c <= '9') || c == '_';
-		if (valid && result.size() < 16)
-			result.push_back(c);
-	}
-	return result.empty() ? "Player" : result;
-}
-
-void GuiOptiCraftOptions::saveIdentity()
-{
-	settings->playerName = sanitizeName(nameField != nullptr ? nameField->getText() : "");
-	if (nameField != nullptr)
-		nameField->setText(settings->playerName);
-	if (mc->session != nullptr)
-		mc->session->username = settings->playerName;
-}
-
 void GuiOptiCraftOptions::saveAndClose()
 {
-	saveIdentity();
 	settings->saveOptions();
 	mc->displayGuiScreen(parentScreen);
 }
@@ -211,35 +166,20 @@ void GuiOptiCraftOptions::saveAndClose()
 void GuiOptiCraftOptions::keyTyped(char_t c, int_t key)
 {
 	if (c == '\r' || key == lwjgl::Keyboard::KEY_RETURN)
-	{
 		saveAndClose();
-		return;
-	}
-	if (nameField != nullptr)
-		nameField->textboxKeyTyped(c, key);
-}
-
-void GuiOptiCraftOptions::mouseClicked(int_t x, int_t y, int_t button)
-{
-	GuiScreen::mouseClicked(x, y, button);
-	if (nameField != nullptr)
-		nameField->mouseClicked(x, y, button);
 }
 
 void GuiOptiCraftOptions::actionPerformed(GuiButton *button)
 {
 	if (button == nullptr || !button->enabled)
 		return;
-	if (button->id == BUTTON_EDIT_PLAYER_NAME)
+	if (button->id == BUTTON_PLAYER_SETTINGS)
 	{
-		if (nameField != nullptr)
-			nameField->setFocused(true);
+		settings->saveOptions();
+		mc->displayGuiScreen(new GuiPlayerSettings(this, settings));
 		return;
 	}
 
-	// Any option can save or rebuild this screen. Commit the field first so a
-	// freshly-created text box and options.txt both see the edited identity.
-	saveIdentity();
 #if PLATFORM_HAS_ASPECT_RATIO_OPTION
 	if (button->id == BUTTON_ASPECT_RATIO)
 	{
@@ -380,8 +320,5 @@ void GuiOptiCraftOptions::drawScreen(int_t mouseX, int_t mouseY, float_t partial
 	int_t topY = height / 6 - 8;
 	if (topY < 18) topY = 18;
 	drawCenteredString(fontRenderer, uiText("OptiCraft Options"), width / 2, topY - 12, 0xffffff);
-	drawString(fontRenderer, uiText("Player name"), width / 2 - 100, topY + 2, 0xa0a0a0);
-	if (nameField != nullptr)
-		nameField->drawTextBox();
 	GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }

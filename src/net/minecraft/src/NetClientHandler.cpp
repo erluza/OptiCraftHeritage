@@ -1036,12 +1036,14 @@ void NetClientHandler::handleHandshake(Packet2Handshake* packet)
     }
 
     // Online mode with a signed-in Microsoft account: register the server
-    // hash with the modern session server (the client half of online mode
-    // that every Java version speaks today) before the login packet.
-    // Blocking like the legacy readUrl below, since this handler owns the
-    // network thread. Without an account, the dead legacy path remains --
-    // those servers must run offline mode or front their own auth proxy
-    // (Betacraft's, SimpleOnlineModeFix, ...) either way.
+    // hash with Mojang before the login packet. joinServer covers both
+    // back-ends -- the modern session-server join every current Java version
+    // speaks, and the legacy gateway registration beta servers check
+    // (reachable over plain HTTP on builds with no TLS). Blocking like the
+    // legacy readUrl below, since this handler owns the network thread.
+    // Without an account the legacy path below still has no session id to
+    // offer, so those servers must run offline mode or front their own auth
+    // proxy (Betacraft's, SimpleOnlineModeFix, ...) either way.
     if (MicrosoftAccounts::hasAccount())
     {
         std::string authError;

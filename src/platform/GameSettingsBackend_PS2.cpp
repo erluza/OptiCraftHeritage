@@ -5,6 +5,7 @@
 #include "net/minecraft/src/GameSettings.h"
 #include "net/minecraft/src/KeyBinding.h"
 #include "platform/PlatformTuning.h"
+#include "platform/world/ViewDistancePolicy.h"
 #include "ps2/input/Ps2PadKeyCodes.h"
 
 namespace
@@ -58,15 +59,73 @@ void platformGameSettingsResetControlBindings(GameSettings& settings)
 	platformGameSettingsApplyLegacyCrafting(settings);
 }
 
+namespace
+{
+// The vanilla renderDistance key only carries four tiers while the PS2 ladder
+// has six 16-block rungs (Ps2CoreTuning.h), so the two spaces are bridged by
+// distance band: 3 = Tiny (<= 32 blocks), 2 = Short (<= 64), 1 = Normal
+// (<= 128; the ladder tops out at 96). The mirror keeps the vanilla meaning the
+// rest of the engine reads (fog colour blend, sky pass, cloud ceiling), while
+// the fine value carries the actual selection: it is what the Render Distance
+// slider and platform/world/ViewDistancePolicy.h read back, and the ladder
+// itself is where the renderer, the fog edge and the resident chunk window
+// come from.
+constexpr int_t PS2_MIRROR_TINY = 3;
+constexpr int_t PS2_MIRROR_SHORT = 2;
+constexpr int_t PS2_MIRROR_NORMAL = 1;
+
+// The band's canonical rung, used when a value only arrives as a tier (the
+// vanilla viewDistance key in options.txt, or a tier step that has to be
+// turned back into a distance).
+int_t ps2FineForMirror(int_t renderDistance)
+{
+	if (renderDistance < PS2_MIRROR_NORMAL)
+		renderDistance = PS2_MIRROR_NORMAL;
+	if (renderDistance > PS2_MIRROR_TINY)
+		renderDistance = PS2_MIRROR_TINY;
+	// The vanilla table for each surviving tier: 3 -> 32 (Tiny), 2 -> 64
+	// (Short), 1 -> 128 (Normal). The policy clamps the top two bands onto the
+	// ladder's 96-block ceiling.
+	return platformViewDistanceClampFine(32 << (3 - renderDistance));
+}
+
+int_t ps2MirrorForFine(int_t fineBlocks)
+{
+	const int_t fine = platformViewDistanceClampFine(fineBlocks);
+	if (fine <= 32)
+		return PS2_MIRROR_TINY;
+	if (fine <= 64)
+		return PS2_MIRROR_SHORT;
+	return PS2_MIRROR_NORMAL;
+}
+}
+
 int_t platformGameSettingsDefaultChunkUpdates() { return (int_t)PLATFORM_MAX_RENDERER_UPDATES_PER_FRAME; }
 int_t platformGameSettingsDefaultConnectedTextures() { return 3; }
-int_t platformGameSettingsCycleRenderDistance(int_t, int_t) { return PLATFORM_DEFAULT_RENDER_DISTANCE; }
-int_t platformGameSettingsClampRenderDistance(int_t) { return PLATFORM_DEFAULT_RENDER_DISTANCE; }
+int_t platformGameSettingsCycleRenderDistance(int_t current, int_t delta)
+{
+	// Six rungs share four tiers, so a tier cannot carry the selection back:
+	// GameSettings::setOptionValue steps the fine distance itself on PS2 and
+	// only derives the mirror afterwards. Kept consistent for any other
+	// caller -- the tier is canonicalised onto the ladder and stepped one rung
+	// toward the request, and vanilla counts tiers down as distance grows
+	// (0 = Far .. 3 = Tiny), so +1 means nearer.
+	const int_t step = platformViewDistanceFineStepBlocks();
+	const int_t fine = ps2FineForMirror(current);
+	return ps2MirrorForFine(fine - delta * step);
+}
+int_t platformGameSettingsClampRenderDistance(int_t value)
+{
+	return ps2MirrorForFine(ps2FineForMirror(value));
+}
 int_t platformGameSettingsClampFineRenderDistance(int_t value)
 {
-	return value < 32 ? 32 : (value > PLATFORM_VISIBLE_CHUNK_RADIUS * 16 ? PLATFORM_VISIBLE_CHUNK_RADIUS * 16 : value);
+	return platformViewDistanceClampFine(value);
 }
-void platformGameSettingsUpdateRenderDistanceFromFine(int_t, int_t&) {}
+void platformGameSettingsUpdateRenderDistanceFromFine(int_t fineDistance, int_t& renderDistance)
+{
+	renderDistance = ps2MirrorForFine(fineDistance);
+}
 bool platformGameSettingsAnaglyphValue(bool, bool requested) { return requested; }
 bool platformGameSettingsLoadOption(GameSettings&, const std::string&, const std::string&) { return false; }
 

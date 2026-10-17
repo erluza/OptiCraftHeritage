@@ -3,6 +3,7 @@
 #include "ps2/input/Ps2AnalogFilter.h"
 #include "ps2/input/Ps2Input.h"
 #include "ps2/input/Ps2PadState.h"
+#include "ps2/input/Ps2UsbInput.h"
 
 namespace
 {
@@ -78,6 +79,13 @@ bool platformMenuCursorVisible()
 void platformSetMenuCursor(int x, int y)
 {
     Ps2Input::setMenuCursor(x, y);
+}
+
+// Real-keyboard presence signal for the on-screen keyboard (see Input.h):
+// delegated to the USB input module, which time-stamps every key press.
+bool platformUsbKeyboardTypingRecently(int windowMs)
+{
+    return Ps2UsbInput::keyboardTypedWithin(windowMs);
 }
 
 const PlatformKeyboardHints& platformKeyboardHints()

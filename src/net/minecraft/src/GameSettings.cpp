@@ -33,6 +33,7 @@
 #include "platform/PlatformKeyBindings.h"
 #include "platform/PlatformTuning.h"
 #include "platform/PlatformUserSettings.h"
+#include "platform/world/ViewDistancePolicy.h"
 #include "net/minecraft/src/legacy/LegacyUiPolicy.h"
 #include "net/minecraft/src/legacy/LegacyUiScalePolicy.h"
 #if defined(CTR_PLATFORM)
@@ -501,15 +502,32 @@ void GameSettings::setOptionFloatValue(const EnumOptions *enumoptions, float f)
     }
     if (enumoptions == EnumOptions::RENDER_DISTANCE_FINE)
     {
+        const int_t minRenderDistance = platformViewDistanceMinFineBlocks();
         const int_t maxRenderDistance = Config::getMaxRenderDistanceFine();
-        int_t newDistance = 32 + (int_t)(f * (float)(maxRenderDistance - 32));
-        newDistance = (newDistance >> 4) << 4;
-        newDistance = Config::limit(newDistance, 32, maxRenderDistance);
+        const int_t step = platformViewDistanceFineStepBlocks();
+#if PLATFORM_PS2
+        // The PS2 ladder is a row of rungs (Ps2CoreTuning.h). Quantize the
+        // knob position by rung so each slice of the track owns one --
+        // truncating the knob position onto the 16-block grid would leave the
+        // last rung reachable only at the very end of the travel.
+        const int_t stops = (maxRenderDistance - minRenderDistance) / step;
+        const int_t stop = Config::limit((int_t)(f * (float)stops + 0.5f), 0, stops);
+        const int_t newDistance = minRenderDistance + stop * step;
+#else
+        int_t newDistance = minRenderDistance + (int_t)(f * (float)(maxRenderDistance - minRenderDistance));
+        newDistance = (newDistance / step) * step;
+        newDistance = Config::limit(newDistance, minRenderDistance, maxRenderDistance);
+#endif
         if (newDistance != ofRenderDistanceFine)
         {
             ofRenderDistanceFine = newDistance;
             platformGameSettingsUpdateRenderDistanceFromFine(ofRenderDistanceFine, renderDistance);
             reloadChunkRenderers();
+            // Fixed-grid backends size their resident chunk window from this
+            // value (platform/world/ViewDistancePolicy.h), so the new rung has
+            // to reach the live provider before the grid above starts asking
+            // for the new outer columns.
+            platformViewDistanceApplyToWorld(mc);
         }
     }
     saveOptions();
@@ -560,9 +578,26 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
         invertMouse = !invertMouse;
     if (enumoptions == EnumOptions::RENDER_DISTANCE)
     {
+#if PLATFORM_PS2
+        // The PS2 ladder has six rungs over the four vanilla tiers, so a tier
+        // cannot carry the selection back (two rungs share most tiers): step
+        // the fine distance itself, exactly like the Video Settings slider,
+        // and derive the mirror from it. Vanilla counts tiers down as distance
+        // grows (0 = Far .. 3 = Tiny), so +1 means nearer.
+        const int_t step = platformViewDistanceFineStepBlocks();
+        const int_t newFine = platformViewDistanceClampFine(ofRenderDistanceFine - i * step);
+        if (newFine != ofRenderDistanceFine)
+        {
+            ofRenderDistanceFine = newFine;
+            platformGameSettingsUpdateRenderDistanceFromFine(ofRenderDistanceFine, renderDistance);
+            reloadChunkRenderers();
+            platformViewDistanceApplyToWorld(mc);
+        }
+#else
         renderDistance = platformGameSettingsCycleRenderDistance(renderDistance, i);
         ofRenderDistanceFine = JavaArithmetic::intShl(32, JavaArithmetic::intSub(3, renderDistance));
         ofRenderDistanceFine = platformGameSettingsClampFineRenderDistance(ofRenderDistanceFine);
+#endif
     }
     if (enumoptions == EnumOptions::GUI_SCALE)
     {
@@ -918,13 +953,16 @@ float GameSettings::getOptionFloatValue(const EnumOptions *enumoptions)
         return ofAoLevel;
     if (enumoptions == EnumOptions::RENDER_DISTANCE_FINE)
     {
+        const int_t minFine = platformViewDistanceMinFineBlocks();
         const int_t maxFine = Config::getMaxRenderDistanceFine();
-        // On a fixed-grid backend (PS2/Wii/3DS) maxFine equals the 32-block
-        // floor, leaving the slider no travel: report 0 instead of 0/0 so
-        // the knob draws at Tiny rather than at a NaN position.
-        if (maxFine <= 32)
+        // On a fixed-grid backend (PS2/Wii/3DS) the range can collapse to a
+        // single stop, leaving the slider no travel: report 0 instead of 0/0 so
+        // the knob draws at the lowest position rather than at a NaN one. The
+        // PS2 ladder (16..96 blocks in 16-block rungs) spreads its six rungs
+        // over the full 0..1 travel.
+        if (maxFine <= minFine)
             return 0.0f;
-        return (float)(ofRenderDistanceFine - 32) / (float)(maxFine - 32);
+        return (float)(ofRenderDistanceFine - minFine) / (float)(maxFine - minFine);
     }
     return 0.0f;
 }
@@ -982,7 +1020,12 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
             if (ofRenderDistanceFine >= 256) { label = uiText("Far"); baseDistance = 256; }
             if (ofRenderDistanceFine >= 512) { label = uiText("Extreme"); baseDistance = 512; }
             const int_t difference = ofRenderDistanceFine - baseDistance;
-            return difference == 0 ? s + label : s + label + " +" + std::to_string(difference);
+            if (difference == 0)
+                return s + label;
+            // The PS2 ladder adds one rung below the desktop table (16 blocks),
+            // so the offset can be negative there.
+            return s + label + (difference > 0 ? " +" : " -")
+                + std::to_string(difference > 0 ? difference : -difference);
         }
         if (f == 0.0f)
             return s + translateKey("options.off");

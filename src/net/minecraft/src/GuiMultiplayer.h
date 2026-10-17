@@ -86,9 +86,10 @@ private:
     GuiButton *buttonEdit;
     GuiButton *buttonSelect;
     GuiButton *buttonDelete;
-    // Microsoft account corner entry (id 11), ViaFabricPlus-style; nullptr
-    // on builds without the login transport.
-    GuiButton *buttonAccount;
+    // Player Settings corner entry (id 11): the offline name and the linked
+    // Microsoft account live on that screen. Always present on network
+    // builds, nullptr on the NO_NETWORK stub screen.
+    GuiButton *buttonPlayerSettings;
     bool deleteClicked;
     bool addClicked;
     bool editClicked;

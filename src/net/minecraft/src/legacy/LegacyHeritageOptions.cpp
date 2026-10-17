@@ -2,7 +2,6 @@
 #include "LegacyHeritageOptions.h"
 
 #include "LegacyGuiButton.h"
-#include "LegacyHeritagePolicy.h"
 #include "LegacyOptionCheckbox.h"
 #include "LegacyOptionText.h"
 #include "LegacyOptionMetrics.h"
@@ -12,12 +11,9 @@
 #include "net/minecraft/src/GameSettings.h"
 #include "net/minecraft/src/GuiButton.h"
 #include "net/minecraft/src/GuiDeadzoneSettings.h"
-#include "net/minecraft/src/GuiTextField.h"
-#include "net/minecraft/src/GuiTextFieldSelector.h"
+#include "net/minecraft/src/GuiPlayerSettings.h"
 #include "net/minecraft/src/Minecraft.h"
 #include "net/minecraft/src/ScaledResolution.h"
-#include "net/minecraft/src/Session.h"
-#include "pc/lwjgl/Keyboard.h"
 #include "platform/PlatformConfig.h"
 #include "platform/PlatformUserSettings.h"
 
@@ -29,7 +25,8 @@ constexpr int_t BUTTON_LEGACY_LOOK = 605;
 constexpr int_t BUTTON_ALTERNATIVE_CONTROLS = 601;
 constexpr int_t BUTTON_DEADZONE = 602;
 constexpr int_t BUTTON_DONE = 600;
-constexpr int_t BUTTON_EDIT_PLAYER_NAME = 606;
+// Opens GuiPlayerSettings; the offline name itself lives on that screen now.
+constexpr int_t BUTTON_PLAYER_SETTINGS = 606;
 constexpr int_t BUTTON_SPLITSCREEN_LAYOUT = 607;
 constexpr int_t BUTTON_AUTO_JUMP = 608;
 constexpr int_t BUTTON_LEGACY_CRAFTING = 609;
@@ -41,7 +38,7 @@ constexpr int_t BUTTON_TOGGLE_SHIFT = 612;
 
 LegacyHeritageOptions::LegacyHeritageOptions(GuiScreen *parent, GameSettings *settingsValue,
     LegacyOptionsBackgroundMode backgroundModeValue)
-    : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), nameField(nullptr), legacyUiCheckbox(nullptr),
+    : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), legacyUiCheckbox(nullptr),
       legacyLookCheckbox(nullptr), autoJumpCheckbox(nullptr), toggleShiftCheckbox(nullptr), legacyCraftingCheckbox(nullptr), legacyCreativeCheckbox(nullptr),
       originalLogoCheckbox(nullptr), alternativeControlsCheckbox(nullptr)
 #if defined(CTR_PLATFORM)
@@ -49,12 +46,6 @@ LegacyHeritageOptions::LegacyHeritageOptions(GuiScreen *parent, GameSettings *se
       pocketTouchCheckbox(nullptr), touchHudSwapCheckbox(nullptr)
 #endif
 {
-}
-
-LegacyHeritageOptions::~LegacyHeritageOptions()
-{
-    delete nameField;
-    nameField = nullptr;
 }
 
 void LegacyHeritageOptions::initGui()
@@ -70,16 +61,10 @@ void LegacyHeritageOptions::initGui()
     const int_t rightX = x + colW + colGap;
 
     // --- Left Column: Player & Display / System Settings ---
-    delete nameField;
-    const int_t nameFieldInset = 2;
-    nameField = new GuiTextField(this, fontRenderer, leftX + nameFieldInset, legacyLayout.rowY(1),
-        std::max<int_t>(1, colW - nameFieldInset * 2), h,
-        settings != nullptr ? settings->playerName : "Player");
-    nameField->setMaxStringLength(16);
-    nameField->setFocused(false);
-    controlList.push_back(new GuiTextFieldSelector(BUTTON_EDIT_PLAYER_NAME,
-        leftX + nameFieldInset, legacyLayout.rowY(1),
-        std::max<int_t>(1, colW - nameFieldInset * 2), h));
+    // The player identity (offline name + Microsoft account) has its own
+    // screen, reachable from here and from the multiplayer list.
+    controlList.push_back(new LegacyGuiButton(BUTTON_PLAYER_SETTINGS, leftX, legacyLayout.rowY(1), colW, h,
+        uiText("Player Settings")));
 
 #if PLATFORM_HAS_ASPECT_RATIO_OPTION
     controlList.push_back(new LegacyGuiButton(BUTTON_ASPECT_RATIO, leftX, legacyLayout.rowY(2), colW, h,
@@ -135,75 +120,17 @@ void LegacyHeritageOptions::initGui()
 #endif
 }
 
-void LegacyHeritageOptions::saveIdentity()
-{
-    if (settings == nullptr)
-        return;
-    settings->playerName = sanitizeHeritagePlayerName(nameField != nullptr ? nameField->getText() : "");
-    if (nameField != nullptr)
-        nameField->setText(settings->playerName);
-    if (mc != nullptr && mc->session != nullptr)
-        mc->session->username = settings->playerName;
-}
-
-void LegacyHeritageOptions::saveAndClose()
-{
-    returnToParent();
-}
-
-void LegacyHeritageOptions::updateScreen()
-{
-    LegacyOptionsScreen::updateScreen();
-    if (nameField != nullptr)
-        nameField->updateCursorCounter();
-}
-
-void LegacyHeritageOptions::onGuiClosed()
-{
-    if (nameField != nullptr)
-        nameField->setFocused(false);
-}
-
-void LegacyHeritageOptions::keyTyped(char_t c, int_t key)
-{
-    if (nameField != nullptr && nameField->getFocused())
-    {
-        if (c == '\r' || key == lwjgl::Keyboard::KEY_RETURN)
-        {
-            saveIdentity();
-            settings->saveOptions();
-            nameField->setFocused(false);
-            return;
-        }
-        nameField->textboxKeyTyped(c, key);
-        return;
-    }
-    if (handleLegacyNavigationKey(key))
-        return;
-}
-
-void LegacyHeritageOptions::mouseClicked(int_t x, int_t y, int_t button)
-{
-    GuiScreen::mouseClicked(x, y, button);
-    if (nameField != nullptr)
-        nameField->mouseClicked(x, y, button);
-}
-
 void LegacyHeritageOptions::actionPerformed(GuiButton *button)
 {
     if (button == nullptr || !button->enabled || settings == nullptr)
         return;
 
-    if (button->id == BUTTON_EDIT_PLAYER_NAME)
+    if (button->id == BUTTON_PLAYER_SETTINGS)
     {
-        if (nameField != nullptr)
-            nameField->setFocused(true);
+        settings->saveOptions();
+        mc->displayGuiScreen(new GuiPlayerSettings(this, settings));
         return;
     }
-
-    // Toggling an option may save or reconstruct the screen. Preserve the name
-    // before either operation so it cannot revert to the value loaded at entry.
-    saveIdentity();
 
 #if PLATFORM_HAS_ASPECT_RATIO_OPTION
     if (button->id == BUTTON_ASPECT_RATIO)
@@ -319,24 +246,16 @@ void LegacyHeritageOptions::actionPerformed(GuiButton *button)
 
     if (button->id == BUTTON_DONE)
     {
-        saveAndClose();
+        returnToParent();
         return;
     }
-}
-
-void LegacyHeritageOptions::returnToParent()
-{
-    saveIdentity();
-    LegacyOptionsScreen::returnToParent();
 }
 
 void LegacyHeritageOptions::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 {
     drawLegacyBackground(partialTick);
-    legacyDrawOptionText(fontRenderer, uiText("Player Name"), legacyLayout.contentX + 2,
+    legacyDrawOptionText(fontRenderer, uiText("Player"), legacyLayout.contentX + 2,
         legacyOptionTextY(legacyLayout.rowY(0), legacyLayout.rowHeight), legacyOptionNormalTextColor());
-    if (nameField != nullptr)
-        nameField->drawTextBox();
     updateLegacyPointerHover(mouseX, mouseY);
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }

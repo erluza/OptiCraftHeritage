@@ -5,6 +5,7 @@
 
 #include "java/Type.h"
 #include "platform/PlatformTuning.h"
+#include "platform/world/ViewDistancePolicy.h"
 
 namespace ChunkMemoryPolicy
 {
@@ -18,6 +19,30 @@ struct RetentionPolicy
 
 inline RetentionPolicy retentionPolicy(bool readOnly)
 {
+#if PLATFORM_PS2
+    // The radii follow the selected view-distance rung
+    // (platform/world/ViewDistancePolicy.h, Ps2CoreTuning.h); the rate knobs
+    // below stay exactly as tuned. The read-only aliases are the same values
+    // as the writable ones on this profile.
+    const int_t loadRadius = platformViewDistanceChunkCacheRadius();
+    const int_t unloadRadius = platformViewDistanceChunkUnloadRadius();
+    if (readOnly)
+    {
+        return {
+            loadRadius,
+            unloadRadius,
+            PLATFORM_READ_ONLY_MAX_CHUNK_UNLOADS_PER_TICK,
+            PLATFORM_READ_ONLY_MIN_UNUSED_TICKS_BEFORE_UNLOAD
+        };
+    }
+
+    return {
+        loadRadius,
+        unloadRadius,
+        PLATFORM_MAX_CHUNK_UNLOADS_PER_TICK,
+        PLATFORM_MIN_UNUSED_TICKS_BEFORE_UNLOAD
+    };
+#else
     if (readOnly)
     {
         return {
@@ -34,6 +59,7 @@ inline RetentionPolicy retentionPolicy(bool readOnly)
         PLATFORM_MAX_CHUNK_UNLOADS_PER_TICK,
         PLATFORM_MIN_UNUSED_TICKS_BEFORE_UNLOAD
     };
+#endif
 }
 
 inline int_t unloadLimit(const RetentionPolicy &policy, bool emergency)

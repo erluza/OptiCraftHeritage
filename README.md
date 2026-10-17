@@ -40,6 +40,14 @@ The expected USB application directory is:
 mass:/OptiCraftHeritage/
 ```
 
+#### PS2 USB keyboard, mouse and the chat chord
+
+A USB keyboard and mouse plugged into the console work alongside the pad, with no setup and no toggles: `usbd.irx`, `ps2kbd.irx` and `ps2mouse.irx` ship in `data/irx` and load at boot (when the console booted from USB, the already-resident `usbd` stack is simply kept). The keyboard is read raw and mapped to the US layout — letters with Shift and Caps Lock, the number row and symbols, Backspace/Delete/arrows with auto-repeat — and feeds the same event queue the pad and the on-screen keyboard use. The mouse drives the same two paths the right stick drives: the menu cursor while a screen is open and the camera while playing, with left/right click matching R2/L2 and the wheel matching L1/R1.
+
+While a text field is focused, the on-screen keyboard steps aside as soon as you type on the real keyboard (the pad can still submit with Start and close with Circle) and comes back on the first pad press. In chat the panel docks to the top of the screen so the input line and the newest chat lines stay visible.
+
+Press **L1 + R1** together to open the chat while playing, and the same chord to close it. Outside the chord, L1/R1 keep their hotbar cycling and menu scrolling roles; the chord is ignored while the Controls menu is capturing a rebind.
+
 ### Nintendo Wii
 
 The Wii build uses devkitPPC/libogc and a native GX rendering path. The Homebrew Channel layout remains:
@@ -128,13 +136,23 @@ Game code uses bare includes such as `#include "Minecraft.h"`, resolved against 
 
 ## Microsoft account login
 
-The game can sign in with a Microsoft account through the standard device-code flow (the same chain every Java launcher speaks today: Microsoft OAuth -> Xbox Live -> XSTS -> Minecraft services), storing the tokens in `accounts.nbt` next to `servers.dat`. A signed-in account overrides the offline `playerName` and performs the modern session-server join when connecting to online-mode servers. The Account button lives in the corner of the multiplayer screen.
+The game can sign in with a Microsoft account through the standard device-code flow (the same chain every Java launcher speaks today: Microsoft OAuth -> Xbox Live -> XSTS -> Minecraft services), storing the tokens in `accounts.nbt` next to `servers.dat`. A signed-in account -- through the flow, or imported offline from a launcher file (below) -- overrides the offline `playerName` and registers the join with Mojang's session servers when connecting to online-mode servers. The **Player Settings** entry sits in the main menu (legacy column and Java-style menu alike) and in the corner of the multiplayer screen; it holds both halves of the identity: the offline name (used while no account is linked) and the Microsoft account (sign in, import, unlink).
 
 - **Desktop**: the Mbed TLS transport (`external/mbedtls`) and the embedded Mozilla CA bundle ship in every build. The login UI shows by default: the build carries PrismLauncher's public client id (`c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb`, GPL-3.0) because Microsoft no longer allowlists new third-party registrations for the Minecraft scopes; building with it means accepting the Microsoft Identity Platform Terms of Use. Override with `-DOPTICRAFT_MSA_CLIENT_ID=<id>` (empty hides the UI).
 - **3DS**: the transport ships with networking (`3ds-curl`, certificate verification ON against `cacert.pem`, staged by `build 3ds.bat data`); same default client id, same override (`build 3ds.bat -DOPTICRAFT_MSA_CLIENT_ID=<id>`).
-- **Wii/PS2**: no TLS stack in-tree; the offline identity keeps working.
+- **Wii/PS2**: no TLS stack in-tree; the sign-in flow cannot run there. An account imported from a launcher file (below) still works: the profile name applies and the join goes through the legacy session gateway over plain HTTP.
 
 The client id ships defaulting to PrismLauncher's public id (above) because Microsoft no longer registers new third-party applications for the Minecraft scopes: a fresh Azure registration answers 403 Invalid app registration at Minecraft Services even with the OAuth+Xbox+XSTS chain succeeding. An empty id simply leaves the login UI hidden.
+
+### Offline account import (launcher bridge)
+
+The Player Settings screen can also import a sign-in another launcher already made, no network involved: PrismLauncher and MultiMC keep every account -- Minecraft access token and MSA refresh token included -- in an `accounts.json` file under their data directory. **Import account** reads that file, stores the account in `accounts.nbt` and uses it exactly like a local sign-in.
+
+- **Which account**: the first usable Microsoft account in the file, in file order. Offline entries are skipped and the launcher's `active` flag is ignored -- it can point at an Offline profile while the MSA account sits right above it.
+- **Where the file goes**: on consoles, copy `accounts.json` next to the game (the folder that holds `options.txt`, e.g. `MCBETA` on the PS2 USB drive). The PS2 build additionally probes the memory card (`mc0:/accounts.json`) and the game folder next to the ELF, so the copy is found even when saves and the install live on different devices; desktop builds also probe the standard launcher data directories directly (`%APPDATA%\PrismLauncher`, `%APPDATA%\MultiMC`, `$XDG_DATA_HOME` / `~/.local/share`, `~/Library/Application Support`). The **Import account** button is always shown: when no file is found it reports the path it looked for.
+- **What is imported**: the Minecraft profile name/id, the Minecraft access token and (when present) the MSA refresh token plus the client id that issued it. The launcher already ran the ownership check, so the import itself never blocks on the network.
+- **Token lifetime**: Minecraft access tokens last about a day. Desktop and 3DS refresh them automatically on the next join -- the imported refresh token is bound to the client id from the file (PrismLauncher's public id by default); PS2/Wii cannot refresh without TLS, so re-import `accounts.json` after the launcher renews it (opening any instance from PrismLauncher refreshes the account).
+- **Online mode**: the join registers both the modern session-server hash and the legacy `session.minecraft.net` one, with the modern token in the `token:<token>:<uuid>` session format Java launchers hand Beta versions. The legacy registration is what a Beta server's own `checkserver.jsp` check reads, and the only one reachable from the consoles (plain HTTP).
 
 ### Desktop (Windows)
 

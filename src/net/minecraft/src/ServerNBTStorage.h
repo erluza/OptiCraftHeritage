@@ -30,10 +30,11 @@ public:
 	long_t lag;
 	bool polled;
 #if defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
-	// The poll-retry ladder (GuiSlotServer / ThreadPollServers): both
+	// The console poll schedule (GuiSlotServer / ThreadPollServers): both
 	// consoles poll their rows through one narrow pipe -- the IOP RPC
-	// bridge there, the single soc:U session here -- and gate dead rows so
-	// they cannot re-claim it forever.
+	// bridge there, the single soc:U session here -- so dead rows are
+	// gated instead of re-claiming it forever (the 3DS re-arms on a
+	// 5-second ladder, the PS2 attempts each row once per list).
 	long_t nextPollTime;
 	int_t pollRetryCount;
 #endif

@@ -41,6 +41,11 @@ void legacyCreateMainMenuButtons(std::vector<GuiButton *> &controlList, GuiButto
     // (src/3ds/qr/GuiQrDownload.cpp).
     addButton(7, uiText("QR Download"));
 #endif
+    // The player identity (offline name and the linked Microsoft account)
+    // gets a title-screen entry on every platform: it used to hide one menu
+    // down in the server list, which is exactly where a player who has not
+    // linked anything yet would never look.
+    addButton(8, uiText("Player Settings"));
     addButton(0, uiText("Help & Options"));
     addButton(5, uiText("Language"));
     if (!hideQuitButton)

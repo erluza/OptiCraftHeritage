@@ -83,5 +83,17 @@ bool platformContainerNavigationActive();
 void platformSetPadRebindExclusive(bool active);
 bool platformPadRebindExclusive();
 
+// True while GuiChat is the screen receiving input (set from GuiChat itself).
+// The PS2 chat chord reads it to decide between opening the chat and closing
+// it; other platforms ignore it.
+void platformSetChatScreenOpen(bool open);
+bool platformChatScreenOpen();
+
+// PS2 only: a real USB keyboard produced a key press within the last
+// `windowMs` milliseconds. The on-screen keyboard uses this to yield to the
+// physical keyboard (no panel over the field, no pad typing) until a pad
+// press asks for it back.
+bool platformUsbKeyboardTypingRecently(int windowMs);
+
 const PlatformKeyboardHints& platformKeyboardHints();
 const char* platformInputDebugLine();

@@ -5,6 +5,7 @@ namespace
 bool g_textInputExclusive = false;
 bool g_containerNavigationActive = false;
 bool g_padRebindExclusive = false;
+bool g_chatScreenOpen = false;
 }
 
 void platformSetTextInputExclusive(bool active)
@@ -35,4 +36,14 @@ void platformSetContainerNavigationActive(bool active)
 bool platformContainerNavigationActive()
 {
     return g_containerNavigationActive;
+}
+
+void platformSetChatScreenOpen(bool open)
+{
+    g_chatScreenOpen = open;
+}
+
+bool platformChatScreenOpen()
+{
+    return g_chatScreenOpen;
 }

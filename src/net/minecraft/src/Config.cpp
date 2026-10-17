@@ -7,6 +7,7 @@
 #include "platform/PlatformCompat.h"
 #include "platform/PlatformTuning.h"
 #include "platform/RenderAPI.h"
+#include "platform/world/ViewDistancePolicy.h"
 #include "java/Arithmetic.h"
 
 GameSettings *Config::gameSettings = nullptr;
@@ -197,7 +198,10 @@ int_t Config::getMaxRenderDistanceFine()
 	// screen could raise the render distance -- and with it RenderGlobal's
 	// section grid -- far past the fixed-grid profile this hardware runs at.
 	// The PS2/Wii pin is what keeps both the slider and options.txt at Tiny.
-	return limit(PLATFORM_VISIBLE_CHUNK_RADIUS * 16, 32, 256);
+	// The PS2 pin is the runtime ladder now (16..96 block rungs): the ceiling
+	// is what the View Distance option can actually reach on that backend,
+	// see platform/world/ViewDistancePolicy.h.
+	return platformViewDistanceMaxFineBlocks();
 #else
 	return 256;
 #endif
@@ -206,7 +210,7 @@ int_t Config::getMaxRenderDistanceFine()
 int_t Config::getRenderDistanceFine()
 {
 	return gameSettings != nullptr
-		? limit(gameSettings->ofRenderDistanceFine, 32, getMaxRenderDistanceFine())
+		? limit(gameSettings->ofRenderDistanceFine, platformViewDistanceMinFineBlocks(), getMaxRenderDistanceFine())
 		: 128;
 }
 

@@ -71,6 +71,12 @@ void VirtualKeyboard::notifyFocus(GuiTextField* field, bool focused)
 		}
 		lastHeld = platformTextInputSnapshot(platformMenuPad()).held;
 		nextRepeatMs = nowMs() + 250;
+#if defined(PS2_PLATFORM)
+		// Typing on a real USB keyboard just before the field took focus means
+		// the player wants to type on it: start with the panel out of the way
+		// (tick() brings it back on the first pad press).
+		usbKeyboardHidesPanel = platformUsbKeyboardTypingRecently(2000);
+#endif
 #if defined(CTR_PLATFORM)
 		// The system keyboard is opened on the next tick rather than from
 		// here: GuiChat (and friends) write the field's initial text right
@@ -82,6 +88,9 @@ void VirtualKeyboard::notifyFocus(GuiTextField* field, bool focused)
 	else if (focusedField == field)
 	{
 		focusedField = nullptr;
+#if defined(PS2_PLATFORM)
+		usbKeyboardHidesPanel = false;
+#endif
 #if defined(CTR_PLATFORM)
 		pendingNativeOpen = false;
 #endif
@@ -154,6 +163,38 @@ void VirtualKeyboard::tick()
 	held = pad.held;
 	pressed = pad.pressed;
 	lastHeld = held;
+
+#if defined(PS2_PLATFORM)
+	// A real USB keyboard is typing into this field (see notifyFocus): the
+	// panel is not drawn and the pad stops feeding it characters, but enter
+	// (submit) and close (unfocus) stay live -- the pad must always be able
+	// to finish or abort the field. Any other press asks for the panel back
+	// and is swallowed for this tick, so the first pad input after typing
+	// does not also act on a selection nobody could see. Once the keyboard
+	// has been quiet for a moment, pad input is assumed again and acts
+	// normally.
+	if (usbKeyboardHidesPanel)
+	{
+		if (platformUsbKeyboardTypingRecently(400))
+		{
+			if (pressed & PLATFORM_TEXT_ENTER)
+			{
+				lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_RETURN, true);
+				lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_RETURN, false);
+			}
+			if (pressed & PLATFORM_TEXT_CLOSE)
+			{
+				if (focusedField)
+					focusedField->setFocused(false); // -> notifyFocus(this, false)
+			}
+			if (pressed & ~(PLATFORM_TEXT_ENTER | PLATFORM_TEXT_CLOSE))
+				usbKeyboardHidesPanel = false;
+			lastMoveMs = nowMs();
+			return;
+		}
+		usbKeyboardHidesPanel = false;
+	}
+#endif
 
 	const int now = nowMs();
 #if defined(PS2_PLATFORM)
@@ -396,6 +437,11 @@ void VirtualKeyboard::render(FontRenderer* font, int_t screenWidth, int_t screen
 		screenHeight = 240;
 	}
 #endif
+#if defined(PS2_PLATFORM)
+	// A real USB keyboard is doing the typing: no panel (see tick()).
+	if (usbKeyboardHidesPanel)
+		return;
+#endif
 	lastScreenWidth = screenWidth;
 	lastScreenHeight = screenHeight;
 	const int keyW = 22, keyH = 18, gap = 3;
@@ -407,6 +453,15 @@ void VirtualKeyboard::render(FontRenderer* font, int_t screenWidth, int_t screen
 	{
 		panelX = static_cast<float_t>((screenWidth - panelW) / 2);
 		panelY = static_cast<float_t>(screenHeight - panelH - 4);
+#if defined(PS2_PLATFORM)
+		// Chat docks the panel to the top. Its input line sits right above the
+		// panel's default bottom position and the newest chat lines run under
+		// it, so the bottom edge is the one place on that screen that must
+		// stay visible; every other text field keeps the bottom dock. The
+		// player can still drag the panel with the right stick.
+		if (platformChatScreenOpen())
+			panelY = 2.0f;
+#endif
 		panelPositionInitialized = true;
 		lastMoveMs = nowMs();
 	}

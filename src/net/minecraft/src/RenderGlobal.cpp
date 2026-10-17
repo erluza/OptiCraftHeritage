@@ -6,6 +6,7 @@
 #include "java/Math.h"
 #include "java/String.h"
 #include "platform/PlatformTuning.h"
+#include "platform/world/ViewDistancePolicy.h"
 #if PLATFORM_PC_LEGACY
 #include "pc/render/PcLegacyMeshScheduler.h"
 #endif
@@ -475,9 +476,14 @@ void RenderGlobal::loadRenderers()
 #if PLATFORM_CONSOLE_LOW || PLATFORM_PC_LEGACY
 	// Fixed low-end profile: use a small horizontal/vertical renderer grid.
 	// Do not derive this from the normal desktop render-distance table.
-	renderChunksWide = PLATFORM_VISIBLE_CHUNK_DIAMETER;
+	// The PS2 window is a runtime value: the View Distance option moves it
+	// between the ladder's 3x3/5x5/7x7 columns (Ps2CoreTuning.h,
+	// platform/world/ViewDistancePolicy.h). Every other low-end backend still
+	// gets the compile-time diameter back from the same call.
+	const int_t fixedDiameter = platformViewDistanceVisibleDiameter();
+	renderChunksWide = fixedDiameter;
 	renderChunksTall = PLATFORM_VERTICAL_CHUNK_COUNT;
-	renderChunksDeep = PLATFORM_VISIBLE_CHUNK_DIAMETER;
+	renderChunksDeep = fixedDiameter;
 #else
 	int_t j = 2 * Config::getRenderDistanceFine();
 	if (Config::isLoadChunksFar() && j < 512)
@@ -1227,6 +1233,16 @@ int_t RenderGlobal::sortAndRender(EntityLiving *entityliving, int_t i, double d)
 
 	if (mc->gameSettings->renderDistance != renderDistance && !Config::isLoadChunksFar())
 		loadRenderers();
+#if PLATFORM_PS2
+	else if (renderChunksWide != platformViewDistanceVisibleDiameter())
+	{
+		// The View Distance rung also moves the fine distance, and this
+		// profile's grid follows it even when the vanilla mirror field happens
+		// to match (a rung loaded straight from options.txt). Keep the render
+		// window in sync with the policy.
+		loadRenderers();
+	}
+#endif
 
 	if (i == 0)
 	{
@@ -1548,15 +1564,16 @@ int_t RenderGlobal::renderSortedRenderers(int_t i, int_t j, int_t k, double d)
 			!mc->theWorld->worldProvider->isNether && !Config::isFogOff())
 		{
 			// The PS2 fixed-grid renderer and the 3DS both clamp normal linear
-			// fog to the loaded edge (PLATFORM_VISIBLE_CHUNK_RADIUS). Sections
-			// whose entire AABB is past that edge are fully fogged already, so
-			// submitting their expensive terrain geometry cannot affect the
-			// final image. Apply the same conservative whole-AABB rejection to
-			// both opaque and translucent passes. This matters in villages as
-			// well as oceans: pass 0 otherwise spends several milliseconds
-			// drawing sections already replaced by fog.
+			// fog to the loaded edge (PLATFORM_VISIBLE_CHUNK_RADIUS, the
+			// runtime view-distance rung on PS2). Sections whose entire AABB is
+			// past that edge are fully fogged already, so submitting their
+			// expensive terrain geometry cannot affect the final image. Apply
+			// the same conservative whole-AABB rejection to both opaque and
+			// translucent passes. This matters in villages as well as oceans:
+			// pass 0 otherwise spends several milliseconds drawing sections
+			// already replaced by fog.
 			ps2CullTerrainByFog = true;
-			ps2TerrainCullDistance = static_cast<float>(PLATFORM_VISIBLE_CHUNK_RADIUS * 16);
+			ps2TerrainCullDistance = static_cast<float>(platformViewDistanceVisibleRadius() * 16);
 		}
 
 		if (ps2CullTerrainByFog)

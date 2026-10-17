@@ -38,7 +38,19 @@ void ThreadPollServers::run(std::shared_ptr<ServerNBTStorage> server)
         const auto endTime = std::chrono::steady_clock::now();
         const long_t latency = (long_t)std::chrono::duration_cast<std::chrono::milliseconds>(endTime - startTime).count();
         std::lock_guard<std::mutex> guard(server->stateMutex);
-#if defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
+#if defined(PS2_PLATFORM)
+        // One attempt per row, per list, on the PS2: this poll runs inline
+        // on the render thread (start()), so an automatic retry would freeze
+        // the game again within seconds -- the old 5-second ladder did
+        // exactly that and kept re-blocking the network the player was
+        // about to join through. A miss already wrote lag -1 and the
+        // "Can't reach server" line; Refresh (a new list) is the explicit
+        // way to re-arm a row.
+        if (server->lag != -1)
+            server->lag = latency;
+        server->nextPollTime = 0;
+        server->pollRetryCount = 0;
+#elif defined(CTR_PLATFORM)
         // The retry ladder: a failed row re-polls every 5 s, three times,
         // then stands down until the player refreshes the list (a new
         // GuiMultiplayer re-polls everything). On the 3DS this is what
@@ -74,7 +86,10 @@ void ThreadPollServers::run(std::shared_ptr<ServerNBTStorage> server)
         server->lag = -1;
         server->motd = "\xC2\xA7" "4Can't reach server";
         server->playerCount.clear();
-#if defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
+#if defined(PS2_PLATFORM)
+        server->nextPollTime = 0;
+        server->pollRetryCount = 0;
+#elif defined(CTR_PLATFORM)
         if (server->pollRetryCount < 3)
         {
             ++server->pollRetryCount;

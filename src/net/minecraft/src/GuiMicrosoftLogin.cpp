@@ -3,6 +3,7 @@
 #include "FontRenderer.h"
 #include "GuiButton.h"
 #include "GuiMainMenu.h"
+#include "LauncherAccounts.h"
 #include "MicrosoftAccount.h"
 #include "Minecraft.h"
 #include "StringTranslate.h"
@@ -11,6 +12,7 @@
 
 GuiMicrosoftLogin::GuiMicrosoftLogin(GuiScreen *parent)
 	: parentGui(parent)
+	, successLabel("Login complete")
 {
 }
 
@@ -47,29 +49,53 @@ void GuiMicrosoftLogin::rebuildControls()
 		                                   translate->translateKey("gui.cancel")));
 		return;
 	}
+	// The device flow needs the TLS transport (plus a build client id); the
+	// launcher import only needs a file copy, which can land on the player's
+	// own storage anywhere the game is kept. Import is therefore always
+	// offered -- a probe that finds nothing yet is exactly the case where
+	// the player still has to press it, and the attempt reports where the
+	// file was looked for.
+	const bool canLogin = MicrosoftAccounts::loginSupported();
+	const int_t buttonX = width / 2 - 100;
+
 	if (!failureText.empty())
 	{
-		controlList.push_back(new GuiButton(0, width / 2 - 100, height / 4 + 108, uiText("Retry")));
-		controlList.push_back(new GuiButton(1, width / 2 - 100, height / 4 + 132,
-		                                   translate->translateKey("gui.done")));
+		// Keep every action that can fix the failure reachable: a failed
+		// login can still fall back to the file, a failed import can retry,
+		// and vice versa.
+		int_t y = canLogin ? height / 4 + 84 : height / 4 + 108;
+		if (canLogin)
+		{
+			controlList.push_back(new GuiButton(0, buttonX, y, uiText("Retry")));
+			y += 24;
+		}
+		controlList.push_back(new GuiButton(3, buttonX, y, uiText("Import account")));
+		y += 24;
+		controlList.push_back(new GuiButton(1, buttonX, y, translate->translateKey("gui.done")));
 		return;
 	}
 	if (succeeded)
 	{
-		controlList.push_back(new GuiButton(1, width / 2 - 100, height / 4 + 108,
+		controlList.push_back(new GuiButton(1, buttonX, height / 4 + 108,
 		                                   translate->translateKey("gui.done")));
 		return;
 	}
 	if (MicrosoftAccounts::hasAccount())
 	{
-		controlList.push_back(new GuiButton(2, width / 2 - 100, height / 4 + 108, uiText("Logout")));
-		controlList.push_back(new GuiButton(1, width / 2 - 100, height / 4 + 132,
+		controlList.push_back(new GuiButton(2, buttonX, height / 4 + 108, uiText("Logout")));
+		controlList.push_back(new GuiButton(1, buttonX, height / 4 + 132,
 		                                   translate->translateKey("gui.done")));
 		return;
 	}
-	controlList.push_back(new GuiButton(0, width / 2 - 100, height / 4 + 108, uiText("Login")));
-	controlList.push_back(new GuiButton(1, width / 2 - 100, height / 4 + 132,
-	                                   translate->translateKey("gui.done")));
+	int_t y = height / 4 + (canLogin ? 84 : 108);
+	if (canLogin)
+	{
+		controlList.push_back(new GuiButton(0, buttonX, y, uiText("Login")));
+		y += 24;
+	}
+	controlList.push_back(new GuiButton(3, buttonX, y, uiText("Import account")));
+	y += 24;
+	controlList.push_back(new GuiButton(1, buttonX, y, translate->translateKey("gui.done")));
 }
 
 void GuiMicrosoftLogin::actionPerformed(GuiButton *button)
@@ -100,6 +126,28 @@ void GuiMicrosoftLogin::actionPerformed(GuiButton *button)
 		MicrosoftAccounts::clear();
 		succeeded = false;
 		failureText.clear();
+		rebuildControls();
+	}
+	else if (button->id == 3) // Import account from a launcher's accounts.json
+	{
+		stopFlow();
+		std::string error;
+		ImportedLauncherAccount imported;
+		if (!LauncherAccounts::findAndRead(MicrosoftAccounts::dataDirectory(), imported, error) ||
+		    !MicrosoftAccounts::importLauncherAccount(imported, error))
+		{
+			succeeded = false;
+			failureText = error;
+		}
+		else
+		{
+			failureText.clear();
+			succeeded = true;
+			successLabel = "Account imported";
+			// The join handshake reads the stored account directly, but the
+			// name every screen shows lives on the session.
+			MicrosoftAccounts::applyToSession(mc != nullptr ? mc->session : nullptr);
+		}
 		rebuildControls();
 	}
 }
@@ -206,7 +254,7 @@ void GuiMicrosoftLogin::drawScreen(int_t mouseX, int_t mouseY, float_t partialTi
 	}
 	else if (succeeded)
 	{
-		drawCenteredString(fontRenderer, uiText("Login complete") + ":", centerX, y, 0x55ff55);
+		drawCenteredString(fontRenderer, uiText(successLabel) + ":", centerX, y, 0x55ff55);
 		y += 14;
 		if (MicrosoftAccounts::hasAccount())
 			drawCenteredString(fontRenderer, MicrosoftAccounts::account().username, centerX, y, 0xffffff);
@@ -223,9 +271,18 @@ void GuiMicrosoftLogin::drawScreen(int_t mouseX, int_t mouseY, float_t partialTi
 	}
 	else
 	{
-		drawWrapped(uiText("Sign in with a Microsoft account to use your profile "
-		                   "name and join online-mode servers."),
-		           centerX - 140, y, 280, 0xa0a0a0);
+		if (MicrosoftAccounts::loginSupported())
+		{
+			drawWrapped(uiText("Sign in with a Microsoft account to use your profile "
+			                   "name and join online-mode servers."),
+			           centerX - 140, y, 280, 0xa0a0a0);
+		}
+		else
+		{
+			drawWrapped(uiText("Copy accounts.json from your launcher next to the game, "
+			                   "then press Import account."),
+			           centerX - 140, y, 280, 0xa0a0a0);
+		}
 	}
 
 	GuiScreen::drawScreen(mouseX, mouseY, partialTick);

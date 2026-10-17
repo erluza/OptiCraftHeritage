@@ -30,6 +30,7 @@
 #include <utility>
 #include <zlib.h>
 #include "platform/PlatformTuning.h"
+#include "platform/world/ViewDistancePolicy.h"
 
 namespace
 {
@@ -258,8 +259,9 @@ void WorldClient::tick()
 		const int_t cx = MathHelper::floor_double(playerEntities[0]->posX / 16.0);
 		const int_t cz = MathHelper::floor_double(playerEntities[0]->posZ / 16.0);
 		int resident = 0, pending = 0, missing = 0;
-		for (int dz = -PLATFORM_CHUNK_CACHE_RADIUS; dz <= PLATFORM_CHUNK_CACHE_RADIUS; ++dz)
-		for (int dx = -PLATFORM_CHUNK_CACHE_RADIUS; dx <= PLATFORM_CHUNK_CACHE_RADIUS; ++dx)
+		const int_t monitorRadius = platformViewDistanceChunkCacheRadius();
+		for (int dz = -monitorRadius; dz <= monitorRadius; ++dz)
+		for (int dx = -monitorRadius; dx <= monitorRadius; ++dx)
 		{
 			if (clientChunkProvider->hasChunk(cx + dx, cz + dz)) { ++resident; continue; }
 			const auto entry = deferredChunks.find(ChunkCoordIntPair::chunkXZ2Long(cx + dx, cz + dz));
@@ -609,7 +611,7 @@ void WorldClient::rematerializeStashedChunks()
 	{
 		const int_t cx = pair.second.chunkX;
 		const int_t cz = pair.second.chunkZ;
-		if (getChunkDistance(cx, cz, centerX, centerZ) <= PLATFORM_CHUNK_UNLOAD_RADIUS - 1 &&
+		if (getChunkDistance(cx, cz, centerX, centerZ) <= platformViewDistanceChunkUnloadRadius() - 1 &&
 		    !clientChunkProvider->hasChunk(cx, cz))
 			toReimport.push_back(pair.first);
 		// Columns back inside the LIVE radius get re-imported before the
@@ -1118,10 +1120,11 @@ bool WorldClient::shouldKeepChunk(int_t chunkX, int_t chunkZ) const
 	const int_t centerX = JavaArithmetic::intShr(JavaArithmetic::doubleToInt(std::floor(player->posX)), 4);
 	const int_t centerZ = JavaArithmetic::intShr(JavaArithmetic::doubleToInt(std::floor(player->posZ)), 4);
 #if PLATFORM_PS2
-	// The active promotion window is the cache radius. The unload radius is only
-	// hysteresis for columns that were already resident before the player moved;
-	// using it here expands a nominal 5x5 PS2 working set into 7x7 in multiplayer.
-	return getChunkDistance(chunkX, chunkZ, centerX, centerZ) <= PLATFORM_CHUNK_CACHE_RADIUS;
+	// The active promotion window is the cache radius (the runtime view-distance
+	// rung, 5x5 columns at the default). The unload radius is only hysteresis
+	// for columns that were already resident before the player moved; using it
+	// here would widen the PS2 working set by a full ring in multiplayer.
+	return getChunkDistance(chunkX, chunkZ, centerX, centerZ) <= platformViewDistanceChunkCacheRadius();
 #else
 	return getChunkDistance(chunkX, chunkZ, centerX, centerZ) <= PLATFORM_CHUNK_UNLOAD_RADIUS;
 #endif
@@ -1152,7 +1155,7 @@ void WorldClient::trimClientChunkCache()
 	const EntityPlayer *player = playerEntities[0];
 	const int_t centerX = JavaArithmetic::intShr(JavaArithmetic::doubleToInt(std::floor(player->posX)), 4);
 	const int_t centerZ = JavaArithmetic::intShr(JavaArithmetic::doubleToInt(std::floor(player->posZ)), 4);
-	clientChunkProvider->unloadOutsideRadius(centerX, centerZ, PLATFORM_CHUNK_UNLOAD_RADIUS);
+	clientChunkProvider->unloadOutsideRadius(centerX, centerZ, platformViewDistanceChunkUnloadRadius());
 #endif
 }
 

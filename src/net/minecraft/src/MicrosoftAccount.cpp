@@ -2,18 +2,22 @@
 
 #include "AuthJson.h"
 #include "CompressedStreamTools.h"
+#include "LauncherAccounts.h"
 #include "Minecraft.h"
 #include "NBTTagCompound.h"
 #include "PostHttp.h"
 #include "Session.h"
 #include "java/File.h"
+#include "java/JavaNetwork.h"
 
 #include "platform/Log.h"
 #include "platform/PlatformAuth.h"
 #include "platform/Storage.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -142,6 +146,148 @@ std::string describeXstsError(long long xerr)
 		       std::to_string(xerr) + ")";
 	}
 }
+
+// Plain-HTTP GET for the legacy session endpoint on builds without a TLS
+// transport (PS2, Wii). JavaNetwork's raw-TCP socket is the only portable
+// pipe those consoles offer, so the request is written by hand: HTTP/1.0
+// with "Connection: close" makes the body simply everything after the
+// headers, plus a minimal chunked decoder in case something re-frames the
+// answer anyway. This feeds the legacy join beta clients themselves use.
+bool httpGetSmall(const std::string &host, int port, const std::string &path, std::string &outBody)
+{
+	constexpr std::size_t kMaxResponseBytes = 64 * 1024;
+	std::unique_ptr<JavaNetwork::Socket> socket = JavaNetwork::createSocket();
+	if (socket == nullptr)
+		return false;
+	if (!socket->connect(host, port))
+		return false;
+
+	const std::string request = "GET " + path + " HTTP/1.0\r\nHost: " + host +
+	                            "\r\nUser-Agent: OptiCraft\r\nConnection: close\r\n\r\n";
+	if (!socket->write(request.data(), static_cast<int>(request.size())) || !socket->flush())
+	{
+		socket->close();
+		return false;
+	}
+
+	std::string raw;
+	char buffer[1024];
+	while (raw.size() <= kMaxResponseBytes)
+	{
+		const int count = socket->read(buffer, static_cast<int>(sizeof(buffer)));
+		if (count <= 0)
+			break;
+		raw.append(buffer, static_cast<std::size_t>(count));
+	}
+	socket->close();
+	if (raw.size() > kMaxResponseBytes)
+		return false;
+
+	const std::size_t headerEnd = raw.find("\r\n\r\n");
+	const std::size_t space = raw.find(' ');
+	if (headerEnd == std::string::npos || space == std::string::npos)
+		return false;
+	const int status = std::atoi(raw.c_str() + space + 1);
+	if (status < 200 || status >= 300)
+		return false;
+
+	std::string headers = raw.substr(0, headerEnd);
+	for (char &c : headers)
+		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	std::string body = raw.substr(headerEnd + 4);
+	if (headers.find("transfer-encoding: chunked") != std::string::npos)
+	{
+		std::string decoded;
+		std::size_t position = 0;
+		while (position < body.size())
+		{
+			const std::size_t lineEnd = body.find("\r\n", position);
+			if (lineEnd == std::string::npos)
+				break;
+			const long chunk = std::strtol(body.c_str() + position, nullptr, 16);
+			if (chunk <= 0 || lineEnd + 2 + static_cast<std::size_t>(chunk) > body.size())
+				break;
+			decoded.append(body, lineEnd + 2, static_cast<std::size_t>(chunk));
+			position = lineEnd + 2 + static_cast<std::size_t>(chunk) + 2;
+		}
+		body = std::move(decoded);
+	}
+	outBody = std::move(body);
+	return true;
+}
+
+// The modern join (sessionserver.mojang.com over HTTPS): the client half of
+// online mode that every current Java version speaks.
+bool joinServerModern(const std::string &serverId, std::string &outError)
+{
+	const std::string body = std::string("{\"accessToken\":\"") + AuthJson::escape(gAccount.mcAccessToken) +
+	                         "\",\"selectedProfile\":{\"id\":\"" + AuthJson::escape(gAccount.uuid) +
+	                         "\",\"name\":\"" + AuthJson::escape(gAccount.username) +
+	                         "\"},\"serverId\":\"" + AuthJson::escape(serverId) + "\"}";
+	PlatformAuth::HttpResponse response;
+	if (!performJson("POST", kSessionJoinUrl,
+	                 {{"Content-Type", "application/json"}, {"Accept", "application/json"}},
+	                 body, response))
+	{
+		outError = "Minecraft's session server could not be reached";
+		return false;
+	}
+	if (response.status < 200 || response.status >= 300)
+	{
+		outError = "Minecraft's session server rejected this account (" +
+		           std::to_string(response.status) + ")";
+		return false;
+	}
+	return true;
+}
+
+// The legacy join (session.minecraft.net/game/joinserver.jsp): what Beta
+// servers' own checkserver.jsp check reads, so the only registration that
+// satisfies them. The session string is the exact format the Java launchers
+// hand legacy versions ("token:<token>:<profileId>", the field
+// MinecraftAccount::fillSession fills and PrismLauncher's own legacy online
+// fix sends). TLS builds use HTTPS like that fix; the rest use plain HTTP,
+// which is how beta clients themselves reach the endpoint today.
+bool joinServerLegacy(const std::string &serverId, std::string &outError)
+{
+	if (gAccount.mcAccessToken.empty() || gAccount.uuid.empty())
+	{
+		outError = "The signed-in account has no session token";
+		return false;
+	}
+	const std::string path = "/game/joinserver.jsp?user=" + gAccount.username +
+	                         "&sessionId=token:" + gAccount.mcAccessToken + ":" + gAccount.uuid +
+	                         "&serverId=" + serverId;
+	std::string body;
+	if (PlatformAuth::microsoftLoginSupported())
+	{
+		PlatformAuth::HttpRequest request;
+		request.url = std::string("https://session.minecraft.net") + path;
+		request.method = "GET";
+		PlatformAuth::HttpResponse response;
+		if (!PlatformAuth::httpsRequest(request, response))
+		{
+			outError = "Minecraft's session server could not be reached";
+			return false;
+		}
+		body = response.body;
+	}
+	else if (!httpGetSmall("session.minecraft.net", 80, path, body))
+	{
+		outError = "Minecraft's session server could not be reached";
+		return false;
+	}
+
+	// The gateway answers on the first line: "ok", or the refusal text
+	// ("Bad login") which is shown to the player as-is.
+	const std::size_t lineEnd = body.find_first_of("\r\n");
+	const std::string line = lineEnd == std::string::npos ? body : body.substr(0, lineEnd);
+	if (line.size() == 2 && std::tolower(static_cast<unsigned char>(line[0])) == 'o' &&
+	    std::tolower(static_cast<unsigned char>(line[1])) == 'k')
+		return true;
+	outError = line.empty() ? std::string("Minecraft's session server rejected this account") : line;
+	return false;
+}
 } // namespace
 
 const std::string &MicrosoftAccounts::clientId()
@@ -167,6 +313,12 @@ const MicrosoftAccount &MicrosoftAccounts::account()
 	if (!gLoaded)
 		loadFromDisk();
 	return gAccount;
+}
+
+std::string MicrosoftAccounts::dataDirectory()
+{
+	File *dataDir = Minecraft::getMinecraftDir();
+	return dataDir != nullptr ? dataDir->toString() : std::string();
 }
 
 void MicrosoftAccounts::applyToSession(Session *session)
@@ -212,6 +364,30 @@ void MicrosoftAccounts::clear()
 	const std::string path = accountPath();
 	if (!path.empty() && PlatformStorage::exists(path))
 		PlatformStorage::removeFile(path);
+}
+
+bool MicrosoftAccounts::importLauncherAccount(const ImportedLauncherAccount &imported,
+                                              std::string &outError)
+{
+	outError.clear();
+	if (imported.username.empty() || imported.uuid.empty() || imported.mcAccessToken.empty())
+	{
+		outError = "The imported account has no complete Minecraft profile";
+		return false;
+	}
+
+	MicrosoftAccount account;
+	account.username = imported.username;
+	account.uuid = imported.uuid;
+	account.mcAccessToken = imported.mcAccessToken;
+	account.mcTokenExpiresMs = imported.mcTokenExpiresMs;
+	account.msaRefreshToken = imported.msaRefreshToken;
+	// The refresh grant only works with the client id the tokens were issued
+	// to (PrismLauncher's public id is this build's default); a file that
+	// omits it can at least try the build's own id.
+	account.clientId = !imported.msaClientId.empty() ? imported.msaClientId : clientId();
+	save(account);
+	return true;
 }
 
 bool MicrosoftAccounts::exchangeMsaAccessToken(const std::string &msaAccessToken,
@@ -382,6 +558,15 @@ bool MicrosoftAccounts::ensureFreshToken(std::string &outError)
 	if (nowMs() < gAccount.mcTokenExpiresMs)
 		return true;
 
+	// The consoles without a TLS transport import the launcher's tokens
+	// instead of running the flow, and only the launcher can renew them: the
+	// Minecraft token is good for about a day.
+	if (!PlatformAuth::microsoftLoginSupported())
+	{
+		outError = "The imported sign-in expired. Sign in again in the launcher and import accounts.json once more.";
+		return false;
+	}
+
 	// Refresh grant for a new MSA token, then the shared chain again.
 	// Microsoft rotates refresh tokens, so keep the replacement.
 	PlatformAuth::HttpResponse response;
@@ -418,23 +603,23 @@ bool MicrosoftAccounts::joinServer(const std::string &serverId, std::string &out
 {
 	if (!ensureFreshToken(outError))
 		return false;
-	const std::string body = std::string("{\"accessToken\":\"") + AuthJson::escape(gAccount.mcAccessToken) +
-	                         "\",\"selectedProfile\":{\"id\":\"" + AuthJson::escape(gAccount.uuid) +
-	                         "\",\"name\":\"" + AuthJson::escape(gAccount.username) +
-	                         "\"},\"serverId\":\"" + AuthJson::escape(serverId) + "\"}";
-	PlatformAuth::HttpResponse response;
-	if (!performJson("POST", kSessionJoinUrl,
-	                 {{"Content-Type", "application/json"}, {"Accept", "application/json"}},
-	                 body, response))
-	{
-		outError = "Minecraft's session server could not be reached";
-		return false;
-	}
-	if (response.status < 200 || response.status >= 300)
-	{
-		outError = "Minecraft's session server rejected this account (" +
-		           std::to_string(response.status) + ")";
-		return false;
-	}
-	return true;
+
+	// Both registrations are one-shot and read by different back-ends, so a
+	// client that can reach both does both. The modern HTTPS join is what
+	// current Java versions speak and what modern servers verify with
+	// hasJoined; the legacy join is the only one the consoles without TLS
+	// can make, and the one launcher-fed Beta servers' own checkserver.jsp
+	// check reads. Either success satisfies its readers.
+	std::string modernError;
+	bool registered = false;
+	if (PlatformAuth::microsoftLoginSupported())
+		registered = joinServerModern(serverId, modernError);
+
+	std::string legacyError;
+	if (joinServerLegacy(serverId, legacyError))
+		return true;
+	if (registered)
+		return true;
+	outError = modernError.empty() ? legacyError : modernError;
+	return false;
 }

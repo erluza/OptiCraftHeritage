@@ -9,6 +9,7 @@
 #include "GuiButtonLanguage.h"
 #include "GuiLanguage.h"
 #include "GuiOptions.h"
+#include "GuiPlayerSettings.h"
 #include "legacy/LegacyHelpOptions.h"
 #include "legacy/LegacyGuiButton.h"
 #include "legacy/LegacyLanguageOptions.h"
@@ -360,6 +361,11 @@ void GuiMainMenu::initGui()
     // Below the options row: the legacy column is this port's real menu on
     // the 3DS, so this Java-style row only has to exist and fit the panel.
     controlList.push_back(new GuiButton(7, width / 2 - 100, y + 120, uiText("QR Download")));
+#else
+    // The same title-screen identity entry the legacy column shows; the 3DS
+    // panel uses the row for QR Download and reaches Player Settings through
+    // the legacy column instead.
+    controlList.push_back(new GuiButton(8, width / 2 - 100, y + 120, uiText("Player Settings")));
 #endif
 
     if (mc->hideQuitButton)
@@ -416,6 +422,11 @@ void GuiMainMenu::actionPerformed(GuiButton *button)
 #if !PLATFORM_PSP
     if (button->id == 2) mc->displayGuiScreen(new GuiMultiplayerLoading(this));
 #endif
+    if (button->id == 8)
+    {
+        if (mc->gameSettings != nullptr)
+            mc->displayGuiScreen(new GuiPlayerSettings(this, mc->gameSettings));
+    }
     if (button->id == 3) mc->displayGuiScreen(new GuiMods(this));
     if (button->id == 6) mc->displayGuiScreen(new GuiSkinSelector(this));
 #if PLATFORM_3DS

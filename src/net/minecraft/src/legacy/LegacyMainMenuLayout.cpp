@@ -17,14 +17,16 @@ constexpr int_t LEGACY_MENU_MIN_BUTTON_HEIGHT = 16;
 int_t legacyMainMenuButtonCount(bool hideQuitButton)
 {
 #if PLATFORM_PSP
-    return hideQuitButton ? 5 : 6;
+    return hideQuitButton ? 6 : 7;
 #elif PLATFORM_3DS
-    // One more than the shared set: the "Descarga QR" camera entry only
+    // Two more than the shared set: the "Descarga QR" camera entry only
     // exists on the 3DS (LegacyMainMenu.cpp), and the column/scroll math
     // here sizes itself from this count.
-    return hideQuitButton ? 7 : 8;
+    return hideQuitButton ? 8 : 9;
 #else
-    return hideQuitButton ? 6 : 7;
+    // The shared set plus Player Settings, which every platform now shows
+    // on the title screen (LegacyMainMenu.cpp).
+    return hideQuitButton ? 7 : 8;
 #endif
 }
 

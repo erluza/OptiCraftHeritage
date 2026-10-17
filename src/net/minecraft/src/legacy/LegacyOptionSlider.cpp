@@ -15,6 +15,7 @@
 #include "net/minecraft/src/Minecraft.h"
 #include "net/minecraft/src/RenderEngine.h"
 #include "platform/RenderAPI.h"
+#include "platform/world/ViewDistancePolicy.h"
 
 namespace
 {
@@ -177,14 +178,23 @@ float_t LegacyOptionSlider::keyboardStep() const
 {
     if (option == EnumOptions::RENDER_DISTANCE_FINE)
     {
-        // GameSettings truncates the fine distance down to a 16-block stop, so a
-        // step below one stop only ever moves the value down. One and a half
-        // stops lands on the next stop in either direction whatever the float
-        // rounding of the previous value does.
-        const int_t range = Config::getMaxRenderDistanceFine() - 32;
+        // GameSettings truncates the fine distance down to the platform's
+        // 16-block stop, so a step below one stop only ever moves the value
+        // down. One and a half stops lands on the next stop in either
+        // direction whatever the float rounding of the previous value does.
+        const int_t minFine = platformViewDistanceMinFineBlocks();
+        const int_t step = platformViewDistanceFineStepBlocks();
+        const int_t range = Config::getMaxRenderDistanceFine() - minFine;
         if (range <= 0)
             return 1.0f;
-        return 24.0f / static_cast<float_t>(range);
+#if PLATFORM_PS2
+        // The PS2 ladder is a row of 16-block rungs (16..96 blocks): one rung
+        // per press keeps both directions symmetric, and every rung fraction
+        // (k/5) lands exactly on the 16-block stop.
+        return static_cast<float_t>(step) / static_cast<float_t>(range);
+#else
+        return 1.5f * static_cast<float_t>(step) / static_cast<float_t>(range);
+#endif
     }
     return 0.05f;
 }

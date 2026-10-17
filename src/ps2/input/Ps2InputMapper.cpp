@@ -149,6 +149,51 @@ const struct { unsigned mask; int code; } kRemappableButtons[] = {
     { PAD_LEFT, PS2_KEY_DPAD_LEFT },    { PAD_RIGHT, PS2_KEY_DPAD_RIGHT },
 };
 
+// Fixed chat chord: L1+R1 -- the "shoulders together" shortcut, the same idea
+// as the Wii ports' L+R. The triggers were rejected (L2/R2 are Use and Attack
+// by default, and using-while-attacking is ordinary play, exactly the
+// collision the Wii's B+Z chord ran into). The chord opens the chat while
+// playing and closes it while GuiChat is the screen, mirroring the keyboard's
+// T / Escape roles. For as long as it is held its members are surrendered
+// (hotbar wheel, menu bumper scroll and their remappable key states), and the
+// on-screen keyboard ignores L1/R1 outright, so the chord has no side effects
+// while a text field is focused. Like the other consoles the tap emits the
+// default chat binding (KEY_T): a player who rebinds Chat onto a pad button
+// keeps their own button.
+unsigned short chatChordMask() { return PAD_L1 | PAD_R1; }
+
+bool chatChordHeld(const Ps2PadSnapshot& pad)
+{
+    const unsigned short mask = chatChordMask();
+    return (pad.held & mask) == mask;
+}
+
+void pushKeyTap(int key)
+{
+    lwjgl::Keyboard::detail::pushKey(key, true);
+    lwjgl::Keyboard::detail::pushKey(key, false);
+}
+
+void handleChatChord(const Ps2PadSnapshot& pad, bool inMenu)
+{
+    if (platformPadRebindExclusive() || !chatChordHeld(pad))
+        return;
+    if ((pad.pressed & chatChordMask()) == 0)
+        return; // both shoulders already down; fire on the completing edge only
+
+    if (platformChatScreenOpen())
+    {
+        // Chat is the screen: close it exactly like the keyboard's Escape
+        // (GuiChat::keyTyped). This path also covers the on-screen keyboard
+        // holding text-exclusive input, because update() runs this before
+        // updateMenu() returns.
+        pushKeyTap(lwjgl::Keyboard::KEY_ESCAPE);
+        return;
+    }
+    if (!inMenu && lwjgl::Mouse::isGrabbed() && !platformTextInputExclusive())
+        pushKeyTap(lwjgl::Keyboard::KEY_T);
+}
+
 void updateMenu(const Ps2PadSnapshot& primary, bool specializedMenuNavigation) {
     if (platformTextInputExclusive())
     {
@@ -156,6 +201,7 @@ void updateMenu(const Ps2PadSnapshot& primary, bool specializedMenuNavigation) {
         return;
     }
     const Ps2PadSnapshot& p = menuPad(primary);
+    const bool chordHeld = chatChordHeld(p);
 
     if (platformPadRebindExclusive()) {
         // GuiControls is listening for a new binding. Suspend the normal
@@ -230,7 +276,7 @@ void updateMenu(const Ps2PadSnapshot& primary, bool specializedMenuNavigation) {
     } else stickScroll = 0.0f;
 
     static float bumperScroll = 0.0f;
-    if (p.held & (PAD_L1 | PAD_R1)) {
+    if (!chordHeld && (p.held & (PAD_L1 | PAD_R1))) {
         bool fire = (p.pressed & (PAD_L1 | PAD_R1)) != 0;
         bumperScroll -= dt;
         if (bumperScroll <= 0.0f) { fire = true; bumperScroll = 0.15f; }
@@ -256,6 +302,9 @@ void updateMenu(const Ps2PadSnapshot& primary, bool specializedMenuNavigation) {
 }
 
 void updateGameplay(const Ps2PadSnapshot& p) {
+    // While the chat chord is held the shoulders belong to the chord: their
+    // remappable key states and the hotbar wheel pause until it is released.
+    const bool chordHeld = chatChordHeld(p);
     if (s_cameraWarmup > 0) { --s_cameraWarmup; lwjgl::Mouse::clearDeltas(); }
 #if !PS2_DIRECT_PAD_CAMERA
     else {
@@ -288,8 +337,8 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     setKey(PS2_KEY_CIRCLE, (p.held & PAD_CIRCLE) != 0);
     setKey(PS2_KEY_TRIANGLE, (p.held & PAD_TRIANGLE) != 0);
     setKey(PS2_KEY_SQUARE, (p.held & PAD_SQUARE) != 0);
-    setKey(PS2_KEY_L1, (p.held & PAD_L1) != 0);
-    setKey(PS2_KEY_R1, (p.held & PAD_R1) != 0);
+    setKey(PS2_KEY_L1, !chordHeld && (p.held & PAD_L1) != 0);
+    setKey(PS2_KEY_R1, !chordHeld && (p.held & PAD_R1) != 0);
     setKey(PS2_KEY_L2, (p.held & PAD_L2) != 0);
     setKey(PS2_KEY_R2, (p.held & PAD_R2) != 0);
     setKey(PS2_KEY_L3, (p.held & PAD_L3) != 0);
@@ -302,8 +351,8 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     if (p.pressed & PAD_START) { ps2SetMenuPad(0); ps2SetMenuOwnerPad(0); lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_ESCAPE, true); }
     if (p.released & PAD_START) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_ESCAPE, false);
     if (p.pressed & (PAD_SQUARE | PAD_TRIANGLE)) ps2SetMenuPad(0);
-    if (p.pressed & PAD_R1) lwjgl::Mouse::detail::pushWheel(-1, 0, 0);
-    if (p.pressed & PAD_L1) lwjgl::Mouse::detail::pushWheel(1, 0, 0);
+    if (!chordHeld && (p.pressed & PAD_R1)) lwjgl::Mouse::detail::pushWheel(-1, 0, 0);
+    if (!chordHeld && (p.pressed & PAD_L1)) lwjgl::Mouse::detail::pushWheel(1, 0, 0);
     if (p.pressed & PAD_R3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, true);
     if (p.released & PAD_R3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, false);
     if (p.pressed & PAD_SELECT) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F3, true);
@@ -333,6 +382,9 @@ void update(bool inMenu, bool specializedMenuNavigation) {
     }
     s_previousMenu = inMenu;
     if (!primary.connected) { if (!inMenu) releaseGameplayKeys(); return; }
+    // Chat chord first: it must also work while a focused text field holds
+    // text-exclusive input, where updateMenu() would return immediately.
+    handleChatChord(inMenu ? menuPad(primary) : primary, inMenu);
     if (inMenu) updateMenu(primary, specializedMenuNavigation); else updateGameplay(primary);
 }
 }

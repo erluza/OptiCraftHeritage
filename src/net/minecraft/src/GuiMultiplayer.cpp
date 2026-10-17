@@ -14,8 +14,7 @@
 #include "GuiButton.h"
 #ifndef NO_NETWORK
 #include "GuiConnecting.h"
-#include "GuiMicrosoftLogin.h"
-#include "MicrosoftAccount.h"
+#include "GuiPlayerSettings.h"
 #endif
 #include "GuiScreenAddServer.h"
 #include "GuiScreenServerList.h"
@@ -43,8 +42,12 @@
 namespace
 {
 constexpr int_t SERVER_LIST_FOCUS = -1;
-constexpr int_t TOP_BUTTONS[] = {1, 4, 3};
+// The Player Settings corner entry (11) shares the top focus row with the
+// action buttons so the pad model can always reach it.
+constexpr int_t TOP_BUTTONS[] = {1, 4, 3, 11};
 constexpr int_t BOTTOM_BUTTONS[] = {7, 2, 8, 0};
+constexpr int_t TOP_BUTTON_COUNT = static_cast<int_t>(sizeof(TOP_BUTTONS) / sizeof(TOP_BUTTONS[0]));
+constexpr int_t BOTTOM_BUTTON_COUNT = static_cast<int_t>(sizeof(BOTTOM_BUTTONS) / sizeof(BOTTOM_BUTTONS[0]));
 constexpr std::size_t MAX_SERVER_LIST_BYTES = 1024 * 1024;
 }
 
@@ -300,18 +303,14 @@ void GuiMultiplayer::initGuiControls()
 
     if (serverSlotContainer != nullptr)
         serverSlotContainer->registerScrollButtons(controlList, 9, 10);
-    buttonAccount = nullptr;
+    buttonPlayerSettings = nullptr;
 #ifndef NO_NETWORK
-    // ViaFabricPlus-style corner entry: the account state is multiplayer
-    // state. Only builds whose transport can actually run the flow show it
-    // (desktop with a client id, 3DS likewise).
-    if (MicrosoftAccounts::loginSupported())
-    {
-        const std::string label = MicrosoftAccounts::hasAccount()
-                                      ? uiText("Account") + ": " + MicrosoftAccounts::account().username
-                                      : uiText("Account") + ": " + uiText("Login");
-        controlList.push_back(buttonAccount = new GuiButton(11, width - 104, 4, 100, 20, label));
-    }
+    // Player Settings is the screen's one identity entry point (the offline
+    // name and the linked Microsoft account both live there), so unlike the
+    // old account corner entry it is always present -- the state it manages
+    // is exactly what the player comes here to check.
+    controlList.push_back(buttonPlayerSettings = new GuiButton(11, width - 104, 4, 100, 20,
+                                                               uiText("Player Settings")));
 #endif
     updateSelectionButtons();
 }
@@ -377,7 +376,7 @@ void GuiMultiplayer::actionPerformed(GuiButton *button)
     }
     else if (button->id == 11)
     {
-        mc->displayGuiScreen(new GuiMicrosoftLogin(this));
+        mc->displayGuiScreen(new GuiPlayerSettings(this, mc->gameSettings));
     }
     else if (serverSlotContainer != nullptr)
     {
@@ -598,10 +597,10 @@ void GuiMultiplayer::moveControllerFocusHorizontal(int_t direction)
     const int_t *row = nullptr;
     int_t rowSize = 0;
     for (int_t id : TOP_BUTTONS)
-        if (id == controllerFocus) { row = TOP_BUTTONS; rowSize = 3; break; }
+        if (id == controllerFocus) { row = TOP_BUTTONS; rowSize = TOP_BUTTON_COUNT; break; }
     if (row == nullptr)
         for (int_t id : BOTTOM_BUTTONS)
-            if (id == controllerFocus) { row = BOTTOM_BUTTONS; rowSize = 4; break; }
+            if (id == controllerFocus) { row = BOTTOM_BUTTONS; rowSize = BOTTOM_BUTTON_COUNT; break; }
     if (row == nullptr)
         return;
 
@@ -662,7 +661,7 @@ void GuiMultiplayer::moveControllerFocusVertical(int_t direction)
         return;
 
     const int_t *targetRow = direction > 0 ? BOTTOM_BUTTONS : TOP_BUTTONS;
-    const int_t targetSize = direction > 0 ? 4 : 3;
+    const int_t targetSize = direction > 0 ? BOTTOM_BUTTON_COUNT : TOP_BUTTON_COUNT;
     GuiButton *current = findButton(controllerFocus);
     if (current == nullptr)
         return;

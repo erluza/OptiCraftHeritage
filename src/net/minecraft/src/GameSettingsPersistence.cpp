@@ -23,6 +23,7 @@
 #include "platform/PlatformKeyBindings.h"
 #include "platform/PlatformTuning.h"
 #include "platform/PlatformUserSettings.h"
+#include "platform/world/ViewDistancePolicy.h"
 #if defined(CTR_PLATFORM)
 #include "3ds/input/DsInput.h"
 #endif
@@ -149,7 +150,12 @@ void GameSettings::loadOptions()
 				if (key == "viewDistance")
 				{
 					renderDistance = platformGameSettingsClampRenderDistance(parseIntJava(value));
-					ofRenderDistanceFine = JavaArithmetic::intShl(32, JavaArithmetic::intSub(3, renderDistance));
+					// The vanilla key only carries the 0..3 tier; the fine distance
+					// is the authoritative value on fixed-grid backends, so it is
+					// snapped onto the platform ladder here (the ofRenderDistanceFine
+					// line below overrides it when options.txt carries one).
+					ofRenderDistanceFine = platformGameSettingsClampFineRenderDistance(
+						JavaArithmetic::intShl(32, JavaArithmetic::intSub(3, renderDistance)));
 				}
 				if (key == "guiScale")
 					guiScale = parseIntJava(value);
@@ -351,7 +357,7 @@ void GameSettings::loadOptions()
 				if (key == "ofCustomFonts")
 					ofCustomFonts = value == "true";
 				if (key == "ofRenderDistanceFine")
-					ofRenderDistanceFine = Config::limit((int_t)parseIntJava(value), 32, Config::getMaxRenderDistanceFine());
+					ofRenderDistanceFine = platformViewDistanceClampFine((int_t)parseIntJava(value));
 				if (key == "ofVoidParticles")
 					ofVoidParticles = value == "true";
 				if (key == "ofWaterParticles")
@@ -395,7 +401,7 @@ void GameSettings::loadOptions()
 		particleSetting = 0;
 	fovSetting = Config::limit(fovSetting, 0.0f, 1.0f);
 
-	ofRenderDistanceFine = Config::limit(ofRenderDistanceFine, 32, Config::getMaxRenderDistanceFine());
+	ofRenderDistanceFine = platformViewDistanceClampFine(ofRenderDistanceFine);
 	platformGameSettingsFinalizeLoad(*this);
 	PlatformUserSettings::setControllerDeadzone(controllerDeadzone);
 	syncKeyBindingsToPlatform();

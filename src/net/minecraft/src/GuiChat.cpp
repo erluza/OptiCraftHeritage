@@ -15,6 +15,7 @@
 #include "java/System.h"
 #include "pc/lwjgl/Keyboard.h"
 #include "pc/lwjgl/Mouse.h"
+#include "platform/Input.h"
 
 GuiChat::GuiChat()
     : historyBuffer()
@@ -42,11 +43,17 @@ GuiChat::GuiChat(const std::string &message)
 
 GuiChat::~GuiChat()
 {
+    // The screen stack outlives displayGuiScreen() in some teardown paths
+    // (screens are kept for the back-stack and purged on return to gameplay),
+    // so clear the flag here too: platformChatScreenOpen() must never claim
+    // the chat is up once this object is gone.
+    platformSetChatScreenOpen(false);
     delete messageField;
 }
 
 void GuiChat::initGui()
 {
+    platformSetChatScreenOpen(true);
     lwjgl::Keyboard::enableRepeatEvents(true);
     sentHistoryCursor = (int_t)mc->ingameGUI->getSentMessages().size();
     delete messageField;
@@ -65,6 +72,7 @@ void GuiChat::initGui()
 
 void GuiChat::onGuiClosed()
 {
+    platformSetChatScreenOpen(false);
     lwjgl::Keyboard::enableRepeatEvents(false);
     mc->ingameGUI->resetChatScroll();
     if (messageField != nullptr)
