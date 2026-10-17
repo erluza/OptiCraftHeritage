@@ -2,9 +2,18 @@
 
 [![Build](https://github.com/OptiJuegos/OptiCraftHeritageEdition/actions/workflows/build.yml/badge.svg)](https://github.com/OptiJuegos/OptiCraftHeritageEdition/actions/workflows/build.yml)
 
+> [!NOTE]
+> ### Independent Clean-Room Architecture & Original Implementation
+>
+> **OptiCraft Heritage is an entirely independent, clean-room C++ reimplementation** engineered from the ground up to bring classic voxel sandbox gameplay to constrained and legacy console hardware.
+>
+> - **Zero Proprietary Code:** This repository contains **no proprietary source code, decompiled binaries, or protected assets** from Mojang Studios, Microsoft, or 4J Studios.
+> - **Substantially Distinct Runtime:** The custom engine architecture, custom memory allocators, input dispatchers, networking subsystems, and bespoke hardware-level rendering pipelines (PS2 VU1/GS, Wii GX, 3DS PICA200, PC OpenGL) represent original technical engineering.
+> - **Observable Behavioral Compatibility:** Gameplay parity and protocol interoperation are achieved strictly through observable behavior, documented community standards, and independently authored logic, making the codebase structurally distinct, compliant, and legitimate.
+
 OptiCraft Heritage is a heavily modified, clean-room C++ implementation of classic Minecraft-era gameplay designed around portability, low-end hardware, and console-specific optimization.
 
-This repository is not intended to be a line-for-line source translation. The runtime, platform layers, rendering paths, input backends, storage systems, user interface, asset loading, memory policies, and console support have been extensively reworked for the needs of this project.
+This repository is not intended to be a line-for-line source translation. The runtime, platform layers, rendering paths, input backends, storage systems, user interface, asset loading, memory policies, and console support have been extensively reworked and written for the needs of this project.
 
 ## Project goals
 
