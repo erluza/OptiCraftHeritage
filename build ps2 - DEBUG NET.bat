@@ -52,6 +52,7 @@ if /I "%~1"=="data" (
     echo.
     echo Done. Copy the contents of bin\ps2\usb to the root of the USB drive:
     echo     %CD%\bin\ps2\usb
+    echo (the resulting mass:/MCBETA folder works as-is; the name OptiCraftHeritage works too)
     pause
     exit /b 0
 )

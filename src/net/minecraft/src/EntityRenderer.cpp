@@ -1344,6 +1344,29 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
             }
         }
 #endif
+#if defined(PS2_PLATFORM)
+        // USB mouse (Ps2UsbInput feeds the fake mouse queue). The stick above
+        // keeps its own direct path with its own speed; the mouse gets this
+        // separate one, scaled by PLATFORM_MOUSE_CAMERA_SCALE, so each can be
+        // tuned without touching the other. Both drive player one. Without
+        // this block the queue has no reader on PS2 (the classic branch below
+        // is compiled out), so USB mouse-look would do nothing.
+        if (mc->mouseHelper != nullptr && !mc->isPlayerScreenActive(0))
+        {
+            mc->mouseHelper->mouseXYChange();
+            if (mc->mouseHelper->deltaX != 0 || mc->mouseHelper->deltaY != 0)
+            {
+                float mouseSensitivity = mc->gameSettings->mouseSensitivity * 0.6f + 0.2f;
+                float mouseSensitivityCubed = mouseSensitivity * mouseSensitivity * mouseSensitivity * PLATFORM_MOUSE_CAMERA_SCALE;
+                float mouseDeltaX = (float)mc->mouseHelper->deltaX * mouseSensitivityCubed;
+                float mouseDeltaY = (float)mc->mouseHelper->deltaY * mouseSensitivityCubed;
+                int mouseInvert = mc->gameSettings->invertMouse ? -1 : 1;
+                EntityPlayerSP *mousePlayer = mc->thePlayerOne ? mc->thePlayerOne : mc->thePlayer;
+                if (mousePlayer != nullptr)
+                    mousePlayer->turnEntity(mouseDeltaX, mouseDeltaY * (float)mouseInvert);
+            }
+        }
+#endif
 #if PLATFORM_PC
         // Desktop reads both: the twin-stick right stick above and the classic
         // mouse queue here. The mouse branch below only compiles where the

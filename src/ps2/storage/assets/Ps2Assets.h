@@ -12,6 +12,12 @@ namespace Ps2Assets
 
     void init(int argc = 0, char* argv[] = nullptr);
 
+    // True once init() has run to completion (successful or not). Boot helpers
+    // that resolve files through the locator, like the USB input thread's
+    // data/irx modules, wait on this so they never race the boot resolution.
+    // Does not resolve anything by itself.
+    bool initComplete();
+
     bool available();
     const char* dataDir();
     Source source();

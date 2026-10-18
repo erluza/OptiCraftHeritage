@@ -66,6 +66,18 @@ namespace
 {
 Random g_mainMenuRand;
 
+// Version label for the title screen footer's bottom-left slot. PS2 builds
+// report OptiCraft's own build tag ("OCH PS2 <build>") instead of the upstream
+// Mojang version, and they show it in both the classic and the Legacy layouts.
+// OCH_PS2_BUILD is the owner's call: it stays put until they say otherwise.
+#if PLATFORM_PS2
+#define OCH_PS2_BUILD "95F"
+constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_PS2_BUILD;
+#undef OCH_PS2_BUILD
+#else
+constexpr const char MENU_VERSION_LABEL[] = "Minecraft 1.2.5";
+#endif
+
 #if PLATFORM_3DS
 // The 3DS title's two text moments share one size: the splash under the
 // banner and the "Press START Button" gate on the touch panel both draw at
@@ -803,7 +815,7 @@ void GuiMainMenu::drawMenuFooter(bool legacyUi, int_t mouseX, int_t mouseY, floa
 {
     if (!legacyUi)
     {
-        drawString(fontRenderer, "Minecraft 1.2.5", 2, height - 10, 0xffffff);
+        drawString(fontRenderer, MENU_VERSION_LABEL, 2, height - 10, 0xffffff);
         const std::string copyright = "Copyright Mojang AB. Do not distribute!";
         drawString(fontRenderer, copyright, width - fontRenderer->getStringWidth(copyright) - 2, height - 10, 0xffffff);
     }
@@ -811,6 +823,12 @@ void GuiMainMenu::drawMenuFooter(bool legacyUi, int_t mouseX, int_t mouseY, floa
     {
         syncLegacySelection();
         drawLegacyMenuHints(mc, width, height, false);
+#if PLATFORM_PS2
+        // Legacy swaps the vanilla footer for the console hint row, but the
+        // build tag still rides the same corner slot in the original style,
+        // so testers can read it from either UI.
+        drawString(fontRenderer, MENU_VERSION_LABEL, 2, height - 10, 0xffffff);
+#endif
     }
 
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);

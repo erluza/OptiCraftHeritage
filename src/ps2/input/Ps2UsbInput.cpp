@@ -3,12 +3,23 @@
 #include "ps2/input/Ps2UsbInput.h"
 
 #include "platform/ConsoleInputClock.h"
+#include "platform/Input.h"
 #include "platform/Log.h"
+#include "ps2/input/Ps2InputMapper.h"
 #include "ps2/input/Ps2Pointer.h"
+#include "ps2/storage/assets/Ps2Assets.h"
 #include "ps2/system/Ps2IrxLoader.h"
 #include "lwjgl/Keyboard.h"
 #include "lwjgl/Mouse.h"
 
+// The game side, for the action mapping below: the keys the Controls screen
+// has bound are resolved through KeyBinding, and the T swallow asks the input
+// mapper for the chat screen.
+#include "client/Minecraft.h"
+#include "net/minecraft/src/GameSettings.h"
+#include "net/minecraft/src/KeyBinding.h"
+
+#include <delaythread.h>
 #include <kernel.h>
 #include <libkbd.h>
 #include <libmouse.h>
@@ -179,6 +190,15 @@ bool isLetter(const HidKey& entry)
 int s_mods = 0; // PS2KBD_* modifier bits; HID 0xE0..0xE7 map straight in
 bool s_caps = false;
 
+// What a key's press actually emitted, so its release matches exactly: the
+// action code it was mapped to (s_mappedCode), or nothing at all
+// (s_swallowed, for the T that asks for the chat). Indexed by the USB HID
+// usage code.
+int s_swallowed[256] = {};
+int s_mappedCode[256] = {};
+
+const u8 kHidT = 0x17;
+
 struct HeldKey
 {
     u8  hid;
@@ -223,13 +243,68 @@ int keyCharacter(const HidKey& entry)
     return (int)(unsigned char)(upper ? entry.shifted : entry.plain);
 }
 
+bool ctrlOrAltHeld()
+{
+    return (s_mods & (PS2KBD_CTRL | PS2KBD_ALT)) != 0;
+}
+
+// ---------------------------------------------------------------------------
+// Game actions the keyboard drives. Each one is sent as whatever code the game
+// currently has bound to it (by default a PS2 pad pseudo-key such as
+// PS2_KEY_CROSS), so keyboard play follows the Controls screen and the active
+// controller layout instead of hardcoding buttons, and a rebind needs no extra
+// plumbing here.
+// ---------------------------------------------------------------------------
+enum class Action { None, Forward, Left, Back, Right, Jump, Sneak, Inventory, Drop, Crafting };
+
+Action actionForHid(u8 hid)
+{
+    switch (hid)
+    {
+    case 0x1A: return Action::Forward;   // W
+    case 0x04: return Action::Left;      // A
+    case 0x16: return Action::Back;      // S
+    case 0x07: return Action::Right;     // D
+    case 0x2C: return Action::Jump;      // Space
+    case 0xE1:                           // Left Shift
+    case 0xE5: return Action::Sneak;     // Right Shift
+    case 0x08: return Action::Inventory; // E
+    case 0x14: return Action::Drop;      // Q
+    case 0x06: return Action::Crafting;  // C
+    default: return Action::None;
+    }
+}
+
+int keyCodeForAction(Action action)
+{
+    Minecraft* mc = Minecraft::getMinecraft();
+    if (mc == nullptr || mc->gameSettings == nullptr)
+        return 0;
+    GameSettings* gs = mc->gameSettings;
+    KeyBinding* binding = nullptr;
+    switch (action)
+    {
+    case Action::Forward:   binding = gs->keyBindForward; break;
+    case Action::Left:      binding = gs->keyBindLeft; break;
+    case Action::Back:      binding = gs->keyBindBack; break;
+    case Action::Right:     binding = gs->keyBindRight; break;
+    case Action::Jump:      binding = gs->keyBindJump; break;
+    case Action::Sneak:     binding = gs->keyBindSneak; break;
+    case Action::Inventory: binding = gs->keyBindInventory; break;
+    case Action::Drop:      binding = gs->keyBindDrop; break;
+    case Action::Crafting:  binding = gs->keyBindCrafting; break;
+    default: break;
+    }
+    return binding != nullptr ? binding->keyCode : 0;
+}
+
 void pushKeyTap(int lwjglKey)
 {
     lwjgl::Keyboard::detail::pushKey(lwjglKey, true);
     lwjgl::Keyboard::detail::pushKey(lwjglKey, false);
 }
 
-void onKeyboardDown(const HidKey& entry)
+void onKeyboardDown(const HidKey& entry, bool inMenu)
 {
     s_lastKeyDownMs = consoleInputNowMs();
 
@@ -238,6 +313,33 @@ void onKeyboardDown(const HidKey& entry)
     for (int i = 0; i < s_heldCount; ++i)
         if (s_held[i].hid == entry.hid)
             return;
+
+    // Walking around, T opens the chat. The key is swallowed whole -- no key
+    // or char event, and its release is dropped as well -- so the letter does
+    // not land in the chat it just opened; Minecraft::runTick consumes the
+    // request, the same path the pad's SELECT + START uses.
+    if (!inMenu && entry.hid == kHidT && !ctrlOrAltHeld())
+    {
+        s_swallowed[entry.hid] = 1;
+        Ps2InputMapper::requestChat();
+        return;
+    }
+
+    // Action keys drive the bound action while walking around. Inside a screen
+    // only Inventory passes (it closes containers), and only while no text
+    // field is capturing typing -- there "e" has to type an "e".
+    const Action action = actionForHid(entry.hid);
+    if (action != Action::None && !ctrlOrAltHeld() &&
+        (!inMenu || (action == Action::Inventory && !platformTextInputExclusive())))
+    {
+        const int code = keyCodeForAction(action);
+        if (code > 0)
+        {
+            s_mappedCode[entry.hid] = code;
+            lwjgl::Keyboard::detail::pushKey(code, true);
+            return;
+        }
+    }
 
     lwjgl::Keyboard::detail::pushKey(entry.lwjglKey, true);
     const int ch = keyCharacter(entry);
@@ -255,7 +357,6 @@ void onKeyboardDown(const HidKey& entry)
 
 void onKeyboardUp(const HidKey& entry)
 {
-    lwjgl::Keyboard::detail::pushKey(entry.lwjglKey, false);
     for (int i = 0; i < s_heldCount; ++i)
     {
         if (s_held[i].hid != entry.hid)
@@ -263,6 +364,22 @@ void onKeyboardUp(const HidKey& entry)
         s_held[i] = s_held[--s_heldCount];
         break;
     }
+
+    // Match whatever the press sent: a swallowed key emits nothing on the way
+    // out either, an action key releases the code its press mapped to, and
+    // everything else releases its own lwjgl key.
+    if (s_swallowed[entry.hid])
+    {
+        s_swallowed[entry.hid] = 0;
+        return;
+    }
+    if (s_mappedCode[entry.hid] != 0)
+    {
+        lwjgl::Keyboard::detail::pushKey(s_mappedCode[entry.hid], false);
+        s_mappedCode[entry.hid] = 0;
+        return;
+    }
+    lwjgl::Keyboard::detail::pushKey(entry.lwjglKey, false);
 }
 
 void pollKeyboard(bool inMenu)
@@ -295,7 +412,7 @@ void pollKeyboard(bool inMenu)
         if (entry->lwjglKey == lwjgl::Keyboard::KEY_CAPITAL && down)
             s_caps = !s_caps;
         if (down)
-            onKeyboardDown(*entry);
+            onKeyboardDown(*entry, inMenu);
         else
             onKeyboardUp(*entry);
     }
@@ -327,25 +444,54 @@ void pollKeyboard(bool inMenu)
 // mirror the pad's shoulder mapping (button 0/1, +/-1 wheel) and the wheel
 // works in both modes, like the mouse on the PC.
 // ---------------------------------------------------------------------------
+// Tuning: the menu cursor runs a little ahead of the raw counts so a hand
+// movement crosses a screen at a usable speed; the camera is 1:1 with the
+// driver counts, and EntityRenderer applies the game's sensitivity and
+// PLATFORM_MOUSE_CAMERA_SCALE on top. WHEEL_SIGN flips if the wheel scrolls
+// the wrong way; a burst larger than kMaxWheelNotches is clamped so a
+// descriptor quirk cannot spin the hotbar.
+const float kMenuCursorScale = 1.5f;
+const int kWheelSign = 1;
+const int kMaxWheelNotches = 4;
+
+// One-shot diagnostic, visible only in log-enabled builds: a few seconds in,
+// report how many mice the driver sees. Zero with a mouse plugged in means
+// ps2mouse.irx never bound it (pad unaffected, no cursor or camera). The raw
+// reading log below shows the other failure shape: buttons changing while x/y
+// stay 0 means the report format is not the 8-bit buttons/x/y/wheel the stock
+// ps2mouse.irx expects.
+int s_mousePollFrames = 0;
+int s_mouseDiagLines = 0;
+
 void pollMouse(bool inMenu)
 {
+    if (++s_mousePollFrames == 240)
+        MC_LOG_INFO("input", "[PS2] USB mouse: driver reports %u mouse(s)\n", (unsigned)PS2MouseEnum());
+
     PS2MouseData data = {};
     if (PS2MouseRead(&data) <= 0)
         return;
 
     const int buttons = (int)(data.buttons & (PS2MOUSE_BTN1 | PS2MOUSE_BTN2 | PS2MOUSE_BTN3));
-    const int changed = buttons ^ s_prevButtons;
-    s_prevButtons = buttons;
-
     const int dx = (int)data.x;
     const int dy = (int)data.y;
     const int wheel = (int)data.wheel;
+
+    if (s_mouseDiagLines < 200 && (dx != 0 || dy != 0 || wheel != 0 || buttons != s_prevButtons))
+    {
+        ++s_mouseDiagLines;
+        MC_LOG_DEBUG("input", "[PS2] mouse raw x=%d y=%d wheel=%d buttons=%02x\n",
+                     dx, dy, wheel, (unsigned)data.buttons);
+    }
+
+    const int changed = buttons ^ s_prevButtons;
+    s_prevButtons = buttons;
 
     if (inMenu)
     {
         if (dx != 0 || dy != 0)
         {
-            Ps2Pointer::move((float)dx, (float)dy);
+            Ps2Pointer::move((float)dx * kMenuCursorScale, (float)dy * kMenuCursorScale);
             Ps2Pointer::publish();
         }
         const int x = Ps2Pointer::x();
@@ -354,7 +500,14 @@ void pollMouse(bool inMenu)
             if (changed & (1 << b))
                 lwjgl::Mouse::detail::pushButton(b, (buttons & (1 << b)) != 0, x, y);
         if (wheel != 0)
-            lwjgl::Mouse::detail::pushWheel(wheel, x, y);
+        {
+            const int direction = wheel > 0 ? kWheelSign : -kWheelSign;
+            int notches = wheel < 0 ? -wheel : wheel;
+            if (notches > kMaxWheelNotches)
+                notches = kMaxWheelNotches;
+            for (int i = 0; i < notches; ++i)
+                lwjgl::Mouse::detail::pushWheel(direction, x, y);
+        }
     }
     else
     {
@@ -364,7 +517,14 @@ void pollMouse(bool inMenu)
             if (changed & (1 << b))
                 lwjgl::Mouse::detail::pushButton(b, (buttons & (1 << b)) != 0, 0, 0);
         if (wheel != 0)
-            lwjgl::Mouse::detail::pushWheel(wheel, 0, 0);
+        {
+            const int direction = wheel > 0 ? kWheelSign : -kWheelSign;
+            int notches = wheel < 0 ? -wheel : wheel;
+            if (notches > kMaxWheelNotches)
+                notches = kMaxWheelNotches;
+            for (int i = 0; i < notches; ++i)
+                lwjgl::Mouse::detail::pushWheel(direction, 0, 0);
+        }
     }
 }
 
@@ -399,6 +559,14 @@ int loadHidDriver(const char* assetKey, const char* fallbackPath)
 
 void initThread(void*)
 {
+    // Boot resolves the install and mounts the asset pak first, and only then
+    // are the data/irx modules locatable through the shipped candidates.
+    // Probing before that would race the boot resolution -- an early resolve
+    // without the launch candidates can even burn its one-shot search flags.
+    // The pad never waits on this thread, so waiting just delays the keyboard.
+    while (!Ps2Assets::initComplete())
+        DelayThread(50 * 1000);
+
     const int kbdIrx = loadHidDriver("irx/ps2kbd.irx", "host:ps2kbd.irx");
     const int mouseIrx = loadHidDriver("irx/ps2mouse.irx", "host:ps2mouse.irx");
 

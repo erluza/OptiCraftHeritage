@@ -49,13 +49,15 @@ The expected USB application directory is:
 mass:/OptiCraftHeritage/
 ```
 
-#### PS2 USB keyboard, mouse and the chat chord
+The folder name is flexible: `MCBETA/` at the drive root -- what the Windows build scripts stage under `bin\ps2\usb\` -- and the same contents nested one level deeper (for example `mass:/OptiCraftHeritage/MCBETA/`) are found as well. The boot search probes these names directly before falling back to scanning the device.
 
-A USB keyboard and mouse plugged into the console work alongside the pad, with no setup and no toggles: `usbd.irx`, `ps2kbd.irx` and `ps2mouse.irx` ship in `data/irx` and come up at boot (the USB stack is only loaded when it is not already running, so a USB boot keeps the launcher's system-wide stack untouched). The keyboard is read raw and mapped to the US layout — letters with Shift and Caps Lock, the number row, symbols and the keypad, Backspace/Delete/arrows with auto-repeat — and feeds the same event queue the pad and the on-screen keyboard use. The mouse drives the same two paths the right stick drives: the menu cursor while a screen is open and the camera while playing, with left/right click matching R2/L2 and the wheel matching L1/R1.
+#### PS2 USB keyboard, mouse and chat
+
+A USB keyboard and mouse plugged into the console work alongside the pad, with no setup and no toggles: `usbd.irx`, `ps2kbd.irx` and `ps2mouse.irx` ship in `data/irx` and come up at boot (the USB stack is only loaded when it is not already running, so a USB boot keeps the launcher's system-wide stack untouched). The keyboard is read raw and mapped to the US layout — letters with Shift and Caps Lock, the number row, symbols and the keypad, Backspace/Delete/arrows with auto-repeat — and feeds the same event queue the pad and the on-screen keyboard use. While playing, WASD/Space/Shift and E/Q/C are sent as whatever the Controls screen has bound to the matching action, so keyboard play follows the pad's bindings, and T opens the chat. The mouse drives the same two paths the right stick drives: the menu cursor while a screen is open and the camera while playing, with left/right click matching R2/L2 and the wheel matching L1/R1.
 
 While a text field is focused, the on-screen keyboard steps aside as soon as you type on the real keyboard (the pad can still submit with Start and close with Circle) and comes back on the first pad press. In chat the panel docks to the top of the screen so the input line and the newest chat lines stay visible.
 
-Press **L1 + R1** together to open the chat while playing, and the same chord to close it. Outside the chord, L1/R1 keep their hotbar cycling and menu scrolling roles; the chord is ignored while the Controls menu is capturing a rebind.
+Press **Select + Start** together to open the chat while playing (T on the keyboard does the same); Circle closes it like any other screen and Start sends the message. Select on its own still toggles the debug overlay (F3), and L1/R1 keep their hotbar cycling and menu scrolling roles everywhere — the chat combo touches no playing button.
 
 ### Nintendo Wii
 

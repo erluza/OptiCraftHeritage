@@ -27,6 +27,10 @@ const int USB_RETRY_STEP_MS = 100;
 
 using Ps2AssetLocator::INSTALL_FOLDER;
 
+// Folder name the Windows build scripts stage the USB install under
+// (bin\ps2\usb\MCBETA), probed alongside INSTALL_FOLDER.
+const char BUILT_FOLDER[] = "MCBETA";
+
 // Upper bound on names probeByScan() will look at in one device root. A device
 // root holding more directories than this is not an install layout, and
 // enumeration is the operation worth spending the least on here.
@@ -353,9 +357,19 @@ bool probeUsbRoot(const std::string& massRoot)
     if (massRoot.empty())
         return false;
 
+    // Folder names the install actually appears under in the wild: the drive
+    // root itself, the documented "OptiCraftHeritage", the "MCBETA" folder the
+    // build scripts stage, and "OptiCraftHeritage/MCBETA" -- what copying that
+    // staged folder into the documented folder produces. All direct probes
+    // (see probeByScan for why enumeration stays the last resort), and each
+    // only counts when it really holds data/assets or a mountable assets.pak.
     std::vector<Candidate> candidates;
     addInstallCandidate(candidates, massRoot, Ps2AssetLocator::Source::UsbMass);
     addInstallCandidate(candidates, PlatformStorage::join(massRoot, INSTALL_FOLDER), Ps2AssetLocator::Source::UsbMass);
+    addInstallCandidate(candidates, PlatformStorage::join(massRoot, BUILT_FOLDER), Ps2AssetLocator::Source::UsbMass);
+    addInstallCandidate(candidates,
+                        PlatformStorage::join(PlatformStorage::join(massRoot, INSTALL_FOLDER), BUILT_FOLDER),
+                        Ps2AssetLocator::Source::UsbMass);
     return selectFrom(candidates);
 }
 
@@ -496,6 +510,14 @@ void init(int argc, char* argv[])
 {
     ensureInitialized();
     addLaunchCandidates(argc, argv);
+
+    // Re-arm the one-shot search flags. resolve() can already have run before
+    // this point -- a boot helper (the USB input thread loads data/irx
+    // modules) searches without the launch candidates added above, and the
+    // early return below would otherwise let that incomplete result stand and
+    // block the full search for good.
+    state().readyResolutionComplete = false;
+    state().scanAttempted = false;
 
     if (!state().resolved || state().preferred.empty())
         return;

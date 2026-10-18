@@ -10,11 +10,15 @@
 //
 // Both devices are strictly additive to the pad path. The keyboard injects
 // ordinary lwjgl key/char events -- the same queue the pad's synthetic keys and
-// the on-screen keyboard feed -- and the mouse drives exactly the two paths the
-// right stick already drives: the Ps2Pointer menu cursor while a screen is
-// open, and lwjgl::Mouse motion deltas (the camera) while playing. There is
-// never more than one cursor or one camera delta stream, so nothing has to
-// arbitrate between the devices; the newest movement simply wins.
+// the on-screen keyboard feed -- while the keys the Controls screen has bound
+// (WASD, Space, Shift, E, Q, C) are sent as the action they drive, so keyboard
+// play follows the pad's bindings, and T asks for the chat (consumed by
+// Minecraft::runTick, like the pad's SELECT + START). The mouse drives exactly
+// the two paths the right stick already drives: the Ps2Pointer menu cursor
+// while a screen is open, and lwjgl::Mouse motion deltas (the camera, read by
+// EntityRenderer) while playing. There is never more than one cursor or one
+// camera delta stream, so nothing has to arbitrate between the devices; the
+// newest movement simply wins.
 //
 // Every failure mode degrades silently into "pad only": missing IRX files, a
 // failed RPC bind, or no device plugged in at all.

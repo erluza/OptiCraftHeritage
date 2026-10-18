@@ -103,6 +103,9 @@
 #include "net/minecraft/src/MovementInputFromOptions.h"
 #include "net/minecraft/src/MovingObjectPosition.h"
 #include "client/Ps2SplitScreen.h"
+#if defined(PS2_PLATFORM)
+#include "ps2/input/Ps2InputMapper.h"
+#endif
 #include "net/minecraft/src/NetClientHandler.h"
 #include "net/minecraft/src/OpenGlHelper.h"
 #include "net/minecraft/src/PlayerController.h"
@@ -2184,6 +2187,15 @@ void Minecraft::runTick()
 
         while (isMultiplayerWorld() && gameSettings->keyBindChat->isPressed())
             displayGuiScreen(new GuiChat());
+
+#if defined(PS2_PLATFORM)
+        // SELECT + START on the pad, and T on the USB keyboard (see
+        // Ps2InputMapper / Ps2UsbInput). Always consumed so a request made
+        // outside a multiplayer world does not linger.
+        if (Ps2InputMapper::consumeChatRequest() && isMultiplayerWorld() &&
+            currentScreen == nullptr && !isPlayerScreenActive(0))
+            displayGuiScreen(new GuiChat());
+#endif
 
         if (isMultiplayerWorld() && currentScreen == nullptr &&
             (lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_SLASH) ||

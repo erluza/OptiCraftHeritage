@@ -30,7 +30,8 @@ int_t legacyMainMenuButtonCount(bool hideQuitButton)
 #endif
 }
 
-LegacyMainMenuLayout legacyMainMenuLayout(int_t screenWidth, int_t screenHeight, int_t buttonCount)
+LegacyMainMenuLayout legacyMainMenuLayout(int_t screenWidth, int_t screenHeight, int_t buttonCount,
+    bool ps2CompactTitleColumn)
 {
     LegacyMainMenuLayout layout{};
     // Legacy keeps the menu column near half the screen width and the button height
@@ -39,6 +40,24 @@ LegacyMainMenuLayout legacyMainMenuLayout(int_t screenWidth, int_t screenHeight,
     layout.buttonWidth = std::min<int_t>(232,
         std::max<int_t>(120, std::min<int_t>(screenWidth - 16, screenWidth * 54 / 100)));
     layout.buttonHeight = legacyScaleToScreen(screenHeight, 22, LEGACY_MENU_MIN_BUTTON_HEIGHT, 22);
+#if PLATFORM_PS2
+    if (ps2CompactTitleColumn)
+    {
+        // PS2-only title size (owner call): on a TV the shared column reads
+        // wider and taller than the console reference wants, so the title
+        // column uses 75 % of the Legacy composition -- width floor included
+        // (120 -> 90). The scale runs here, ahead of the budget and placement
+        // math below, so the spacing rule, the column height and the centring
+        // all key off the scaled buttons. The height floor keeps the 8 px font
+        // inside its button at any resolution.
+        layout.buttonWidth = std::max<int_t>(90, layout.buttonWidth * 3 / 4);
+        layout.buttonHeight = std::max<int_t>(LEGACY_MENU_MIN_BUTTON_HEIGHT,
+            layout.buttonHeight * 3 / 4);
+    }
+#else
+    // The compact title column is a PS2 build decision.
+    (void)ps2CompactTitleColumn;
+#endif
     // Legacy separates its buttons by about a quarter of their height; anything
     // wider opens the column up more than the reference does at desktop sizes.
     layout.buttonSpacing = std::max<int_t>(2, layout.buttonHeight / 4);

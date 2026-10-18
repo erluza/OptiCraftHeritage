@@ -13,7 +13,10 @@ void legacyCreateMainMenuButtons(std::vector<GuiButton *> &controlList, GuiButto
     int_t screenWidth, int_t screenHeight, bool hideQuitButton)
 {
     const int_t buttonCount = legacyMainMenuButtonCount(hideQuitButton);
-    const LegacyMainMenuLayout layout = legacyMainMenuLayout(screenWidth, screenHeight, buttonCount);
+    // This factory lays out the title screen only (called from
+    // GuiMainMenu::initGui), so it opts into the PS2 75 % title column; the
+    // layout applies it on PS2 builds and ignores it elsewhere.
+    const LegacyMainMenuLayout layout = legacyMainMenuLayout(screenWidth, screenHeight, buttonCount, true);
     const int_t stride = layout.buttonHeight + layout.buttonSpacing;
     int_t row = 0;
 

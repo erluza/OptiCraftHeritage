@@ -17,6 +17,10 @@ struct AssetState
 {
     bool resolutionAttempted = false;
     bool available = false;
+    // Set once Ps2Assets::init() has run to completion (whatever its outcome).
+    // Read from the USB input thread, which waits on it before touching the
+    // locator for its data/irx modules; volatile keeps that loop honest.
+    volatile bool initCompleted = false;
     std::string dataDir;
     Ps2Assets::Source source = Ps2Assets::Source::Unknown;
 };
@@ -71,6 +75,12 @@ void init(int argc, char* argv[])
     state().dataDir.clear();
     state().source = Source::Unknown;
     ensureResolved();
+    state().initCompleted = true;
+}
+
+bool initComplete()
+{
+    return state().initCompleted;
 }
 
 bool available()
