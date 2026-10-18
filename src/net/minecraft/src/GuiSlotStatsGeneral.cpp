@@ -35,7 +35,7 @@ int_t GuiSlotStatsGeneral::getContentHeight()
 
 void GuiSlotStatsGeneral::drawBackground()
 {
-	parentGui->drawDefaultBackground();
+	parentGui->drawStatisticsBackground();
 }
 
 void GuiSlotStatsGeneral::drawSlot(int_t i, int_t x, int_t y, int_t h, Tessellator *tess)

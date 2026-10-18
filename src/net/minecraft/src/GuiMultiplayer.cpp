@@ -31,6 +31,10 @@
 #include "ServerNBTStorage.h"
 #include "StatCollector.h"
 #include "StringTranslate.h"
+
+#include "legacy/LegacyPanorama.h"
+#include "legacy/LegacySceneState.h"
+
 #include "java/File.h"
 #include "java/JavaNetwork.h"
 #include "java/String.h"
@@ -788,7 +792,20 @@ void GuiMultiplayer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 {
     lagTooltip.clear();
     StringTranslate *translate = StringTranslate::getInstance();
-    drawDefaultBackground();
+    const bool legacyUi = mc != nullptr && mc->gameSettings != nullptr && mc->gameSettings->legacyUI;
+    const bool drewPanorama = legacyUi &&
+    legacyDrawPanorama(mc, width, height, legacyScenePanoramaTimer(), partialTick, zLevel);
+    if (!drewPanorama)
+        drawDefaultBackground();
+    else
+        drawGradientRect(0, 0, width, height, static_cast<int_t>(0x14000000u), static_cast<int_t>(0x3c000000u));
+    if (legacyUi)
+    {
+        drawHorizontalLine(0, width, 31, static_cast<int_t>(0x80ffffffu));
+        drawHorizontalLine(0, width, height - 60, static_cast<int_t>(0x80ffffffu));
+        if (serverSlotContainer != nullptr)
+            drawRect(0, height - 64, width, 32, static_cast<int_t>(0x40000000u));
+    }
 #ifdef NO_NETWORK
     drawCenteredString(fontRenderer, translate->translateKey("multiplayer.title"), width / 2, 20, 0xffffff);
     drawCenteredString(fontRenderer, uiText("Online multiplayer is not available on this platform."),

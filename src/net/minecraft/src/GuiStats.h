@@ -22,6 +22,7 @@ public:
 	void initGui() override;
 	void addButtons();
 	void drawScreen(int_t mouseX, int_t mouseY, float_t partialTick) override;
+	void drawStatisticsBackground();
 
 protected:
 	void actionPerformed(GuiButton *button) override;

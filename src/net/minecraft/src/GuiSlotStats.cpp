@@ -35,7 +35,7 @@ bool GuiSlotStats::isSelected(int_t i)
 
 void GuiSlotStats::drawBackground()
 {
-	parentGui->drawDefaultBackground();
+	parentGui->drawStatisticsBackground();
 }
 
 int_t GuiSlotStats::getSize()
