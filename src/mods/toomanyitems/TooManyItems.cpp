@@ -152,7 +152,7 @@ void TooManyItems::populateItems()
     if (s_totalPages < 1) s_totalPages = 1;
 }
 
-void TooManyItems::setTime(World *world, int64_t time)
+void TooManyItems::setTime(World *world, long_t time)
 {
     if (world != nullptr)
         world->setWorldTime(time);
