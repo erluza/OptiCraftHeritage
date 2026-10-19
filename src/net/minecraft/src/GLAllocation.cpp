@@ -25,10 +25,26 @@ int_t GLAllocation::generateDisplayLists(int_t count)
 
 void GLAllocation::deleteDisplayLists(int_t first)
 {
+#if PLATFORM_PC
+    // displayLists is a flat [base, count, base, count, ...] table, and counts
+    // share slots with list names. Mesa starts its first 288-handle font block
+    // at 32 (not 1), so the model and string-cache lists that follow take the
+    // recycled low names 1, 2, 3, ... -- and a plain value search for such a
+    // name can land on the *count* of an earlier block instead (the star/sky
+    // block is a count of 3, for instance). It then calls glDeleteLists() on
+    // the wrong range, freeing live lists that other display lists still call.
+    // Once a cached font string list points at a glyph name that another list
+    // now owns, replaying it recurses until the whole game freezes. Match pair
+    // bases only; a count is never a list name.
+    const int_t index = findDisplayListPair(displayLists, first);
+    if (index < 0)
+        return;
+#else
     auto it = std::find(displayLists.begin(), displayLists.end(), first);
     if (it == displayLists.end())
         return;
     const int_t index = static_cast<int_t>(it - displayLists.begin());
+#endif
     renderDeleteDisplayLists(displayLists[index], displayLists[index + 1]);
     displayLists.erase(displayLists.begin() + index, displayLists.begin() + index + 2);
 }
