@@ -71,7 +71,7 @@ Random g_mainMenuRand;
 // Mojang version, and they show it in both the classic and the Legacy layouts.
 // OCH_PS2_BUILD is the owner's call: it stays put until they say otherwise.
 #if PLATFORM_PS2
-#define OCH_PS2_BUILD "95F"
+#define OCH_PS2_BUILD "95H"
 constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_PS2_BUILD;
 #undef OCH_PS2_BUILD
 #else
