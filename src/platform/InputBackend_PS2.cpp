@@ -71,6 +71,11 @@ bool platformMenuPointerActive()
     return true;
 }
 
+bool platformMenuMouseActive()
+{
+    return Ps2UsbInput::menuPointerActive();
+}
+
 bool platformMenuCursorVisible()
 {
     return true;

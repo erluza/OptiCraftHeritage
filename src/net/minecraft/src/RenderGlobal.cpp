@@ -708,7 +708,13 @@ void RenderGlobal::renderEntities(Vec3D *vec3d, ICamera *icamera, float f)
 		{
 			const float dx = static_cast<float>(entity1->posX - vec3d->xCoord);
 			const float dz = static_cast<float>(entity1->posZ - vec3d->zCoord);
-			const float radius = PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS;
+			// Mobs stay on the cheap 20/32-block LOD; remote players use the
+			// full visible ring. Capping players with the mob radius hid them
+			// exactly where a server usually spawns them (20-48 blocks), which
+			// read as "other players are invisible" on PS2.
+			const float radius = entity1->isPlayer()
+				? PLATFORM_PLAYER_RENDER_RADIUS_BLOCKS
+				: PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS;
 			if (dx * dx + dz * dz > radius * radius)
 			{
 	#if PLATFORM_PS2 && MC_LOG_LEVEL > 2

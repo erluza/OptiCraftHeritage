@@ -32,15 +32,13 @@ class Minecraft;
 
 namespace
 {
-// The legacy UI is a D-pad design because the PS2 has nothing to point with.
-// The Wii does, so there it is gated on whether the remote pointer currently
-// owns menu input instead of on legacyUI. Ownership already moves away from the
-// pointer as soon as a D-pad direction or a stick is used (see
-// updateMenuInputOwner in WiiPadState.cpp), so both work in the same screen:
-// aim to use the cursor, press a direction to go back to navigation. The legacy
-// screens were written for this -- legacyHoveredButton() and the create-world
-// screen already have PLATFORM_WII pointer branches that this used to keep
-// permanently switched off.
+// The legacy UI was a D-pad design on consoles with nothing to point with.
+// The PS2 now has an optional USB mouse, so there, as on the Wii, ownership is
+// gated on which device acted last instead of on legacyUI: moving the mouse
+// gives the legacy screens the pointer (their shared button list already
+// handles hover/click), and pressing a pad button or a nav key hands them back
+// to the D-pad. The Wii does the same through updateMenuInputOwner in
+// WiiPadState.cpp. The PSP keeps its original pad-only legacy behavior.
 bool menuPointerInputSuppressed(Minecraft *mc, const GuiScreen *screen = nullptr)
 {
 	const GuiScreen *target = (screen != nullptr) ? screen : (mc != nullptr ? mc->currentScreen : nullptr);
@@ -48,7 +46,11 @@ bool menuPointerInputSuppressed(Minecraft *mc, const GuiScreen *screen = nullptr
 	if (target != nullptr && target->suppressesPlatformPointerInput())
 		return true;
 #endif
-#if PLATFORM_PS2 || PLATFORM_PSP
+#if PLATFORM_PS2
+	return mc != nullptr && mc->gameSettings != nullptr && mc->gameSettings->legacyUI &&
+	       (target == nullptr || !target->allowsPlatformPointerInput()) &&
+	       !platformMenuMouseActive();
+#elif PLATFORM_PSP
 	return mc != nullptr && mc->gameSettings != nullptr && mc->gameSettings->legacyUI &&
 	       (target == nullptr || !target->allowsPlatformPointerInput());
 #elif PLATFORM_WII
@@ -69,7 +71,21 @@ bool menuCursorSuppressed(Minecraft *mc, const GuiScreen *screen = nullptr)
 	if (target != nullptr && target->suppressesPlatformPointerInput())
 		return true;
 #endif
-#if PLATFORM_PS2 || PLATFORM_PSP
+#if PLATFORM_PS2
+	if (!platformMenuCursorVisible())
+		return true;
+	if (mc == nullptr || mc->gameSettings == nullptr || !mc->gameSettings->legacyUI)
+		return false;
+	if (target == nullptr)
+		return true;
+	// Screens that opt into pointer input keep their own container cursor
+	// policy; the rest switch to the mouse cursor only while the mouse owns
+	// the menu.
+	if (!target->allowsPlatformPointerInput())
+		return !platformMenuMouseActive();
+	const int pIdx = target->getOwnerPlayerIndex();
+	return ContainerSlotNavigator::instance(pIdx).controllerSelectionActive();
+#elif PLATFORM_PSP
 	if (!platformMenuCursorVisible())
 		return true;
 	if (mc == nullptr || mc->gameSettings == nullptr || !mc->gameSettings->legacyUI)

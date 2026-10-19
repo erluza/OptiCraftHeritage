@@ -5,6 +5,7 @@
 #include "ps2/input/Ps2PadState.h"
 #include "ps2/input/Ps2AnalogFilter.h"
 #include "ps2/input/Ps2Pointer.h"
+#include "ps2/input/Ps2UsbInput.h"
 #include "ps2/render/Ps2Tuning.h"
 #include "platform/Input.h"
 #include "ps2/input/Ps2PadKeyCodes.h"
@@ -178,6 +179,15 @@ void updateMenu(const Ps2PadSnapshot& primary, bool specializedMenuNavigation) {
     }
     const Ps2PadSnapshot& p = menuPad(primary);
 
+    // Last-device-wins menu ownership: a real pad press takes the menu back
+    // from the USB mouse. The mouse side raises its flag in Ps2UsbInput before
+    // this runs, so both paths agree for the whole frame. Without a mouse the
+    // helper stays false and the legacy pad-only behavior is unchanged.
+    if (p.pressed != 0)
+        Ps2UsbInput::notifyMenuPadActivity();
+    const bool usePadNavigation =
+        specializedMenuNavigation && !Ps2UsbInput::menuPointerActive();
+
     if (platformPadRebindExclusive()) {
         // GuiControls is listening for a new binding. Suspend the normal
         // confirm/cancel/scroll synthesis below and report exactly one
@@ -198,7 +208,7 @@ void updateMenu(const Ps2PadSnapshot& primary, bool specializedMenuNavigation) {
     const bool r3 = (p.held & PAD_R3) != 0;
     const bool slotNav = platformContainerNavigationActive();
 
-    if (specializedMenuNavigation)
+    if (usePadNavigation)
     {
         const unsigned short analogPressed = updateMenuAnalogNavigation(p, dt, true);
         if (analogPressed != 0)
@@ -258,14 +268,14 @@ void updateMenu(const Ps2PadSnapshot& primary, bool specializedMenuNavigation) {
         if (fire) lwjgl::Mouse::detail::pushWheel((p.held & PAD_L1) ? 1 : -1, cx, cy);
     } else bumperScroll = 0.0f;
 
-    if (!specializedMenuNavigation)
+    if (!usePadNavigation)
     {
         if (p.pressed & PAD_CROSS) lwjgl::Mouse::detail::pushButton(0, true, cx, cy);
         if (p.released & PAD_CROSS) lwjgl::Mouse::detail::pushButton(0, false, cx, cy);
         if (p.pressed & PAD_SQUARE) lwjgl::Mouse::detail::pushButton(1, true, cx, cy);
         if (p.released & PAD_SQUARE) lwjgl::Mouse::detail::pushButton(1, false, cx, cy);
     }
-    if (!specializedMenuNavigation)
+    if (!usePadNavigation)
     {
         if (p.pressed & PAD_CIRCLE) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_ESCAPE, true);
         if (p.released & PAD_CIRCLE) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_ESCAPE, false);

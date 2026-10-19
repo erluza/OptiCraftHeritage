@@ -63,22 +63,18 @@ int_t legacyNextSelectableButton(const std::vector<GuiButton *> &buttons, int_t 
 
 int_t legacyHoveredSelectableButton(const std::vector<GuiButton *> &buttons, int_t mouseX, int_t mouseY)
 {
-#if PLATFORM_PS2 || PLATFORM_PSP
+#if PLATFORM_PSP
     (void)buttons;
     (void)mouseX;
     (void)mouseY;
     return -1;
 #else
-#if PLATFORM_WII || PLATFORM_3DS
-    // Pointer-driven consoles: only a LIVE pointer may hover. Both gate on
-    // platformMenuPointerActive() because their reported "mouse" position
-    // outlives the contact -- the Wii's IR keeps the last on-screen spot, and
-    // the 3DS keeps the last finger sample, which in gameplay is a LOOK drag
-    // that can sit anywhere. Without the gate that stale position hovered a
-    // button the instant a legacy menu opened, and moveLegacySelection()
-    // refuses to run while something is hovered -- so the pad/D-pad could
-    // not move the selection until a fresh touch (or aim) moved the cursor
-    // off a button (2026-09-29, 3DS pause/title/world-list menus).
+#if PLATFORM_PS2
+    // The USB mouse owns the pointer only while it acted last; a pad button or
+    // nav key hands the legacy menu back to D-pad navigation.
+    if (!platformMenuMouseActive())
+        return -1;
+#elif PLATFORM_WII || PLATFORM_3DS
     if (!platformMenuPointerActive())
         return -1;
 #endif

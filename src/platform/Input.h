@@ -50,6 +50,11 @@ PlatformGamepadSnapshot platformGamepadSnapshot(int port = 0);
 PlatformGamepadSnapshot platformRawGamepadSnapshot(int port = 0);
 int platformMenuPad();
 bool platformMenuPointerActive();
+// Whether the mouse/pointer, not the pad, currently owns the legacy UI. On
+// the PS2 this is the optional USB mouse's last-device-wins flag; the
+// platform-wide platformMenuPointerActive() stays true there because other
+// callers (containers, slot navigation) treat the PS2 pointer as always live.
+bool platformMenuMouseActive();
 bool platformMenuCursorVisible();
 void platformSetMenuCursor(int x, int y);
 

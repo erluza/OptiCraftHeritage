@@ -165,6 +165,22 @@
 // whatever its size on screen; measured 2026-09-16 at 6-7 ms of entity draw
 // with 11 animals alive.
 #define PS2_ENTITY_RENDER_RADIUS_BLOCKS 20.0f
+// Remote players are gameplay-critical: losing the model at 20 blocks makes a
+// player standing at the edge of the terrain window invisible, and that is
+// exactly where a server spawn keeps them during normal play. 48 matches the
+// largest multiplayer render window (rung 3); the terrain gate below still
+// prevents drawing them through columns the renderer has not published.
+#define PS2_PLAYER_RENDER_RADIUS_BLOCKS 48.0f
+// Network entities whose column is not resident yet are parked by
+// WorldClient::entityJoinedWorld(). A vanilla server tracks mobs/items out to
+// 64 blocks, not just inside the PS2's 32/48-block terrain window, so a busy
+// world can otherwise retain hundreds of full entity objects and their skins
+// on the 32 MB heap. Keep the full server tracking range (a dropped entity
+// would not be resent while the player remains inside that range) but cap the
+// number of parked objects; players are exempt because there are only
+// max-players of them and their models are gameplay-critical.
+#define PS2_MP_ENTITY_RETENTION_RADIUS_BLOCKS 64.0f
+#define PS2_MP_MAX_PENDING_ENTITIES 128u
 // Sheep draw a second full model for the wool. Beyond this distance (squared,
 // blocks) the fur pass is skipped: at 16 blocks the sheep is ~20 px tall and
 // the wool colour is not readable, while the pass costs as much as the body.

@@ -44,6 +44,9 @@ u8 s_initStack[8192] __attribute__((aligned(16)));
 int s_lastKeyDownMs = -1;
 int s_prevButtons = 0;
 bool s_specializedMenu = false; // poll(): the open screen reads latched pad presses
+// Last menu device to act. Pad is the boot default (the boot prompts are pad
+// driven); the USB mouse and any real pad button flip this for the whole frame.
+bool s_menuPointerActive = false;
 
 // ---------------------------------------------------------------------------
 // HID usage -> LWJGL key + US-layout characters. The PS2 driver hands the raw
@@ -312,7 +315,7 @@ int keyCodeForAction(Action action)
 // ---------------------------------------------------------------------------
 bool navPadMode(bool inMenu)
 {
-    return inMenu && s_specializedMenu &&
+    return inMenu && s_specializedMenu && !Ps2UsbInput::menuPointerActive() &&
            !platformTextInputExclusive() && !platformPadRebindExclusive();
 }
 
@@ -367,6 +370,14 @@ void onKeyboardDown(const HidKey& entry, bool inMenu)
         Ps2InputMapper::requestChat();
         return;
     }
+
+    // A navigation key is a pad-equivalent press for ownership purposes: if
+    // the mouse had the menu, arrows/Enter/Esc hand it back to the pad before
+    // navPadMode() is evaluated. Text fields are excluded so typing a letter
+    // never steals the menu from the mouse.
+    if (inMenu && !platformTextInputExclusive() && !ctrlOrAltHeld() &&
+        navButtonForHid(entry.hid) != 0)
+        Ps2UsbInput::notifyMenuPadActivity();
 
     // Action keys drive the bound action while walking around. Inside a screen
     // only Inventory passes (it closes containers), and only while no text
@@ -563,6 +574,15 @@ void pollMouse(bool inMenu)
     // confirm/back and the wheel moves the selection, the same store the stick
     // feeds; the edge state stays current so returning to a pointer screen
     // cannot replay a press that happened here.
+    //
+    // Ownership is last-device-wins: any real mouse movement/click/wheel hands
+    // the menu to the pointer for this frame (and subsequent frames), so a USB
+    // mouse can drive the legacy UI without a separate toggle. A pad button
+    // pressed later is consumed by the mapper, which hands it back.
+    const int changed = buttons ^ s_prevButtons;
+    if (inMenu && (dx != 0 || dy != 0 || wheel != 0 || changed != 0))
+        Ps2UsbInput::notifyMenuPointerActivity();
+
     if (navPadMode(inMenu))
     {
         const int pressedNow = buttons & ~s_prevButtons;
@@ -577,7 +597,6 @@ void pollMouse(bool inMenu)
         return;
     }
 
-    const int changed = buttons ^ s_prevButtons;
     s_prevButtons = buttons;
 
     if (inMenu)
@@ -749,6 +768,23 @@ void poll(bool inMenu, bool specializedMenuNavigation)
         pollKeyboard(inMenu);
     if (s_mouseReady)
         pollMouse(inMenu);
+}
+
+bool menuPointerActive()
+{
+    // No mouse at boot means there is no pointer to own anything; keeping this
+    // false leaves the pad-only path exactly as it was.
+    return s_mouseReady && s_menuPointerActive;
+}
+
+void notifyMenuPointerActivity()
+{
+    s_menuPointerActive = true;
+}
+
+void notifyMenuPadActivity()
+{
+    s_menuPointerActive = false;
 }
 
 unsigned short pollBootButtons()

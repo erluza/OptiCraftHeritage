@@ -1441,25 +1441,41 @@ void NetClientHandler::handleWindowItems(Packet104WindowItems* packet)
 
 void NetClientHandler::handleSignUpdate(Packet130UpdateSign* packet)
 {
-    if (mc->theWorld->blockExists(packet->xPosition, packet->yPosition, packet->zPosition))
+    if (packet == nullptr || mc == nullptr || mc->theWorld == nullptr)
+        return;
+
+    // Always serialize sign updates through WorldClient's queue. The column
+    // may still be compressed in the deferred cache (Packet51 and Packet130
+    // arrive in the same batch), and even a resident sign can receive two
+    // updates in one dispatch. Queueing deduplicates by position and applies
+    // the newest text on the next tick, after promotion, instead of letting a
+    // stale queued line overwrite a later immediate update.
+    if (worldClient != nullptr)
     {
-        TileEntity* tileEntity = mc->theWorld->getBlockTileEntity(
-            packet->xPosition,
-            packet->yPosition,
-            packet->zPosition
-        );
-        
-        TileEntitySign* sign = dynamic_cast<TileEntitySign*>(tileEntity);
-        
-        if (sign != nullptr && sign->isEditable())
-        {
-            for (int i = 0; i < 4; i++)
-            {
-                sign->signText[i] = packet->signLines[i];
-            }
-            
-            sign->onInventoryChanged();
-        }
+        worldClient->deferSignUpdate(packet->xPosition, packet->yPosition,
+                                     packet->zPosition, packet->signLines);
+        return;
+    }
+
+    // Fallback for a handler without a WorldClient: keep the authoritative
+    // update even if the tile entity was restored with editable=false.
+    if (!mc->theWorld->blockExists(packet->xPosition, packet->yPosition, packet->zPosition))
+        return;
+
+    TileEntity* tileEntity = mc->theWorld->getBlockTileEntity(
+        packet->xPosition,
+        packet->yPosition,
+        packet->zPosition
+    );
+
+    TileEntitySign* sign = dynamic_cast<TileEntitySign*>(tileEntity);
+
+    if (sign != nullptr)
+    {
+        for (int i = 0; i < 4; i++)
+            sign->signText[i] = packet->signLines[i];
+
+        sign->onInventoryChanged();
     }
 }
 

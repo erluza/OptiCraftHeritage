@@ -13,6 +13,8 @@
 #include "EntityArrow.h"
 #include "EntityClientPlayerMP.h"
 #include "EntityPlayer.h"
+#include "TileEntity.h"
+#include "TileEntitySign.h"
 #include "IWorldAccess.h"
 #include "MCHash.h"
 #include "Minecraft.h"
@@ -94,6 +96,9 @@ WorldClient::WorldClient(NetClientHandler *queue, long_t seed, int_t dimension)
 	// small console heap.
 	deferredChunks.reserve(PLATFORM_MP_MAX_DEFERRED_CHUNKS);
 #endif
+	// Sign text can be queued before the bounded chunk cache promotes its
+	// column; the cap in deferSignUpdate() is the hard memory bound.
+	deferredSignUpdates.reserve(32);
 }
 
 WorldClient::WorldClient(NetClientHandler *queue, const WorldSettings &settings, int_t dimension, int_t difficulty)
@@ -175,6 +180,9 @@ void WorldClient::tick()
 	// the heap. Desktop compiles this out (its chunk map is unbounded).
 	trimClientChunkCache();
 #endif
+	// Packet130 may have arrived before its column was imported. Resolve the
+	// queued text now that this tick's promotions and direct imports are done.
+	applyDeferredSignUpdates();
 #if PLATFORM_MP_BOUNDED_CHUNK_CACHE && !PLATFORM_MP_DEFERRED_CHUNKS
 	// The trim above leaves holes the server will never repair (no chunk
 	// request packet exists in this protocol). Replay the compressed payload
@@ -215,6 +223,12 @@ void WorldClient::tick()
 				entitySpawnQueue.add(entity);
 		}
 	}
+
+#if PLATFORM_PS2
+	// Position packets can move a parked entity without ever promoting its
+	// column; enforce the retention ring and the queue cap once per tick.
+	prunePendingEntities();
+#endif
 
 #if PLATFORM_WII
 	Minecraft *minecraft = Minecraft::getMinecraft();
@@ -416,6 +430,74 @@ void WorldClient::finishDeferredChunkPacketBatch()
     enforceDeferredChunkBudget();
 }
 #endif
+
+void WorldClient::deferSignUpdate(int_t x, int_t y, int_t z, const jstring *lines)
+{
+	if (lines == nullptr)
+		return;
+
+	// A server sends Packet130 immediately after the Packet51 that carries the
+	// sign's column. The PS2 imports Packet51 later (deferred cache), so the
+	// old handler saw blockExists()==false and discarded the only copy of the
+	// text. Keep it until the column exists. Duplicate edits replace in place,
+	// and the cap is a hard bound for servers with many signs outside the
+	// resident window.
+	constexpr std::size_t MAX_DEFERRED_SIGNS = 256;
+	for (DeferredSignUpdate &update : deferredSignUpdates)
+	{
+		if (update.x == x && update.y == y && update.z == z)
+		{
+			for (int_t i = 0; i < 4; ++i)
+				update.text[i] = lines[i];
+			return;
+		}
+	}
+
+	if (deferredSignUpdates.size() >= MAX_DEFERRED_SIGNS)
+		deferredSignUpdates.erase(deferredSignUpdates.begin());
+
+	DeferredSignUpdate update;
+	update.x = x;
+	update.y = y;
+	update.z = z;
+	for (int_t i = 0; i < 4; ++i)
+		update.text[i] = lines[i];
+	deferredSignUpdates.push_back(std::move(update));
+}
+
+void WorldClient::applyDeferredSignUpdates()
+{
+	if (deferredSignUpdates.empty())
+		return;
+
+	for (auto it = deferredSignUpdates.begin(); it != deferredSignUpdates.end();)
+	{
+		// Retry until the column is resident. blockExists() is deliberately the
+		// same test the Packet130 handler used, so a sign queued from the wire
+		// becomes visible on the first tick after promotion.
+		if (!blockExists(it->x, it->y, it->z))
+		{
+			++it;
+			continue;
+		}
+
+		TileEntity *tileEntity = getBlockTileEntity(it->x, it->y, it->z);
+		TileEntitySign *sign = dynamic_cast<TileEntitySign *>(tileEntity);
+		if (sign != nullptr)
+		{
+			// editable is the local GUI ownership flag, not a wire-authority
+			// check. Signs restored from NBT start with editable=false; the
+			// server's Packet130 must still replace their lines.
+			for (int_t i = 0; i < 4; ++i)
+				sign->signText[i] = it->text[i];
+			sign->onInventoryChanged();
+		}
+		// Applied, or the block is no longer a sign: either way the queued
+		// packet has been resolved and must not be retried forever.
+		it = deferredSignUpdates.erase(it);
+	}
+}
+
 
 void WorldClient::deferBlockChange(int_t x, int_t y, int_t z, int_t blockId, int_t metadata)
 {
@@ -1375,32 +1457,129 @@ void WorldClient::detachEntityForWorldChange(Entity *entity)
 		entityHash->removeObject(entity->entityId);
 }
 
+#if PLATFORM_PS2
+void WorldClient::prunePendingEntities()
+{
+	if (entitySpawnQueue.size() == 0)
+		return;
+
+	Minecraft *minecraft = Minecraft::getMinecraft();
+	EntityPlayer *localPlayer = minecraft != nullptr ? minecraft->thePlayer : nullptr;
+	if (localPlayer == nullptr)
+		return;
+
+	// Do not sort with std::sort here: the PS2 GCC 15 reload pass ICEs on the
+	// comparison lambda for this small struct. The queue is capped at 96, so
+	// repeatedly selecting the farthest candidate is both tiny and predictable.
+	std::vector<Entity *> candidates;
+	candidates.reserve(entitySpawnQueue.size());
+	const double retention = PS2_MP_ENTITY_RETENTION_RADIUS_BLOCKS;
+	const double retentionSq = retention * retention;
+	for (Entity *entity : entitySpawnQueue.valuesInIterationOrder())
+	{
+		if (entity == nullptr || entity->isPlayer() || isActiveClientEntity(entity))
+			continue;
+		candidates.push_back(entity);
+	}
+
+	while (!candidates.empty())
+	{
+		Entity *victim = nullptr;
+		std::size_t victimIndex = 0;
+		double farthestSq = -1.0;
+		for (std::size_t i = 0; i < candidates.size(); ++i)
+		{
+			Entity *entity = candidates[i];
+			if (entity == nullptr)
+				continue;
+			const double dx = entity->posX - localPlayer->posX;
+			const double dz = entity->posZ - localPlayer->posZ;
+			const double distanceSq = dx * dx + dz * dz;
+			if (distanceSq > farthestSq)
+			{
+				farthestSq = distanceSq;
+				victim = entity;
+				victimIndex = i;
+			}
+		}
+
+		if (victim == nullptr)
+			break;
+		if (farthestSq <= retentionSq &&
+		    entitySpawnQueue.size() <= PS2_MP_MAX_PENDING_ENTITIES)
+			break;
+
+		// Retire the farthest first so a full queue always keeps the entities
+		// closest to the player. This is the same rule trimClientChunkCache
+		// uses for columns, but it also bounds a server that keeps announcing
+		// entities while their columns stay outside the resident window.
+		candidates[victimIndex] = nullptr;
+		if (getEntityByID(victim->entityId) == victim)
+			removeEntityFromWorld(victim->entityId);
+		else
+			setEntityDead(victim);
+	}
+}
+#endif
+
 void WorldClient::addEntityToWorld(int_t entityId, Entity *entity)
 {
-	if (Entity *oldEntity = getEntityByID(entityId)) setEntityDead(oldEntity);
+    if (entity == nullptr)
+        return;
 
-	// Assign the server ID before publishing the object; ownership sets use
-	// pointer identity, while entityHash remains the authoritative ID lookup.
-	entity->entityId = entityId;
-	knownEntities.add(entity);
-	const bool joined = entityJoinedWorld(entity);
-	if (!joined)
-	{
-		entitySpawnQueue.add(entity);
+    Entity *oldEntity = getEntityByID(entityId);
 #if PLATFORM_PS2
-		MC_LOG_DEBUG("net.entity", "spawn queued id=%d chunk=%d,%d pending=%zu known=%zu\n",
-			entityId, MathHelper::floor_double(entity->posX / 16.0),
-			MathHelper::floor_double(entity->posZ / 16.0), entitySpawnQueue.size(), knownEntities.size());
+    // Server entity tracking is 64 blocks wide even though the PS2 terrain
+    // window is 32/48. A busy server therefore announces every mob and item in
+    // that radius; the old code parked all of them in knownEntities /
+    // entitySpawnQueue until a destroy packet, which grew the heap without
+    // bound and never made them visible. Reject what the server will not
+    // resend while it remains inside tracking range, and let the per-tick
+    // prune enforce the count. Players are retained regardless: their models
+    // are the reason the distance cap exists and there are only max-players.
+    if (oldEntity == nullptr && !entity->isPlayer() && !isActiveClientEntity(entity))
+    {
+        Minecraft *minecraft = Minecraft::getMinecraft();
+        EntityPlayer *localPlayer = minecraft != nullptr ? minecraft->thePlayer : nullptr;
+        if (localPlayer != nullptr)
+        {
+            const double dx = entity->posX - localPlayer->posX;
+            const double dz = entity->posZ - localPlayer->posZ;
+            const double radius = PS2_MP_ENTITY_RETENTION_RADIUS_BLOCKS;
+            if (dx * dx + dz * dz > radius * radius)
+            {
+                delete entity;
+                return;
+            }
+        }
+    }
 #endif
-	}
-	else
-	{
+
+    if (oldEntity != nullptr)
+        setEntityDead(oldEntity);
+
+    // Assign the server ID before publishing the object; ownership sets use
+    // pointer identity, while entityHash remains the authoritative ID lookup.
+    entity->entityId = entityId;
+    knownEntities.add(entity);
+    const bool joined = entityJoinedWorld(entity);
+    if (!joined)
+    {
+        entitySpawnQueue.add(entity);
 #if PLATFORM_PS2
-		MC_LOG_DEBUG("net.entity", "spawn joined id=%d loaded=%zu known=%zu\n",
-			entityId, loadedEntityList.size(), knownEntities.size());
+        MC_LOG_DEBUG("net.entity", "spawn queued id=%d chunk=%d,%d pending=%zu known=%zu\n",
+            entityId, MathHelper::floor_double(entity->posX / 16.0),
+            MathHelper::floor_double(entity->posZ / 16.0), entitySpawnQueue.size(), knownEntities.size());
 #endif
-	}
-	entityHash->addKey(entityId, entity);
+    }
+    else
+    {
+#if PLATFORM_PS2
+        MC_LOG_DEBUG("net.entity", "spawn joined id=%d loaded=%zu known=%zu\n",
+            entityId, loadedEntityList.size(), knownEntities.size());
+#endif
+    }
+    entityHash->addKey(entityId, entity);
 }
 
 Entity *WorldClient::getEntityByID(int_t entityId)

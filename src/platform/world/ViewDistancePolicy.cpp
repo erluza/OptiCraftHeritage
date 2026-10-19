@@ -104,7 +104,18 @@ int_t platformViewDistanceVisibleRadius()
 #if PLATFORM_PS2
 	// The ladder rungs are 16 blocks apart, so the radius is the fine distance
 	// in chunks. Clamped by selectedFineBlocks(), i.e. always a valid rung.
-	return selectedFineBlocks() / 16;
+	int_t radius = selectedFineBlocks() / 16;
+	// A client can carry a high singleplayer rung into a server join. The
+	// multiplayer path adds the deferred compressed cache and pending network
+	// entities on top of the resident columns, so letting rungs 4-6 through
+	// here is what pushed a 32 MB console into bad_alloc while the initial
+	// Packet51 burst was still arriving. Clamp the whole pipeline (renderer
+	// grid, fog, cache and unload radii) to the multiplayer budget.
+	Minecraft *minecraft = Minecraft::getMinecraft();
+	if (minecraft != nullptr && minecraft->theWorld != nullptr &&
+	    minecraft->theWorld->multiplayerWorld && radius > PS2_MP_MAX_VIEW_DISTANCE_RADIUS)
+		radius = PS2_MP_MAX_VIEW_DISTANCE_RADIUS;
+	return radius;
 #else
 	return PLATFORM_VISIBLE_CHUNK_RADIUS;
 #endif

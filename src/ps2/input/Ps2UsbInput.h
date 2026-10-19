@@ -39,9 +39,20 @@ namespace Ps2UsbInput
 
     // Per frame, from Ps2Input::poll. inMenu is true while a GUI screen is
     // open and specializedMenuNavigation for the screens that read latched pad
-    // presses (see above), where both devices act as a virtual pad. Never
+    // presses (see above). Those screens normally turn both devices into a
+    // virtual pad; once the USB mouse takes ownership the mapper switches them
+    // to the pointer path until a pad press or nav key hands them back. Never
     // blocks on the devices and is a no-op until the init thread has finished.
     void poll(bool inMenu, bool specializedMenuNavigation);
+
+    // Menu input ownership. The PS2 front end starts in pad mode; moving or
+    // clicking the USB mouse hands the menu to the pointer, and any real pad
+    // button press hands it back. This is the same last-device-wins rule the
+    // Wii uses, exposed so the mapper and GuiScreen can agree on one owner for
+    // the whole frame. Returns false when no mouse was detected at boot.
+    bool menuPointerActive();
+    void notifyMenuPointerActivity();
+    void notifyMenuPadActivity();
 
     // True while a real key press arrived within the last `windowMs`
     // milliseconds. VirtualKeyboard uses it to let a physical keyboard own the

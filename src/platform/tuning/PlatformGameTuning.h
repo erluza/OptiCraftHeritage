@@ -112,6 +112,7 @@
 #  define PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR PS2_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR
 #  define PLATFORM_LIMIT_ENTITY_RENDER_DISTANCE           1
 #  define PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS            PS2_ENTITY_RENDER_RADIUS_BLOCKS
+#  define PLATFORM_PLAYER_RENDER_RADIUS_BLOCKS            PS2_PLAYER_RENDER_RADIUS_BLOCKS
 // EntityCulling-style occlusion culling for the entity pass (see
 // platform/world/EntityOcclusionCache.h). The PS2's animated-model
 // submission is expensive enough that skipping mobs hidden behind
@@ -373,6 +374,7 @@
 #  define PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR 1
 #  define PLATFORM_LIMIT_ENTITY_RENDER_DISTANCE           (PLATFORM_PC_LEGACY ? PC_LEGACY_LIMIT_ENTITY_RENDER_DISTANCE : (PLATFORM_PSP ? 1 : 0))
 #  define PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS            (PLATFORM_PC_LEGACY ? PC_LEGACY_ENTITY_RENDER_RADIUS_BLOCKS : (PLATFORM_PSP ? 32.0f : 1.0e9f))
+#  define PLATFORM_PLAYER_RENDER_RADIUS_BLOCKS            PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS
 // EntityCulling-style occlusion culling for the entity pass (see
 // platform/world/EntityOcclusionCache.h). Modern desktop ships it on; the
 // legacy PC profile keeps it off until it gets its own hardware pass, so
