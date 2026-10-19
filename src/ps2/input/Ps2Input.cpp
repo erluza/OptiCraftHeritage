@@ -18,9 +18,9 @@ bool waitUntilReady() { return Ps2PadRuntime::waitUntilReady(); }
 void poll(bool inMenu, bool specializedMenuNavigation)
 {
     Ps2PadRuntime::poll();
-    // Feed the USB devices before the mapper so their events and the menu
-    // cursor land in the same frame as the pad's.
-    Ps2UsbInput::poll(inMenu);
+    // Feed the USB devices before the mapper so their events, the menu cursor
+    // and the virtual-pad latches land in the same frame as the pad's.
+    Ps2UsbInput::poll(inMenu, specializedMenuNavigation);
     Ps2InputMapper::update(inMenu, specializedMenuNavigation);
 }
 void setMenuCursor(int x, int y) { Ps2Pointer::setPosition(x, y); }

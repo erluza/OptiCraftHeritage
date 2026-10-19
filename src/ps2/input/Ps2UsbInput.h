@@ -20,6 +20,14 @@
 // camera delta stream, so nothing has to arbitrate between the devices; the
 // newest movement simply wins.
 //
+// The pad-driven screens (legacy UI: main menu, pause, options...) ignore both
+// key events and the pointer and read latched pad presses instead, so there
+// both devices become a virtual pad -- keyboard arrows/WASD move, Enter or
+// Space confirms, Esc goes back, Page Up/Down change pages, and the mouse
+// wheel scrolls, its left button confirms and its right one goes back -- using
+// the same latch the stick feeds. Text fields and Controls rebinds keep the
+// devices fully theirs.
+//
 // Every failure mode degrades silently into "pad only": missing IRX files, a
 // failed RPC bind, or no device plugged in at all.
 namespace Ps2UsbInput
@@ -29,14 +37,26 @@ namespace Ps2UsbInput
     // Ps2Input::initialize().
     void initialize();
 
-    // Per frame, from Ps2Input::poll. Never blocks on the devices and is a
-    // no-op until the init thread has finished.
-    void poll(bool inMenu);
+    // Per frame, from Ps2Input::poll. inMenu is true while a GUI screen is
+    // open and specializedMenuNavigation for the screens that read latched pad
+    // presses (see above), where both devices act as a virtual pad. Never
+    // blocks on the devices and is a no-op until the init thread has finished.
+    void poll(bool inMenu, bool specializedMenuNavigation);
 
     // True while a real key press arrived within the last `windowMs`
     // milliseconds. VirtualKeyboard uses it to let a physical keyboard own the
     // focused field without the on-screen panel covering the screen.
     bool keyboardTypedWithin(int windowMs);
+
+    // Boot prompts (the save-location and format screens shown before the game
+    // loop): the keyboard and mouse act as a virtual pad there too -- arrows,
+    // A/D and the wheel choose, Enter/Space and the left click confirm, Esc
+    // cancels, Tab toggles the language. Returns the PS2_PAD_* buttons pressed
+    // since the last call. Only reports devices the init thread already
+    // brought up: it never loads or binds the drivers itself, so it cannot
+    // race the init thread or the asset resolution. Nothing is sent to the
+    // game's key or mouse queues.
+    unsigned short pollBootButtons();
 }
 
 #endif // PS2_PLATFORM

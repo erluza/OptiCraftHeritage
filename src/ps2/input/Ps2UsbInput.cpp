@@ -6,6 +6,7 @@
 #include "platform/Input.h"
 #include "platform/Log.h"
 #include "ps2/input/Ps2InputMapper.h"
+#include "ps2/input/Ps2PadState.h"
 #include "ps2/input/Ps2Pointer.h"
 #include "ps2/storage/assets/Ps2Assets.h"
 #include "ps2/system/Ps2IrxLoader.h"
@@ -42,6 +43,7 @@ u8 s_initStack[8192] __attribute__((aligned(16)));
 // mask turns the driver's button state into press/release events.
 int s_lastKeyDownMs = -1;
 int s_prevButtons = 0;
+bool s_specializedMenu = false; // poll(): the open screen reads latched pad presses
 
 // ---------------------------------------------------------------------------
 // HID usage -> LWJGL key + US-layout characters. The PS2 driver hands the raw
@@ -204,6 +206,7 @@ struct HeldKey
     u8  hid;
     const HidKey* map;
     int nextRepeatMs;
+    unsigned short padButton; // non-zero: this entry repeats as a virtual pad press
 };
 
 const int kHeldCap = 16;
@@ -215,6 +218,7 @@ int s_heldCount = 0;
 // still held -- the same behaviour GuiTextField gets from GLFW on the PC.
 const int kRepeatDelayMs = 400;
 const int kRepeatIntervalMs = 60;
+const int kNavRepeatIntervalMs = 120; // held virtual-pad direction, like the stick's menu repeat
 
 bool keyRepeats(const HidKey& entry)
 {
@@ -298,6 +302,41 @@ int keyCodeForAction(Action action)
     return binding != nullptr ? binding->keyCode : 0;
 }
 
+// ---------------------------------------------------------------------------
+// Virtual pad for the pad-driven screens (legacy UI main menu, pause, options):
+// they read latched pad presses -- the store ps2PadLatchPressed feeds and
+// platformTextInputSnapshot() consumes -- and ignore key events and the
+// pointer, so there the keyboard and the mouse latch into that same store.
+// Text fields (on-screen keyboard) and Controls rebinds are excluded: those
+// want the raw keys.
+// ---------------------------------------------------------------------------
+bool navPadMode(bool inMenu)
+{
+    return inMenu && s_specializedMenu &&
+           !platformTextInputExclusive() && !platformPadRebindExclusive();
+}
+
+unsigned short navButtonForHid(u8 hid)
+{
+    switch (hid)
+    {
+    case 0x52: case 0x1A: return PS2_PAD_UP;      // Up arrow, W
+    case 0x51: case 0x16: return PS2_PAD_DOWN;    // Down arrow, S
+    case 0x50: case 0x04: return PS2_PAD_LEFT;    // Left arrow, A
+    case 0x4F: case 0x07: return PS2_PAD_RIGHT;   // Right arrow, D
+    case 0x28: case 0x58: case 0x2C: return PS2_PAD_CROSS; // Enter, keypad Enter, Space
+    case 0x29: return PS2_PAD_CIRCLE;             // Esc = back
+    case 0x4B: return PS2_PAD_L1;                 // Page Up = previous page/tab
+    case 0x4E: return PS2_PAD_R1;                 // Page Down = next page/tab
+    default: return 0;
+    }
+}
+
+bool isNavDirection(unsigned short button)
+{
+    return (button & (PS2_PAD_UP | PS2_PAD_DOWN | PS2_PAD_LEFT | PS2_PAD_RIGHT)) != 0;
+}
+
 void pushKeyTap(int lwjglKey)
 {
     lwjgl::Keyboard::detail::pushKey(lwjglKey, true);
@@ -313,6 +352,10 @@ void onKeyboardDown(const HidKey& entry, bool inMenu)
     for (int i = 0; i < s_heldCount; ++i)
         if (s_held[i].hid == entry.hid)
             return;
+    // Swallowed keys emit no event of their own, so a second down carries
+    // nothing new either (T, and the virtual-pad keys below).
+    if (s_swallowed[entry.hid])
+        return;
 
     // Walking around, T opens the chat. The key is swallowed whole -- no key
     // or char event, and its release is dropped as well -- so the letter does
@@ -341,6 +384,27 @@ void onKeyboardDown(const HidKey& entry, bool inMenu)
         }
     }
 
+    // Pad-driven screens: latch the press a d-pad/confirm/back would send and
+    // swallow the key whole, release included.
+    if (navPadMode(inMenu) && !ctrlOrAltHeld())
+    {
+        const unsigned short button = navButtonForHid(entry.hid);
+        if (button != 0)
+        {
+            ps2PadLatchPressed(platformMenuPad(), button);
+            s_swallowed[entry.hid] = 1;
+            if (isNavDirection(button) && s_heldCount < kHeldCap)
+            {
+                s_held[s_heldCount].hid = entry.hid;
+                s_held[s_heldCount].map = &entry;
+                s_held[s_heldCount].nextRepeatMs = consoleInputNowMs() + kRepeatDelayMs;
+                s_held[s_heldCount].padButton = button;
+                ++s_heldCount;
+            }
+            return;
+        }
+    }
+
     lwjgl::Keyboard::detail::pushKey(entry.lwjglKey, true);
     const int ch = keyCharacter(entry);
     if (ch != 0)
@@ -351,6 +415,7 @@ void onKeyboardDown(const HidKey& entry, bool inMenu)
         s_held[s_heldCount].hid = entry.hid;
         s_held[s_heldCount].map = &entry;
         s_held[s_heldCount].nextRepeatMs = consoleInputNowMs() + kRepeatDelayMs;
+        s_held[s_heldCount].padButton = 0;
         ++s_heldCount;
     }
 }
@@ -427,6 +492,15 @@ void pollKeyboard(bool inMenu)
         {
             if (now < s_held[i].nextRepeatMs)
                 continue;
+            if (s_held[i].padButton != 0)
+            {
+                // A held virtual-pad direction repeats as pad presses, like
+                // holding the d-pad; the stick's menu repeat cadence applies.
+                if (navPadMode(inMenu))
+                    ps2PadLatchPressed(platformMenuPad(), s_held[i].padButton);
+                s_held[i].nextRepeatMs = now + kNavRepeatIntervalMs;
+                continue;
+            }
             s_held[i].nextRepeatMs = now + kRepeatIntervalMs;
             const int ch = keyCharacter(*s_held[i].map);
             if (ch != 0)
@@ -484,6 +558,25 @@ void pollMouse(bool inMenu)
                      dx, dy, wheel, (unsigned)data.buttons);
     }
 
+    // Pad-driven screens: the mouse is a virtual pad there too, because those
+    // screens ignore the pointer and its click/wheel events. Press edges latch
+    // confirm/back and the wheel moves the selection, the same store the stick
+    // feeds; the edge state stays current so returning to a pointer screen
+    // cannot replay a press that happened here.
+    if (navPadMode(inMenu))
+    {
+        const int pressedNow = buttons & ~s_prevButtons;
+        unsigned short latch = 0;
+        if (pressedNow & PS2MOUSE_BTN1) latch |= PS2_PAD_CROSS;
+        if (pressedNow & PS2MOUSE_BTN2) latch |= PS2_PAD_CIRCLE;
+        if (wheel != 0)
+            latch |= (wheel * kWheelSign > 0) ? PS2_PAD_UP : PS2_PAD_DOWN;
+        if (latch != 0)
+            ps2PadLatchPressed(platformMenuPad(), latch);
+        s_prevButtons = buttons;
+        return;
+    }
+
     const int changed = buttons ^ s_prevButtons;
     s_prevButtons = buttons;
 
@@ -525,6 +618,28 @@ void pollMouse(bool inMenu)
             for (int i = 0; i < notches; ++i)
                 lwjgl::Mouse::detail::pushWheel(direction, 0, 0);
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Boot prompts (save-location, format): they run before the frame loop, read
+// the pad directly and show their own hints, so the keyboard and mouse act as
+// a virtual pad there -- left/right or the wheel choose, Enter/Space or the
+// left click confirms, Esc cancels, Tab toggles the language. Read-only on
+// purpose: the init thread owns the driver loads, so this runs on the boot
+// thread and just consumes what the devices report once they are up. Nothing
+// reaches the game's key or mouse queues.
+// ---------------------------------------------------------------------------
+unsigned short bootButtonForHid(u8 hid)
+{
+    switch (hid)
+    {
+    case 0x50: case 0x04: return PS2_PAD_LEFT;     // Left arrow, A
+    case 0x4F: case 0x07: return PS2_PAD_RIGHT;    // Right arrow, D
+    case 0x28: case 0x58: case 0x2C: return PS2_PAD_CROSS; // Enter, keypad Enter, Space
+    case 0x29: return PS2_PAD_CIRCLE;              // Esc
+    case 0x2B: return PS2_PAD_SELECT;              // Tab = language toggle
+    default: return 0;
     }
 }
 
@@ -627,12 +742,63 @@ void initialize()
     }
 }
 
-void poll(bool inMenu)
+void poll(bool inMenu, bool specializedMenuNavigation)
 {
+    s_specializedMenu = specializedMenuNavigation;
     if (s_kbdReady)
         pollKeyboard(inMenu);
     if (s_mouseReady)
         pollMouse(inMenu);
+}
+
+unsigned short pollBootButtons()
+{
+    unsigned short out = 0;
+
+    if (s_kbdReady)
+    {
+        kbd_rawkey key = {};
+        for (int guard = 0; guard < 32; ++guard)
+        {
+            if (PS2KbdReadRaw(&key) <= 0)
+                break;
+            const bool down = key.state == PS2KBD_RAWKEY_DOWN || key.state == 1;
+            if (key.key >= 0xE0 && key.key <= 0xE7)
+            {
+                const int bit = 1 << (key.key - 0xE0);
+                if (down)
+                    s_mods |= bit;
+                else
+                    s_mods &= ~bit;
+                continue;
+            }
+            const unsigned short button = bootButtonForHid((u8)key.key);
+            if (button == 0)
+                continue;
+            // The press was consumed here: swallow its release too, so the
+            // game never sees a key-up with no matching key-down.
+            s_swallowed[key.key & 0xFF] = down ? 1 : 0;
+            if (down)
+                out |= button;
+        }
+    }
+
+    if (s_mouseReady)
+    {
+        PS2MouseData data = {};
+        if (PS2MouseRead(&data) > 0)
+        {
+            const int buttons = (int)(data.buttons & (PS2MOUSE_BTN1 | PS2MOUSE_BTN2 | PS2MOUSE_BTN3));
+            if ((buttons & PS2MOUSE_BTN1) && !(s_prevButtons & PS2MOUSE_BTN1))
+                out |= PS2_PAD_CROSS;
+            const int wheel = (int)data.wheel;
+            if (wheel != 0)
+                out |= (wheel * kWheelSign > 0) ? PS2_PAD_LEFT : PS2_PAD_RIGHT;
+            s_prevButtons = buttons;
+        }
+    }
+
+    return out;
 }
 
 bool keyboardTypedWithin(int windowMs)

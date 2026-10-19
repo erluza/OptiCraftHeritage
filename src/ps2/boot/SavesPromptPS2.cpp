@@ -2,6 +2,7 @@
 
 #include "ps2/boot/SavesPromptPS2.h"
 #include "ps2/boot/Ps2BootRenderer.h"
+#include "ps2/input/Ps2UsbInput.h"
 #include "ps2/storage/save/McSavePS2.h"
 #include "ps2/storage/save/MassSavePS2.h"
 
@@ -49,14 +50,20 @@ static u16 s_sp_prev = 0xFFFF;
 static void sp_pad_flush() { s_sp_prev = 0xFFFF; }
 
 static u16 sp_pad_just() {
+    u16 just = 0;
     int st = padGetState(0, 0);
-    if (st == PAD_STATE_DISCONN || st == PAD_STATE_ERROR) return 0;
-    struct padButtonStatus pad = {};
-    if (!padRead(0, 0, &pad)) return 0;
-    if (pad.mode == 0 || pad.btns == 0x0000) return 0;
-    u16 held = (u16)(0xFFFF ^ pad.btns);
-    u16 just = held & ~s_sp_prev;
-    s_sp_prev = held;
+    if (st != PAD_STATE_DISCONN && st != PAD_STATE_ERROR) {
+        struct padButtonStatus pad = {};
+        if (padRead(0, 0, &pad) && pad.mode != 0 && pad.btns != 0x0000) {
+            u16 held = (u16)(0xFFFF ^ pad.btns);
+            just = held & ~s_sp_prev;
+            s_sp_prev = held;
+        }
+    }
+    // The USB keyboard and mouse act as a virtual pad here too, so the prompt
+    // answers to them without a controller; Ps2UsbInput only reports once its
+    // init thread brought the drivers up (it never loads them from here).
+    just |= Ps2UsbInput::pollBootButtons();
     return just;
 }
 
