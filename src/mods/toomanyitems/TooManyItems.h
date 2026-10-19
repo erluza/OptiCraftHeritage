@@ -29,7 +29,7 @@ public:
     static void updateInput(GuiContainer *gui);
 
     // Cheats y Utilidades
-    static void setTime(World *world, int64_t time);
+    static void setTime(World *world, long_t time);
     static void toggleRain(World *world);
     static void toggleCreative(Minecraft *mc);
     static void healPlayer(EntityPlayer *player);
