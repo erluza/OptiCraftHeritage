@@ -23,6 +23,7 @@ protected:
 	virtual void elementClicked(int_t index, bool doubleClicked) = 0;
 	virtual bool isSelected(int_t index) = 0;
 	virtual int_t getContentHeight();
+	virtual bool shouldDrawBackgroundTexture() const;
 	virtual void drawBackground() = 0;
 	virtual void drawSlot(int_t index, int_t x, int_t y, int_t height, Tessellator *tess) = 0;
 	virtual void drawHeader(int_t x, int_t y, Tessellator *tess);

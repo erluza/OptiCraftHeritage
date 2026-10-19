@@ -19,6 +19,7 @@ public:
 protected:
 	void elementClicked(int_t index, bool doubleClicked) override;
 	bool isSelected(int_t index) override;
+	bool shouldDrawBackgroundTexture() const override { return false; }
 	void drawBackground() override;
 
 	void drawHeader(int_t x, int_t y, Tessellator *tess) override;

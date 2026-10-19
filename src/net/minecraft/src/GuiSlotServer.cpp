@@ -5,6 +5,7 @@
 #include "FontRenderer.h"
 #include "GuiButton.h"
 #include "GuiMultiplayer.h"
+#include "GameSettings.h"
 #include "Minecraft.h"
 #include "RenderEngine.h"
 #include "ServerNBTStorage.h"
@@ -42,9 +43,16 @@ int_t GuiSlotServer::getContentHeight()
     return getSize() * 36;
 }
 
+bool GuiSlotServer::shouldDrawBackgroundTexture() const
+{
+    Minecraft *minecraft = parentGui != nullptr ? parentGui->getMinecraft() : nullptr;
+    return minecraft == nullptr || minecraft->gameSettings == nullptr || !minecraft->gameSettings->legacyUI;
+}
+
 void GuiSlotServer::drawBackground()
 {
-    if (parentGui != nullptr)
+    Minecraft *minecraft = parentGui != nullptr ? parentGui->getMinecraft() : nullptr;
+    if (parentGui != nullptr && (minecraft == nullptr || minecraft->gameSettings == nullptr || !minecraft->gameSettings->legacyUI))
         parentGui->drawDefaultBackground();
 }
 

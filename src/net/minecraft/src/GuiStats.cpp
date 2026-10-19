@@ -17,6 +17,7 @@
 #include "ItemStack.h"
 #include "Minecraft.h"
 #include "platform/RenderAPI.h"
+#include "legacy/LegacyPauseStyle.h"
 
 RenderItem *GuiStats::field_27153_j = new RenderItem();
 
@@ -106,6 +107,15 @@ void GuiStats::drawScreen(int_t i, int_t j, float_t f)
 	field_27155_p->drawScreen(i, j, f);
 	drawCenteredString(fontRenderer, field_27154_i, width / 2, 20, 0xffffff);
 	GuiScreen::drawScreen(i, j, f);
+}
+
+
+void GuiStats::drawStatisticsBackground()
+{
+	if (mc != nullptr && mc->theWorld != nullptr)
+		drawGradientRect(0, 0, width, height, legacyPauseOverlayTopColor(), legacyPauseOverlayBottomColor());
+	else
+		drawDefaultBackground();
 }
 
 void GuiStats::renderItemInSlot(int_t x, int_t y, int_t itemId)

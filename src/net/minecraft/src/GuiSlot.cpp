@@ -46,6 +46,11 @@ int_t GuiSlot::getContentHeight()
 	return getSize() * posZ + headerPadding;
 }
 
+bool GuiSlot::shouldDrawBackgroundTexture() const
+{
+	return true;
+}
+
 void GuiSlot::drawHeader(int_t x, int_t y, Tessellator *tess)
 {
 }
@@ -183,28 +188,39 @@ void GuiSlot::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 	renderDisable(RenderCapability::Lighting);
 	renderDisable(RenderCapability::Fog);
 	Tessellator *tess = &Tessellator::instance;
-	renderBindTexture(mc->renderEngine->getTexture("/gui/background.png"));
-	renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-	float_t f = 32.0f;
-	tess->startDrawingQuads();
-	tess->setColorOpaque_I(0x202020);
-	tess->addVertexWithUV(left, bottom, 0.0, (float_t)left  / f, (float_t)(bottom + (int_t)amountScrolled) / f);
-	tess->addVertexWithUV(right, bottom, 0.0, (float_t)right / f, (float_t)(bottom + (int_t)amountScrolled) / f);
-	tess->addVertexWithUV(right, top,    0.0, (float_t)right / f, (float_t)(top    + (int_t)amountScrolled) / f);
-	tess->addVertexWithUV(left, top,     0.0, (float_t)left  / f, (float_t)(top    + (int_t)amountScrolled) / f);
-	tess->draw();
+	if (shouldDrawBackgroundTexture())
+	{
+		renderBindTexture(mc->renderEngine->getTexture("/gui/background.png"));
+		renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+		float_t f = 32.0f;
+		tess->startDrawingQuads();
+		tess->setColorOpaque_I(0x202020);
+		tess->addVertexWithUV(left, bottom, 0.0, (float_t)left  / f, (float_t)(bottom + (int_t)amountScrolled) / f);
+		tess->addVertexWithUV(right, bottom, 0.0, (float_t)right / f, (float_t)(bottom + (int_t)amountScrolled) / f);
+		tess->addVertexWithUV(right, top,    0.0, (float_t)right / f, (float_t)(top    + (int_t)amountScrolled) / f);
+		tess->addVertexWithUV(left, top,     0.0, (float_t)left  / f, (float_t)(top    + (int_t)amountScrolled) / f);
+		tess->draw();
+	}
 
 	int_t contentX = width / 2 - 92 - 16;
 	int_t contentY = (top + 4) - (int_t)amountScrolled;
+	const bool clipContent = !shouldDrawBackgroundTexture();
 
-	if (hasHeader)
+	if (hasHeader && (!clipContent || (contentY >= top && contentY + headerPadding <= bottom)))
 		drawHeader(contentX, contentY, tess);
 
 	for (int_t i = 0; i < size; i++)
 	{
 		int_t slotY = contentY + i * posZ + headerPadding;
 		int_t slotH = posZ - 4;
-		if (slotY > bottom || slotY + slotH < top) continue;
+		if (clipContent)
+		{
+			if (slotY < top || slotY + posZ > bottom) continue;
+		}
+		else if (slotY > bottom || slotY + slotH < top)
+		{
+			continue;
+		}
 
 		if (showSelectionBox && isSelected(i))
 		{
@@ -231,34 +247,42 @@ void GuiSlot::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 
 	renderDisable(RenderCapability::DepthTest);
 	int_t pad = 4;
-	overlayBackground(0, top, 255, 255);
-	overlayBackground(bottom, height, 255, 255);
+	if (shouldDrawBackgroundTexture())
+	{
+		overlayBackground(0, top, 255, 255);
+		overlayBackground(bottom, height, 255, 255);
+	}
 
-	renderEnable(RenderCapability::Blend);
-	renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
-	renderDisable(RenderCapability::AlphaTest);
-	renderShadeModel(RenderShadeModel::Smooth);
-	renderDisable(RenderCapability::Texture2D);
-	tess->startDrawingQuads();
-	tess->setColorRGBA_I(0x000000, 0);
-	tess->addVertexWithUV(left,  top + pad, 0.0, 0.0, 1.0);
-	tess->addVertexWithUV(right, top + pad, 0.0, 1.0, 1.0);
-	tess->setColorRGBA_I(0x000000, 255);
-	tess->addVertexWithUV(right, top,       0.0, 1.0, 0.0);
-	tess->addVertexWithUV(left,  top,       0.0, 0.0, 0.0);
-	tess->draw();
-	tess->startDrawingQuads();
-	tess->setColorRGBA_I(0x000000, 255);
-	tess->addVertexWithUV(left,  bottom,       0.0, 0.0, 1.0);
-	tess->addVertexWithUV(right, bottom,       0.0, 1.0, 1.0);
-	tess->setColorRGBA_I(0x000000, 0);
-	tess->addVertexWithUV(right, bottom - pad, 0.0, 1.0, 0.0);
-	tess->addVertexWithUV(left,  bottom - pad, 0.0, 0.0, 0.0);
-	tess->draw();
+	if (shouldDrawBackgroundTexture())
+	{
+		renderEnable(RenderCapability::Blend);
+		renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
+		renderDisable(RenderCapability::AlphaTest);
+		renderShadeModel(RenderShadeModel::Smooth);
+		renderDisable(RenderCapability::Texture2D);
+		tess->startDrawingQuads();
+		tess->setColorRGBA_I(0x000000, 0);
+		tess->addVertexWithUV(left,  top + pad, 0.0, 0.0, 1.0);
+		tess->addVertexWithUV(right, top + pad, 0.0, 1.0, 1.0);
+		tess->setColorRGBA_I(0x000000, 255);
+		tess->addVertexWithUV(right, top,       0.0, 1.0, 0.0);
+		tess->addVertexWithUV(left,  top,       0.0, 0.0, 0.0);
+		tess->draw();
+		tess->startDrawingQuads();
+		tess->setColorRGBA_I(0x000000, 255);
+		tess->addVertexWithUV(left,  bottom,       0.0, 0.0, 1.0);
+		tess->addVertexWithUV(right, bottom,       0.0, 1.0, 1.0);
+		tess->setColorRGBA_I(0x000000, 0);
+		tess->addVertexWithUV(right, bottom - pad, 0.0, 1.0, 0.0);
+		tess->addVertexWithUV(left,  bottom - pad, 0.0, 0.0, 0.0);
+		tess->draw();
+	}
 
 	int_t maxScroll = getContentHeight() - (bottom - top - 4);
 	if (maxScroll > 0)
 	{
+		if (!shouldDrawBackgroundTexture())
+			renderDisable(RenderCapability::Texture2D);
 		int_t thumbH = ((bottom - top) * (bottom - top)) / getContentHeight();
 		if (thumbH < 32) thumbH = 32;
 		if (thumbH > bottom - top - 8) thumbH = bottom - top - 8;
