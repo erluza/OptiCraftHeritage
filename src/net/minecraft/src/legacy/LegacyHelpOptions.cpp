@@ -11,6 +11,7 @@
 #include "LegacyVideoOptions.h"
 #include "LegacyViewOptions.h"
 #include "net/minecraft/src/GameSettings.h"
+#include "net/minecraft/src/GuiPlayerSettings.h"
 #include "net/minecraft/src/Minecraft.h"
 
 namespace
@@ -19,11 +20,14 @@ enum LegacyHelpButtonId
 {
     BUTTON_VIDEO = 100,
     BUTTON_CONTROLS = 101,
-    BUTTON_LANGUAGE = 102,
-    BUTTON_HERITAGE = 103,
-    BUTTON_VIEW = 104,
+    BUTTON_PLAYER_SETTINGS = 102,
+    BUTTON_LANGUAGE = 103,
+    BUTTON_HERITAGE = 104,
+    BUTTON_VIEW = 105,
     BUTTON_BACK = 200
 };
+
+constexpr int_t LEGACY_HELP_BUTTON_COUNT = 7;
 }
 
 LegacyHelpOptions::LegacyHelpOptions(GuiScreen *parent, GameSettings *settingsValue,
@@ -34,12 +38,13 @@ LegacyHelpOptions::LegacyHelpOptions(GuiScreen *parent, GameSettings *settingsVa
 
 void LegacyHelpOptions::initGui()
 {
-    configureLegacyLayout(6, false);
-    const LegacyMainMenuLayout layout = legacyMainMenuLayout(width, height, 6);
+    configureLegacyLayout(LEGACY_HELP_BUTTON_COUNT, false);
+    const LegacyMainMenuLayout layout = legacyMainMenuLayout(width, height, LEGACY_HELP_BUTTON_COUNT);
     const int_t stride = layout.buttonHeight + layout.buttonSpacing;
     const std::string labels[] = {
         uiText("Video"),
         uiText("Controls"),
+        uiText("Player Settings"),
         uiText("Language"),
         uiText("OptiCraft Options"),
         uiText("Camera & View"),
@@ -48,13 +53,14 @@ void LegacyHelpOptions::initGui()
     const int_t ids[] = {
         BUTTON_VIDEO,
         BUTTON_CONTROLS,
+        BUTTON_PLAYER_SETTINGS,
         BUTTON_LANGUAGE,
         BUTTON_HERITAGE,
         BUTTON_VIEW,
         BUTTON_BACK
     };
 
-    for (int_t i = 0; i < 6; ++i)
+    for (int_t i = 0; i < LEGACY_HELP_BUTTON_COUNT; ++i)
     {
         controlList.push_back(new LegacyGuiButton(ids[i], layout.buttonX,
             layout.firstButtonY + i * stride, layout.buttonWidth, layout.buttonHeight, labels[i]));
@@ -78,6 +84,9 @@ void LegacyHelpOptions::actionPerformed(GuiButton *button)
 #else
         mc->displayGuiScreen(new LegacyControlsScreen(this, settings, backgroundMode));
 #endif
+        return;
+    case BUTTON_PLAYER_SETTINGS:
+        mc->displayGuiScreen(new GuiPlayerSettings(this, settings));
         return;
     case BUTTON_LANGUAGE:
         mc->displayGuiScreen(new LegacyLanguageOptions(this, settings, backgroundMode));

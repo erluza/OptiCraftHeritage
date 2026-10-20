@@ -6,13 +6,9 @@
 #include "java/BufferedImage.h"
 #include "ControlIcon.h"
 #include "GuiButton.h"
-#include "GuiButtonLanguage.h"
-#include "GuiLanguage.h"
 #include "GuiOptions.h"
-#include "GuiPlayerSettings.h"
 #include "legacy/LegacyHelpOptions.h"
 #include "legacy/LegacyGuiButton.h"
-#include "legacy/LegacyLanguageOptions.h"
 #include "GuiSelectWorld.h"
 #include "GuiMultiplayer.h"
 #include "GuiMultiplayerLoading.h"
@@ -373,11 +369,6 @@ void GuiMainMenu::initGui()
     // Below the options row: the legacy column is this port's real menu on
     // the 3DS, so this Java-style row only has to exist and fit the panel.
     controlList.push_back(new GuiButton(7, width / 2 - 100, y + 120, uiText("QR Download")));
-#else
-    // The same title-screen identity entry the legacy column shows; the 3DS
-    // panel uses the row for QR Download and reaches Player Settings through
-    // the legacy column instead.
-    controlList.push_back(new GuiButton(8, width / 2 - 100, y + 120, uiText("Player Settings")));
 #endif
 
     if (mc->hideQuitButton)
@@ -390,7 +381,6 @@ void GuiMainMenu::initGui()
         controlList.push_back(new GuiButton(4, width / 2 + 2, y + 96, 98, 20, tr->translateKey("menu.quit")));
     }
 
-    controlList.push_back(new GuiButtonLanguage(5, width / 2 - 124, y + 96));
 #if !PLATFORM_PS2
     if (mc->session == nullptr && multiplayerButton != nullptr)
         multiplayerButton->enabled = false;
@@ -417,13 +407,6 @@ void GuiMainMenu::actionPerformed(GuiButton *button)
         else
             mc->displayGuiScreen(new GuiOptions(this, mc->gameSettings));
     }
-    if (button->id == 5)
-    {
-        if (mc->gameSettings != nullptr && mc->gameSettings->legacyUI)
-            mc->displayGuiScreen(new LegacyLanguageOptions(this, mc->gameSettings));
-        else
-            mc->displayGuiScreen(new GuiLanguage(this, mc->gameSettings));
-    }
     if (button->id == 1)
     {
         if (mc->gameSettings != nullptr && mc->gameSettings->legacyUI)
@@ -434,11 +417,6 @@ void GuiMainMenu::actionPerformed(GuiButton *button)
 #if !PLATFORM_PSP
     if (button->id == 2) mc->displayGuiScreen(new GuiMultiplayerLoading(this));
 #endif
-    if (button->id == 8)
-    {
-        if (mc->gameSettings != nullptr)
-            mc->displayGuiScreen(new GuiPlayerSettings(this, mc->gameSettings));
-    }
     if (button->id == 3) mc->displayGuiScreen(new GuiMods(this));
     if (button->id == 6) mc->displayGuiScreen(new GuiSkinSelector(this));
 #if PLATFORM_3DS
@@ -813,6 +791,13 @@ void GuiMainMenu::drawTitleArt(int_t mouseX, int_t mouseY, float_t partialTick)
 // bottom panel).
 void GuiMainMenu::drawMenuFooter(bool legacyUi, int_t mouseX, int_t mouseY, float_t partialTick)
 {
+    // Draw the column before the hint row. The buttons own the lower part of
+    // the legacy canvas, and the hint strip must stay readable above them even
+    // on a short screen where the two bands meet.
+    if (legacyUi)
+        syncLegacySelection();
+    GuiScreen::drawScreen(mouseX, mouseY, partialTick);
+
     if (!legacyUi)
     {
         drawString(fontRenderer, MENU_VERSION_LABEL, 2, height - 10, 0xffffff);
@@ -821,7 +806,6 @@ void GuiMainMenu::drawMenuFooter(bool legacyUi, int_t mouseX, int_t mouseY, floa
     }
     else
     {
-        syncLegacySelection();
         drawLegacyMenuHints(mc, width, height, false);
 #if PLATFORM_PS2
         // Legacy swaps the vanilla footer for the console hint row, but the
@@ -830,8 +814,6 @@ void GuiMainMenu::drawMenuFooter(bool legacyUi, int_t mouseX, int_t mouseY, floa
         drawString(fontRenderer, MENU_VERSION_LABEL, 2, height - 10, 0xffffff);
 #endif
     }
-
-    GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }
 
 #if PLATFORM_3DS

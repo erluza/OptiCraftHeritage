@@ -14,8 +14,8 @@ void legacyCreateMainMenuButtons(std::vector<GuiButton *> &controlList, GuiButto
 {
     const int_t buttonCount = legacyMainMenuButtonCount(hideQuitButton);
     // This factory lays out the title screen only (called from
-    // GuiMainMenu::initGui), so it opts into the PS2 75 % title column; the
-    // layout applies it on PS2 builds and ignores it elsewhere.
+    // GuiMainMenu::initGui), so it opts into the PS2 reference-sized title
+    // column; the layout applies it on PS2 builds and ignores it elsewhere.
     const LegacyMainMenuLayout layout = legacyMainMenuLayout(screenWidth, screenHeight, buttonCount, true);
     const int_t stride = layout.buttonHeight + layout.buttonSpacing;
     int_t row = 0;
@@ -44,13 +44,10 @@ void legacyCreateMainMenuButtons(std::vector<GuiButton *> &controlList, GuiButto
     // (src/3ds/qr/GuiQrDownload.cpp).
     addButton(7, uiText("QR Download"));
 #endif
-    // The player identity (offline name and the linked Microsoft account)
-    // gets a title-screen entry on every platform: it used to hide one menu
-    // down in the server list, which is exactly where a player who has not
-    // linked anything yet would never look.
-    addButton(8, uiText("Player Settings"));
+    // Player identity (offline name and linked Microsoft account) and
+    // Language are secondary settings, so they live inside Help & Options
+    // instead of stretching the title column.
     addButton(0, uiText("Help & Options"));
-    addButton(5, uiText("Language"));
     if (!hideQuitButton)
         addButton(4, tr->translateKey("menu.quit"));
 
@@ -71,7 +68,6 @@ void legacyCreateMainMenuButtons(std::vector<GuiButton *> &controlList, GuiButto
         case 3: legacy->setMenuIcon("/terrain.png", 8.0f / 16.0f, 0.0f, 9.0f / 16.0f, 1.0f / 16.0f); break;            // tnt
         case 6: legacy->setMenuIcon("/mob/char.png", 8.0f / 64.0f, 8.0f / 32.0f, 16.0f / 64.0f, 16.0f / 32.0f); break; // player face
         case 0: legacy->setMenuIcon("/terrain.png", 3.0f / 16.0f, 2.0f / 16.0f, 4.0f / 16.0f, 3.0f / 16.0f); break;    // bookshelf
-        case 5: legacy->setMenuIcon("/gui/gui.png", 0.0f, 106.0f / 256.0f, 20.0f / 256.0f, 126.0f / 256.0f); break;    // language glyph
         case 4: legacy->setMenuIcon("/terrain.png", 1.0f / 16.0f, 1.0f / 16.0f, 2.0f / 16.0f, 2.0f / 16.0f); break;    // bedrock
         // The QR entry gets gold ore. Tile coordinates come from the Block
         // registry itself, not from atlas layout guesses: the tile index is

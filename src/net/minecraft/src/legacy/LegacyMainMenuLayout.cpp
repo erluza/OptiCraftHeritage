@@ -17,16 +17,18 @@ constexpr int_t LEGACY_MENU_MIN_BUTTON_HEIGHT = 16;
 int_t legacyMainMenuButtonCount(bool hideQuitButton)
 {
 #if PLATFORM_PSP
-    return hideQuitButton ? 6 : 7;
+    // Play, Mods, Skins, Help & Options (and Quit). Multiplayer is omitted
+    // on the PSP; Player Settings and Language live under Help & Options.
+    return hideQuitButton ? 4 : 5;
 #elif PLATFORM_3DS
-    // Two more than the shared set: the "Descarga QR" camera entry only
-    // exists on the 3DS (LegacyMainMenu.cpp), and the column/scroll math
-    // here sizes itself from this count.
-    return hideQuitButton ? 8 : 9;
+    // The shared column plus the 3DS-only QR Download entry
+    // (LegacyMainMenu.cpp). Player Settings and Language live under Help &
+    // Options, so the column stays at six rows (plus Quit).
+    return hideQuitButton ? 6 : 7;
 #else
-    // The shared set plus Player Settings, which every platform now shows
-    // on the title screen (LegacyMainMenu.cpp).
-    return hideQuitButton ? 7 : 8;
+    // Play, Multiplayer, Mods, Skins and Help & Options (plus Quit).
+    // Player Settings and Language live under Help & Options.
+    return hideQuitButton ? 5 : 6;
 #endif
 }
 
@@ -40,17 +42,19 @@ LegacyMainMenuLayout legacyMainMenuLayout(int_t screenWidth, int_t screenHeight,
     layout.buttonWidth = std::min<int_t>(232,
         std::max<int_t>(120, std::min<int_t>(screenWidth - 16, screenWidth * 54 / 100)));
     layout.buttonHeight = legacyScaleToScreen(screenHeight, 22, LEGACY_MENU_MIN_BUTTON_HEIGHT, 22);
+    bool compactTitleColumn = false;
 #if PLATFORM_PS2
-    if (ps2CompactTitleColumn)
+    compactTitleColumn = ps2CompactTitleColumn;
+    if (compactTitleColumn)
     {
-        // PS2-only title size (owner call): on a TV the shared column reads
-        // wider and taller than the console reference wants, so the title
-        // column uses 75 % of the Legacy composition -- width floor included
-        // (120 -> 90). The scale runs here, ahead of the budget and placement
-        // math below, so the spacing rule, the column height and the centring
-        // all key off the scaled buttons. The height floor keeps the 8 px font
-        // inside its button at any resolution.
-        layout.buttonWidth = std::max<int_t>(90, layout.buttonWidth * 3 / 4);
+        // PS2-only title size (owner call): the console reference keeps the
+        // title column around a third of the screen wide, with button height
+        // and spacing matching the shared Legacy composition. The width floor
+        // keeps the 8 px labels comfortable on a 240 px canvas. This runs
+        // before the budget and placement math below, so spacing, column
+        // height and centring all key off the final button size.
+        const int_t referenceWidth = screenWidth * 34 / 100;
+        layout.buttonWidth = std::max<int_t>(90, std::min<int_t>(layout.buttonWidth, referenceWidth));
         layout.buttonHeight = std::max<int_t>(LEGACY_MENU_MIN_BUTTON_HEIGHT,
             layout.buttonHeight * 3 / 4);
     }
@@ -58,18 +62,23 @@ LegacyMainMenuLayout legacyMainMenuLayout(int_t screenWidth, int_t screenHeight,
     // The compact title column is a PS2 build decision.
     (void)ps2CompactTitleColumn;
 #endif
-    // Legacy separates its buttons by about a quarter of their height; anything
-    // wider opens the column up more than the reference does at desktop sizes.
-    layout.buttonSpacing = std::max<int_t>(2, layout.buttonHeight / 4);
+    // Legacy separates its buttons by about a quarter of their height; the
+    // compact title column uses a touch more room so the rows read separately
+    // against the panorama, like the console reference.
+    layout.buttonSpacing = compactTitleColumn
+        ? std::max<int_t>(3, layout.buttonHeight / 3)
+        : std::max<int_t>(2, layout.buttonHeight / 4);
     layout.buttonX = (screenWidth - layout.buttonWidth) / 2;
 
     const int_t safeButtonCount = std::max<int_t>(1, buttonCount);
 
-    // Legacy's column takes a bit over a third of the screen. Six buttons at the
-    // desktop size do not fit that on a 240 px console, so the column is held to a
-    // budget: the spacing gives way first and the height only after it, which keeps
-    // low resolutions as large as they can be instead of running off the bottom.
-    const int_t columnBudget = screenHeight * 46 / 100;
+    // Legacy's column takes a bit over a third of the screen. The compact title
+    // column gives the rows the full reference height; the shared screens keep
+    // the tighter budget so long option lists still fit. Spacing gives way first
+    // and height only after it, which keeps low resolutions as large as they can
+    // be instead of running off the bottom or into the hint row.
+    const int_t columnBudgetPercent = compactTitleColumn ? 58 : 46;
+    const int_t columnBudget = screenHeight * columnBudgetPercent / 100;
     if (safeButtonCount > 1)
     {
         const int_t spacingRoom = (columnBudget - safeButtonCount * layout.buttonHeight) /

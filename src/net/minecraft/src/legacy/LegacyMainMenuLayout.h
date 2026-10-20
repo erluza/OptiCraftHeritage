@@ -23,9 +23,10 @@ struct LegacyMainMenuLayout
 };
 
 int_t legacyMainMenuButtonCount(bool hideQuitButton);
-// The PS2 build lays its title column at 75 % of the shared Legacy composition
-// (owner call). The flag lets that one screen opt in: the screens that merely
-// reuse this layout (Help & Options, the in-game pause menu) keep the full size.
+// The PS2 build sizes its title column from the console reference (about a
+// third of the screen wide). The flag lets that one screen opt in: the screens
+// that merely reuse this layout (Help & Options, the in-game pause menu) keep
+// the shared size.
 LegacyMainMenuLayout legacyMainMenuLayout(int_t screenWidth, int_t screenHeight, int_t buttonCount,
     bool ps2CompactTitleColumn = false);
 LegacyUiRect legacyFitTitleRect(int_t screenWidth, int_t y, int_t maxWidth, int_t maxHeight,
