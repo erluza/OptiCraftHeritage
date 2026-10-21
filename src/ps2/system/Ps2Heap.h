@@ -26,4 +26,23 @@ void ps2HeapCaptureBadAlloc();
 // One captured line, index 0..4. Never null; an uncaptured slot is "".
 const char* ps2HeapLastBadAllocLine(unsigned index);
 
+// Diagnostic tag for "which code was asking for memory". Wrap a risky
+// allocation in a Ps2AllocSiteScope and, if operator new fails inside it, the
+// out-of-memory screen names the site. Not thread-safe on purpose: it is only a
+// label for the diagnostic, never used for decisions.
+const char* ps2HeapAllocSite();
+void ps2HeapSetAllocSite(const char* site);
+
+struct Ps2AllocSiteScope
+{
+    const char* previous;
+    explicit Ps2AllocSiteScope(const char* site) : previous(ps2HeapAllocSite())
+    {
+        ps2HeapSetAllocSite(site);
+    }
+    ~Ps2AllocSiteScope() { ps2HeapSetAllocSite(previous); }
+    Ps2AllocSiteScope(const Ps2AllocSiteScope&) = delete;
+    Ps2AllocSiteScope& operator=(const Ps2AllocSiteScope&) = delete;
+};
+
 #endif // PS2_PLATFORM

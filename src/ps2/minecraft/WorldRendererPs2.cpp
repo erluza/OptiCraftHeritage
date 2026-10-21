@@ -39,6 +39,7 @@
 #include "ps2/render/Ps2WaterSurfaceMerge.h"
 #endif
 #include "ps2/render/Ps2MeshStagingPool.h"
+#include "ps2/system/Ps2Heap.h"
 #include "ps2/render/Ps2SectionVisibility.h"
 #include "ps2/diagnostics/Ps2OptimizationValidation.h"
 
@@ -86,6 +87,7 @@ namespace
         // allocator for a block nearly twice the mesh actually needs.
         const std::size_t growthInts = (16u * 1024u) / sizeof(int_t);
         const std::size_t target = ((required + growthInts - 1u) / growthInts) * growthInts;
+        Ps2AllocSiteScope allocSite("mesh raw append");
         buffer.reserve(target);
     }
 
@@ -523,8 +525,11 @@ bool WorldRenderer::ps2BeginBuildState()
 	// heap (the FRAME log showed the arena growing until sbrk free hit 0KB —
 	// the idle OOM). The completion swap's shrink_to_fit becomes a no-op when
 	// the predicted size matches.
-	for (int_t p = 0; p < 2; ++p)
-		staging[p].reserve(ps2RawBuffer[p].size());
+	{
+		Ps2AllocSiteScope allocSite("mesh build staging reserve");
+		for (int_t p = 0; p < 2; ++p)
+			staging[p].reserve(ps2RawBuffer[p].size());
+	}
 	return true;
 }
 
@@ -1168,7 +1173,10 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 				if (quads > 0u && quads <= (size_t)PLATFORM_MESH_SORT_MAX_QUADS)
 				{
 					if (raw > s_ps2OpaquePublishScratch.capacity())
+					{
+						Ps2AllocSiteScope allocSite("mesh publish scratch");
 						s_ps2OpaquePublishScratch.reserve(raw);
+					}
 					s_ps2OpaquePublishScratch.resize(raw);
 #if MC_LOG_LEVEL >= 2
 					const std::uint32_t ps2FaceSortStart = platformProfileRenderPhaseBegin();
@@ -1242,7 +1250,10 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 		if (quads > 0u && quads <= (size_t)PLATFORM_MESH_SORT_MAX_QUADS)
 		{
 			if (raw > s_ps2OpaquePublishScratch.capacity())
+			{
+				Ps2AllocSiteScope allocSite("mesh publish scratch");
 				s_ps2OpaquePublishScratch.reserve(raw);
+			}
 			s_ps2OpaquePublishScratch.resize(raw);
 #if MC_LOG_LEVEL >= 2
 			const std::uint32_t ps2FaceSortStart = platformProfileRenderPhaseBegin();

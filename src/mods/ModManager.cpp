@@ -10,6 +10,9 @@
 #include "reiminimap/ReiMinimapMod.h"
 #include "strongholdlocator/StrongholdLocatorMod.h"
 #include "autologin/AutoLoginMod.h"
+#ifdef PS2_PLATFORM
+#include "oomtest/OomTestMod.h"
+#endif
 
 #include <cstdio>
 #include <cctype>
@@ -44,6 +47,14 @@ void ModManager::init(Minecraft *mcInstance)
     {
         registerMod(std::make_unique<StrongholdLocatorMod>());
     }
+
+#ifdef PS2_PLATFORM
+    // Built-in PS2 diagnostics mod: L1+R1+L2+R2 opens the OOM error screen.
+    if (getMod("oomtest") == nullptr)
+    {
+        registerMod(std::make_unique<OomTestMod>());
+    }
+#endif
 
     // Scan and load installed .ochpack packages from the persistent game mods directory
     scanAndLoadPacks();

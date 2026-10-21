@@ -27,6 +27,12 @@ char s_badAllocLines[5][96] = {};
 std::size_t s_lastBadAllocRequest = 0;
 void* s_lastBadAllocCaller = nullptr;
 
+// Label set by Ps2AllocSiteScope around the allocation sites we want to tell
+// apart, and a copy taken at the moment of failure (the scope has already
+// unwound by the time the catch handler builds the report).
+const char* s_allocSite = nullptr;
+const char* s_lastBadAllocSite = nullptr;
+
 // The failure has to reach debug.log from HERE, not from the catch site.
 // Minecraft::run() does catch bad_alloc and calls platformCaptureBadAlloc(),
 // but that only runs if the throw completes: __cxa_allocate_exception() itself
@@ -88,6 +94,7 @@ void* operator new(std::size_t size)
             s_lastBadAllocRequest = request;
             s_lastBadAllocCaller =
                 __builtin_extract_return_addr(__builtin_return_address(0));
+            s_lastBadAllocSite = s_allocSite;
             reportAllocFailure(s_lastBadAllocRequest, s_lastBadAllocCaller);
             throw std::bad_alloc();
         }
@@ -107,8 +114,12 @@ void ps2HeapCaptureBadAlloc()
     const long mallocUsedKb = ps2_dbg_malloc_used_kb();
     const long mallocFreeKb = ps2_dbg_malloc_free_kb();
 
-    std::snprintf(s_badAllocLines[0], sizeof(s_badAllocLines[0]),
-        "OUT OF MEMORY");
+    if (s_lastBadAllocSite != nullptr)
+        std::snprintf(s_badAllocLines[0], sizeof(s_badAllocLines[0]),
+            "OUT OF MEMORY - %s", s_lastBadAllocSite);
+    else
+        std::snprintf(s_badAllocLines[0], sizeof(s_badAllocLines[0]),
+            "OUT OF MEMORY - untagged site");
     std::snprintf(s_badAllocLines[1], sizeof(s_badAllocLines[1]),
         "heap used %ldKB, free %ldKB", usedKb, freeKb);
     // mallocFree high while free is near zero is the fragmentation signature:
@@ -147,6 +158,16 @@ void ps2HeapCaptureBadAlloc()
     if (WorldLoadTrace::currentStage()[0] != '\0')
         MC_LOG_ERROR("memory", "[PS2] oom during world load: %s\n",
                      WorldLoadTrace::currentStage());
+}
+
+const char* ps2HeapAllocSite()
+{
+    return s_allocSite;
+}
+
+void ps2HeapSetAllocSite(const char* site)
+{
+    s_allocSite = site;
 }
 
 const char* ps2HeapLastBadAllocLine(unsigned index)
