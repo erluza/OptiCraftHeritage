@@ -407,6 +407,8 @@ Minecraft::~Minecraft()
     if (RenderManager::instance != nullptr)
         RenderManager::instance->setWorld(nullptr);
 
+    flushDeferredPlayers();
+
     std::unordered_set<World *> worlds;
     worlds.insert(worldsToDelete.begin(), worldsToDelete.end());
     if (theWorld != nullptr)
@@ -863,8 +865,9 @@ void Minecraft::shutdownMinecraftApplet()
         MC_LOG_INFO("client", "Stopping!\n");
 
         try { changeWorld1(nullptr); } catch (...) {}
-        // No habra mas runTick que vacie la cola diferida: borrar el mundo ahora
-        // (en shutdown no hay ningun World::tick() en la pila).
+        // No habra mas runTick que vacie la cola diferida: borrar el jugador y
+        // los mundos ahora (en shutdown no hay ningun World::tick() en la pila).
+        try { flushDeferredPlayers(); } catch (...) {}
         try
         {
             for (World *w : worldsToDelete)
@@ -1820,6 +1823,11 @@ void Minecraft::runTick()
         }
     }
 
+    // Safe point to free players abandoned by usePortal(): the old player's
+    // onLivingUpdate()/collision handler has returned by now, so deleting it
+    // cannot leave a dangling `this` under the portal transition call stack.
+    flushDeferredPlayers();
+
     // Safe point to free worlds abandoned by changeWorld(): no World::tick() is on the
     // call stack here (the MP dimension-change path defers the delete to right here).
     if (!worldsToDelete.empty())
@@ -2574,7 +2582,15 @@ void Minecraft::usePortal(int_t targetDimension)
     }
     if (oldPlayer != nullptr && oldPlayer != newPlayer)
     {
-        delete oldPlayer;
+        // usePortal() can be reached from EntityPlayerSP::onLivingUpdate() (portal
+        // contact) or from BlockEndPortal::onEntityCollidedWithBlock(). In both
+        // cases the old player's method is still on the stack and will keep
+        // writing to `this` after usePortal() returns. Deleting it here leaves a
+        // dangling `this`; the destination-world preload then reuses the freed
+        // block and the next access can jump through a corrupted vtable/pointer.
+        // Defer the delete to the same safe point as worldsToDelete.
+        if (std::find(playersToDelete.begin(), playersToDelete.end(), oldPlayer) == playersToDelete.end())
+            playersToDelete.push_back(oldPlayer);
     }
 
     changeWorld(destinationWorld, transitionMessage, newPlayer);
@@ -2609,6 +2625,27 @@ void Minecraft::usePortal(int_t targetDimension)
 
     thePlayerOne = thePlayer;
     renderViewEntity = thePlayer;
+}
+
+void Minecraft::flushDeferredPlayers()
+{
+    if (playersToDelete.empty())
+        return;
+
+    std::vector<EntityPlayerSP *> players;
+    players.swap(playersToDelete);
+    std::unordered_set<EntityPlayerSP *> seen;
+    for (EntityPlayerSP *player : players)
+    {
+        if (player == nullptr || seen.count(player) > 0)
+            continue;
+        seen.insert(player);
+        if (player == thePlayer || player == thePlayerOne || player == thePlayer2 ||
+            player == renderViewEntity)
+            continue;
+        MC_LOG_DEBUG("heap", "Deleting deferred player ptr=%p\n", static_cast<void *>(player));
+        delete player;
+    }
 }
 
 void Minecraft::changeWorld1(World *world)
@@ -2760,7 +2797,11 @@ void Minecraft::changeWorld(World *world, const std::string &s, EntityPlayerSP *
         thePlayerOne = thePlayer;
         if (thePlayer2 != nullptr)
         {
-            delete thePlayer2;
+            // changeWorld() can be called while player 2's onLivingUpdate() is
+            // still on the stack (split-screen portal contact). Defer this free
+            // to the runTick safe point instead of deleting the active object.
+            if (std::find(playersToDelete.begin(), playersToDelete.end(), thePlayer2) == playersToDelete.end())
+                playersToDelete.push_back(thePlayer2);
             thePlayer2 = nullptr;
         }
         delete objectMouseOver2;
@@ -2778,7 +2819,8 @@ void Minecraft::changeWorld(World *world, const std::string &s, EntityPlayerSP *
         thePlayerOne = nullptr;
         if (thePlayer2 != nullptr)
         {
-            delete thePlayer2;
+            if (std::find(playersToDelete.begin(), playersToDelete.end(), thePlayer2) == playersToDelete.end())
+                playersToDelete.push_back(thePlayer2);
             thePlayer2 = nullptr;
         }
         delete objectMouseOver2;
