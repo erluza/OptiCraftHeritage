@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include <gccore.h>
+#include <ogc/console.h>
 #include <ogc/lwp_watchdog.h>
 
 namespace
@@ -30,6 +31,19 @@ void endBootPhase()
 void wiiPlatformLogEndBootPhase()
 {
 	WiiEarlyLog::endBootPhase();
+
+	// Stop the libogc console from drawing into the framebuffer for the rest of
+	// the process. The text console owns buffer 0, and from wiigl_init onwards
+	// GX flips that same buffer; any remaining printf() would therefore poke
+	// character cells straight into a live game frame. Game code is expected to
+	// use MC_LOG_*, but the shared Minecraft sources still contain a few direct
+	// printf() calls from the PS2 performance work. Making stdout inert here
+	// covers those and any library output as well.
+	//
+	// console_init() in the crash handler installs a fresh destbuffer, so the
+	// crash screen still works after this point.
+	if (PrintConsole *console = consoleGetDefault())
+		console->destbuffer = nullptr;
 }
 
 extern "C" void wiiPlatformLogWrite(const char* message)

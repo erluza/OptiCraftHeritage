@@ -43,7 +43,7 @@ bool PlayerController::sendBlockRemoved(int_t i, int_t j, int_t k, int_t)
 	Block *block = Block::blocksList[id];
 	if (block == nullptr)
 		return false;
-#ifndef CTR_PLATFORM
+#if !defined(CTR_PLATFORM) && !defined(WII_PLATFORM)
 	printf("[PERF] Block Broken: ID=%d at (%d, %d, %d)\n", (int)block->blockID, (int)i, (int)j, (int)k);
 #endif
 	World::PlayerEditMarkScope editScope(world);

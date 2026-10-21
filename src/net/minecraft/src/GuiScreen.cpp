@@ -649,9 +649,12 @@ void GuiScreen::handleConsoleJavaUiNavigation()
 	const bool suppressPointerInput = menuPointerInputSuppressed(mc, this);
 
 #if PLATFORM_WII
-	if (!suppressPointerInput && platformMenuPointerActive())
-		return;
 	const PlatformTextInputSnapshot pad = platformTextInputSnapshot(platformMenuPad());
+	const bool pointerOwnsActivation = !suppressPointerInput && platformMenuPointerActive();
+	// The D-pad always navigates. A GameCube/Classic pad in pointer mode keeps
+	// owning the confirm button (A is its click), so only the directions are
+	// forwarded there; otherwise A would activate both the selection and the
+	// cursor target.
 	if ((pad.pressed & PLATFORM_TEXT_UP) != 0)
 		moveKeyboardSelection(-1);
 	else if ((pad.pressed & PLATFORM_TEXT_DOWN) != 0)
@@ -660,7 +663,7 @@ void GuiScreen::handleConsoleJavaUiNavigation()
 		adjustKeyboardSelection(-1);
 	else if ((pad.pressed & PLATFORM_TEXT_RIGHT) != 0)
 		adjustKeyboardSelection(1);
-	if ((pad.pressed & PLATFORM_TEXT_TYPE) != 0)
+	if (!pointerOwnsActivation && (pad.pressed & PLATFORM_TEXT_TYPE) != 0)
 		activateKeyboardSelection();
 #else
 	const PlatformGamepadSnapshot stick = platformGamepadSnapshot(platformMenuPad());

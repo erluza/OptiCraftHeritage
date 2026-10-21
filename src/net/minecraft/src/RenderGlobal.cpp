@@ -2749,7 +2749,7 @@ bool RenderGlobal::updateRenderers(EntityLiving *entityliving, bool flag)
 #endif
 			}
 		}
-#ifndef CTR_PLATFORM
+#if !defined(CTR_PLATFORM) && !PLATFORM_WII
 		if (urgentChunkCount > 0)
 		{
 			printf("[PERF] Urgent meshing queue: %d chunks | Tiempo total remallado: %.2f ms | Vértices generados: %d\n",

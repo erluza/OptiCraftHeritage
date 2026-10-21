@@ -191,6 +191,10 @@ void LegacyOptionsScreen::updateScreen()
 #elif PLATFORM_WII
     if (!platformMenuPointerActive())
     {
+        if ((pad.pressed & PLATFORM_TEXT_UP) != 0)
+            moveLegacySelection(-1);
+        else if ((pad.pressed & PLATFORM_TEXT_DOWN) != 0)
+            moveLegacySelection(1);
         if ((pad.pressed & PLATFORM_TEXT_LEFT) != 0)
             adjustLegacySelection(-1);
         else if ((pad.pressed & PLATFORM_TEXT_RIGHT) != 0)

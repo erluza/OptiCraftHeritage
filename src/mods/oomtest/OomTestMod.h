@@ -1,13 +1,13 @@
 #pragma once
 
-#ifdef PS2_PLATFORM
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
 
 #include "mods/IMod.h"
 
-// PS2-only debug mod: deliberately drives the game into its OutOfMemory
+// Console debug mod: deliberately drives the game into its OutOfMemory
 // handler so the dedicated GuiErrorScreen can be inspected on real hardware.
 // It does not exhaust the heap; it asks operator new for a request far larger
-// than the 32 MB EE heap, which fails immediately through the same path as a
+// than the console heap, which fails immediately through the same path as a
 // real allocation failure.
 class OomTestMod : public IMod
 {
@@ -16,11 +16,22 @@ public:
     ~OomTestMod() override = default;
 
     std::string getId() const override { return "oomtest"; }
-    std::string getName() const override { return "OOM Test (PS2)"; }
+    std::string getName() const override
+    {
+#if defined(PS2_PLATFORM)
+        return "OOM Test (PS2)";
+#else
+        return "OOM Test (Wii)";
+#endif
+    }
     std::string getVersion() const override { return "v1.0"; }
     std::string getDescription() const override
     {
+#if defined(PS2_PLATFORM)
         return "Fuerza la pantalla de OOM con L1+R1+SELECT durante 0.75 s (solo prueba).";
+#else
+        return "Fuerza la pantalla de OOM durante 0.75 s: GC L+R+Z, Classic L+R+Minus, Wiimote 1+2+Minus (solo prueba).";
+#endif
     }
     std::string getAuthor() const override { return "OptiCraft"; }
 
@@ -39,4 +50,4 @@ private:
     long_t m_comboStartMs;
 };
 
-#endif // PS2_PLATFORM
+#endif // PS2_PLATFORM || WII_PLATFORM

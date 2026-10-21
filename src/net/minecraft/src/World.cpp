@@ -4465,7 +4465,7 @@ bool World::updatingLighting()
                 world->lightingDirtyRegions.end(world);
                 world->markingFromLighting = false;
 
-#ifndef CTR_PLATFORM
+#if !defined(CTR_PLATFORM) && !PLATFORM_WII
                 if (hadSkyLight)
                 {
                     const uint64_t nowUs = PlatformCompat::getMonotonicMicros();

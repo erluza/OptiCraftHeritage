@@ -224,7 +224,7 @@ void WorldClient::tick()
 		}
 	}
 
-#if PLATFORM_PS2
+#if PLATFORM_MP_ENTITY_PRUNING
 	// Position packets can move a parked entity without ever promoting its
 	// column; enforce the retention ring and the queue cap once per tick.
 	prunePendingEntities();
@@ -1457,7 +1457,7 @@ void WorldClient::detachEntityForWorldChange(Entity *entity)
 		entityHash->removeObject(entity->entityId);
 }
 
-#if PLATFORM_PS2
+#if PLATFORM_MP_ENTITY_PRUNING
 void WorldClient::prunePendingEntities()
 {
 	if (entitySpawnQueue.size() == 0)
@@ -1469,11 +1469,11 @@ void WorldClient::prunePendingEntities()
 		return;
 
 	// Do not sort with std::sort here: the PS2 GCC 15 reload pass ICEs on the
-	// comparison lambda for this small struct. The queue is capped at 96, so
+	// comparison lambda for this small struct. The queue is capped at 128, so
 	// repeatedly selecting the farthest candidate is both tiny and predictable.
 	std::vector<Entity *> candidates;
 	candidates.reserve(entitySpawnQueue.size());
-	const double retention = PS2_MP_ENTITY_RETENTION_RADIUS_BLOCKS;
+	const double retention = PLATFORM_MP_ENTITY_RETENTION_RADIUS_BLOCKS;
 	const double retentionSq = retention * retention;
 	for (Entity *entity : entitySpawnQueue.valuesInIterationOrder())
 	{
@@ -1506,7 +1506,7 @@ void WorldClient::prunePendingEntities()
 		if (victim == nullptr)
 			break;
 		if (farthestSq <= retentionSq &&
-		    entitySpawnQueue.size() <= PS2_MP_MAX_PENDING_ENTITIES)
+		    entitySpawnQueue.size() <= PLATFORM_MP_MAX_PENDING_ENTITIES)
 			break;
 
 		// Retire the farthest first so a full queue always keeps the entities
@@ -1528,10 +1528,10 @@ void WorldClient::addEntityToWorld(int_t entityId, Entity *entity)
         return;
 
     Entity *oldEntity = getEntityByID(entityId);
-#if PLATFORM_PS2
-    // Server entity tracking is 64 blocks wide even though the PS2 terrain
-    // window is 32/48. A busy server therefore announces every mob and item in
-    // that radius; the old code parked all of them in knownEntities /
+#if PLATFORM_MP_ENTITY_PRUNING
+    // Server entity tracking is 64 blocks wide even though the console terrain
+    // window is narrower. A busy server therefore announces every mob and item
+    // in that radius; the old code parked all of them in knownEntities /
     // entitySpawnQueue until a destroy packet, which grew the heap without
     // bound and never made them visible. Reject what the server will not
     // resend while it remains inside tracking range, and let the per-tick
@@ -1545,7 +1545,7 @@ void WorldClient::addEntityToWorld(int_t entityId, Entity *entity)
         {
             const double dx = entity->posX - localPlayer->posX;
             const double dz = entity->posZ - localPlayer->posZ;
-            const double radius = PS2_MP_ENTITY_RETENTION_RADIUS_BLOCKS;
+            const double radius = PLATFORM_MP_ENTITY_RETENTION_RADIUS_BLOCKS;
             if (dx * dx + dz * dz > radius * radius)
             {
                 delete entity;

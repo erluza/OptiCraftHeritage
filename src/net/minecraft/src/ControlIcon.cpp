@@ -25,10 +25,13 @@ ControlIcon controlIconTexture(Minecraft *mc, const std::string &label)
     };
 #else
     constexpr const char *path = "/gui/buttons_wii.png";
+    // Cell order matches scripts/make_wii_buttons_atlas.py.
     static constexpr Entry entries[] = {
         {"1", 0}, {"2", 1}, {"A", 2}, {"B", 3},
         {"D-Pad", 4}, {"L", 5}, {"R", 6}, {"-", 7},
-        {"+", 8}, {"Z", 9}, {"Nun-Z", 9}
+        {"+", 8}, {"Z", 9}, {"Nun-Z", 9},
+        {"X", 10}, {"Y", 11}, {"C", 12}, {"Nun-C", 12},
+        {"ZL", 13}, {"ZR", 14}, {"Home", 15}
     };
 #endif
     int_t cell = -1;

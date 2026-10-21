@@ -62,14 +62,18 @@ namespace
 {
 Random g_mainMenuRand;
 
-// Version label for the title screen footer's bottom-left slot. PS2 builds
-// report OptiCraft's own build tag ("OCH PS2 <build>") instead of the upstream
-// Mojang version, and they show it in both the classic and the Legacy layouts.
-// OCH_PS2_BUILD is the owner's call: it stays put until they say otherwise.
+// Version label for the title screen footer's bottom-left slot. PS2 and Wii
+// builds report OptiCraft's own build tag instead of the upstream Mojang
+// version, and they show it in both the classic and the Legacy layouts. The
+// build numbers are the owner's call: they stay put until they say otherwise.
 #if PLATFORM_PS2
 #define OCH_PS2_BUILD "95H"
 constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_PS2_BUILD;
 #undef OCH_PS2_BUILD
+#elif PLATFORM_WII
+#define OCH_WII_BUILD "96A"
+constexpr const char MENU_VERSION_LABEL[] = "OCH WII " OCH_WII_BUILD;
+#undef OCH_WII_BUILD
 #else
 constexpr const char MENU_VERSION_LABEL[] = "Minecraft 1.2.5";
 #endif
@@ -807,7 +811,7 @@ void GuiMainMenu::drawMenuFooter(bool legacyUi, int_t mouseX, int_t mouseY, floa
     else
     {
         drawLegacyMenuHints(mc, width, height, false);
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_WII
         // Legacy swaps the vanilla footer for the console hint row, but the
         // build tag still rides the same corner slot in the original style,
         // so testers can read it from either UI.

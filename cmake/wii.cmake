@@ -128,6 +128,26 @@ else()
     mcbeta_exclude_sources(WII_SOURCES "[/\\]wii[/\\]tools[/\\]WiiBringup\\.cpp$")
     mcbeta_select_platform_backends(WII_SOURCES WII GX_WII WII)
     message(STATUS "Wii build: FULL game sources")
+
+    # Minecraft 1.8.9 online-mode login installs AES-128-CFB8 after the RSA
+    # key exchange. That adapter is common code and uses the vendored Mbed TLS,
+    # not a devkitPro portlib (there is no Wii mbedtls package). Build the same
+    # static libraries the PS2 does, with the console config overlay so the
+    # library and the game agree on the ABI and bare-metal entropy hooks.
+    if(WII_ENABLE_NETWORK)
+        set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+        set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+        set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
+        set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+        set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+        add_subdirectory(external/mbedtls EXCLUDE_FROM_ALL)
+        foreach(_WII_MBEDTLS_TARGET IN ITEMS mbedcrypto mbedx509 mbedtls)
+            target_compile_definitions(${_WII_MBEDTLS_TARGET} PRIVATE
+                MBEDTLS_CONFIG_FILE="OptiCraftConsoleMbedtlsConfig.h")
+            target_include_directories(${_WII_MBEDTLS_TARGET} PUBLIC
+                "${CMAKE_SOURCE_DIR}/cmake/mbedtls")
+        endforeach()
+    endif()
 endif()
 
 # --- Target -------------------------------------------------------------------
@@ -205,6 +225,12 @@ target_include_directories(OptiCraft PRIVATE
     "${PPC_PORTLIBS}/include"
 )
 
+if(NOT WII_BRINGUP AND WII_ENABLE_NETWORK)
+    target_compile_definitions(OptiCraft PRIVATE
+        MBEDTLS_CONFIG_FILE="OptiCraftConsoleMbedtlsConfig.h")
+    target_include_directories(OptiCraft PRIVATE "${CMAKE_SOURCE_DIR}/cmake/mbedtls")
+endif()
+
 target_link_directories(OptiCraft PRIVATE
     "${LIBOGC}/lib/wii"
     "${WII_PORTLIBS}/lib"
@@ -217,6 +243,13 @@ target_link_directories(OptiCraft PRIVATE
 #   <portlibs> -lwiikeyboard -lfat -lasnd -lwiiuse -lbte -logc -lm
 # and CMake preserves the order of plain library names.
 set(_WII_LIBS "")
+
+# Mbed TLS static libraries, ahead of libogc/libm because GNU ld resolves
+# static archives left to right. These only exist when the full game is built
+# with networking, matching the add_subdirectory() above.
+if(NOT WII_BRINGUP AND WII_ENABLE_NETWORK)
+    list(APPEND _WII_LIBS mbedtls mbedx509 mbedcrypto)
+endif()
 
 # zlib comes from the ppc portlibs (package ppc-zlib), replacing external/zlib.
 # Chunk/region decompression is not optional, so a missing portlib is a hard
@@ -290,6 +323,38 @@ set(WII_SD_ROOT "${CMAKE_SOURCE_DIR}/bin/wii/sd")
 set(WII_APP_DIR "${WII_SD_ROOT}/apps/OptiCraft")
 file(MAKE_DIRECTORY "${WII_APP_DIR}")
 
+# The PS2 build keeps texturepacks/ and skins/ beside its ELF. Wii's data
+# directory is <app>/.minecraft (ClientPlatformPolicy_WII), so the equivalent
+# drop folders live there. Create them even on a clean checkout, and stage the
+# bilingual guide both beside the build ELF and inside the SD app folder so a
+# packaged build always carries its installation instructions.
+set(WII_DIST_DIR "${CMAKE_SOURCE_DIR}/src/wii/dist")
+file(MAKE_DIRECTORY
+    "${WII_APP_DIR}/.minecraft"
+    "${WII_APP_DIR}/.minecraft/skins"
+    "${WII_APP_DIR}/.minecraft/texturepacks")
+add_custom_target(wii-dist ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "${CMAKE_SOURCE_DIR}/bin/wii"
+            "${WII_APP_DIR}/.minecraft/skins"
+            "${WII_APP_DIR}/.minecraft/texturepacks"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${WII_DIST_DIR}/GUIA_INSTALACION_ES_EN.txt"
+            "${CMAKE_SOURCE_DIR}/bin/wii/GUIA_INSTALACION_ES_EN.txt"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${WII_DIST_DIR}/GUIA_INSTALACION_ES_EN.txt"
+            "${WII_APP_DIR}/GUIA_INSTALACION_ES_EN.txt"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${WII_DIST_DIR}/LEEME_TEXTUREPACKS.txt"
+            "${WII_APP_DIR}/.minecraft/texturepacks/LEEME.txt"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${WII_DIST_DIR}/LEEME_SKINS.txt"
+            "${WII_APP_DIR}/.minecraft/skins/LEEME.txt"
+    COMMENT "Staging Wii guide, texturepacks and skins folders"
+    VERBATIM
+)
+add_dependencies(OptiCraft wii-dist)
+
 # The Homebrew Channel reads this to name and describe the entry.
 file(WRITE "${WII_APP_DIR}/meta.xml"
 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
@@ -297,8 +362,8 @@ file(WRITE "${WII_APP_DIR}/meta.xml"
     <name>OptiCraft</name>
     <coder>OptiJuegos</coder>
     <version>${PROJECT_VERSION}</version>
-    <short_description>Minecraft Beta 1.7.3 C++ port</short_description>
-    <long_description>Minecraft Beta 1.7.3 ported to C++ and to the Nintendo Wii.
+    <short_description>Minecraft 1.2.5 C++ port</short_description>
+    <long_description>Minecraft 1.2.5 ported to C++ and to the Nintendo Wii.
 Install to apps/OptiCraft/ on an SD card or a USB drive; both work.
 Game data is read from that folder's data/ and worlds are saved there.</long_description>
     <no_ios_reload/>
@@ -331,3 +396,24 @@ add_custom_target(wii-data
     COMMENT "Staging data/ into ${WII_APP_DIR}/data"
     VERBATIM
 )
+
+# The exact PS2 assets.pak has no Wii prompt atlas. Keep this Wii-only overlay
+# loose in data/assets so the pak stays byte-identical and the artwork can be
+# changed without a repack. Only this one file is copied on each build; the
+# full data/ tree remains the explicit wii-data target above.
+set(WII_UI_OVERLAY "${CMAKE_SOURCE_DIR}/src/wii/assets/gui/buttons_wii.png")
+if(EXISTS "${WII_UI_OVERLAY}")
+    add_custom_target(wii-ui-overlay ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${WII_APP_DIR}/data/assets/gui"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${WII_UI_OVERLAY}" "${WII_APP_DIR}/data/assets/gui/buttons_wii.png"
+        DEPENDS "${WII_UI_OVERLAY}"
+        COMMENT "Staging Wii loose UI overlay"
+        VERBATIM
+    )
+    add_dependencies(OptiCraft wii-ui-overlay)
+else()
+    message(WARNING
+        "Wii build: ${WII_UI_OVERLAY} is missing; Wii control prompts will "
+        "fall back to text labels.")
+endif()

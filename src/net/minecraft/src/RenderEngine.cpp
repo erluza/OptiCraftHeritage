@@ -33,8 +33,10 @@
 #include "TexturePackList.h"
 #include "ThreadDownloadImageData.h"
 #include "platform/RenderAPI.h"
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_WII
 #include "platform/storage/AssetPak.h"
+#endif
+#if PLATFORM_PS2
 #include "ps2/storage/assets/Ps2AsyncAssetLoader.h"
 #include "ps2/storage/assets/Ps2Assets.h"
 #endif
@@ -1997,7 +1999,7 @@ std::istream *RenderEngine::getResourceAsStream(const std::string &path) const
 
 bool RenderEngine::hasResource(const std::string &path) const
 {
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_WII
 	// [Issue #3 Fix]: Check AssetPak first, but if not found in the archive, do not prematurely
 	// return false. Fall through to getResourceAsStream() so loose files on the disk/USB filesystem
 	// (such as custom assets or unbundled files) can still be discovered and loaded properly.

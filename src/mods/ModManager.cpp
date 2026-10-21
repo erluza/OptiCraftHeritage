@@ -10,7 +10,7 @@
 #include "reiminimap/ReiMinimapMod.h"
 #include "strongholdlocator/StrongholdLocatorMod.h"
 #include "autologin/AutoLoginMod.h"
-#ifdef PS2_PLATFORM
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
 #include "oomtest/OomTestMod.h"
 #endif
 
@@ -48,8 +48,9 @@ void ModManager::init(Minecraft *mcInstance)
         registerMod(std::make_unique<StrongholdLocatorMod>());
     }
 
-#ifdef PS2_PLATFORM
-    // Built-in PS2 diagnostics mod: L1+R1+SELECT opens the OOM error screen.
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+    // Built-in console diagnostics mod: drives the OOM error screen so its
+    // captured heap report can be inspected on real hardware.
     if (getMod("oomtest") == nullptr)
     {
         registerMod(std::make_unique<OomTestMod>());

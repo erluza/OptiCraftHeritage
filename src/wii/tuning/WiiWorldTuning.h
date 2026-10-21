@@ -281,6 +281,15 @@
 #define PLATFORM_ENDERMAN_TELEPORT_PARTICLES     32
 #undef  PLATFORM_DRAGON_COLLISION_TICK_DIVISOR
 #define PLATFORM_DRAGON_COLLISION_TICK_DIVISOR   2
+// The End is one island of roughly +-100 blocks around the origin and the
+// dragon circles waypoints within +-60 blocks. Streaming it through the
+// bounded window regenerates the dragon's 3x3 footprint continuously and
+// re-decorates the central chunk, which respawns the ender crystals. Keep the
+// same 11x11 resident island as the PS2 profile for the whole visit; End
+// columns have no skylight and only mid-height sections, so 121 of them are
+// roughly 3-3.5 MB and fit well inside the Wii heap. -1 disables it.
+#undef  PLATFORM_END_RESIDENT_CHUNK_RADIUS
+#define PLATFORM_END_RESIDENT_CHUNK_RADIUS       5
 
 // Creature decision AI (target search, repath) rate-limited by distance to the
 // nearest player, the PS2 scheme (Ps2WorldTuning.h) at Wii proportions:
@@ -296,6 +305,15 @@
 #define PLATFORM_ENTITY_AI_MID_TICK_DIVISOR      2
 #undef  PLATFORM_ENTITY_AI_FAR_TICK_DIVISOR
 #define PLATFORM_ENTITY_AI_FAR_TICK_DIVISOR      4
+
+// Remote multiplayer mobs are server-authoritative, but vanilla still applies
+// network interpolation and then runs the full local water/lava, movement and
+// block-collision physics every tick. Keep interpolation, base entity timers
+// and limb animation at 20 TPS and refresh the expensive living-physics path
+// every eighth tick, staggered by entity ID so a crowd does not refresh at
+// once. Must stay a power of two; 1 restores the vanilla per-tick path.
+#undef  PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR
+#define PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR 8
 
 // Living entities beyond the terrain distance cull
 // (PLATFORM_WII_DISTANCE_CULL_RADIUS) stand on terrain that is not drawn, so
@@ -363,6 +381,31 @@
 #define PLATFORM_MP_COMPRESSED_CHUNK_CACHE_BYTES  (12u * 1024u * 1024u)
 #undef PLATFORM_MP_CHUNK_PROMOTIONS_PER_TICK
 #define PLATFORM_MP_CHUNK_PROMOTIONS_PER_TICK     2
+
+// Network entities whose column is not resident yet are parked by
+// WorldClient::entityJoinedWorld(). A vanilla server tracks mobs and items out
+// to 64 blocks, wider than the Wii's streaming window, so a busy world can
+// otherwise retain hundreds of full entity objects and their skins. Keep the
+// full server tracking range -- a dropped entity is not resent while the
+// player remains inside it -- but reject spawns beyond that ring and cap the
+// parked queue at 128. Players are exempt: there are only max-players of them
+// and their models are gameplay-critical.
+#undef  PLATFORM_MP_ENTITY_PRUNING
+#define PLATFORM_MP_ENTITY_PRUNING               1
+#undef  PLATFORM_MP_ENTITY_RETENTION_RADIUS_BLOCKS
+#define PLATFORM_MP_ENTITY_RETENTION_RADIUS_BLOCKS 64.0f
+#undef  PLATFORM_MP_MAX_PENDING_ENTITIES
+#define PLATFORM_MP_MAX_PENDING_ENTITIES         128u
+
+// Multiplayer item positions are server-authoritative. Once an item has
+// settled, most client ticks only need the base environmental update plus
+// pickup/despawn bookkeeping; repeating collision resolution every tick is
+// redundant. Keep one full physics tick out of four so removed support or a
+// server correction is reflected within 0.2 seconds at 20 TPS. Water/lava and
+// any meaningful motion always stay on the full path. Must stay a power of
+// two; 1 restores the vanilla per-tick path.
+#undef  PLATFORM_MP_ITEM_PHYSICS_TICK_DIVISOR
+#define PLATFORM_MP_ITEM_PHYSICS_TICK_DIVISOR    4
 
 // Eviction rate. Higher than the PS2's 2 because unloadChunk writes through
 // libfat rather than a Memory Card, so draining a ring costs far less here, and

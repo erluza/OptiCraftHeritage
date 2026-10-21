@@ -20,6 +20,15 @@
 #include "ps2/diagnostics/Ps2OptimizationValidation.h"
 #endif
 
+#if PLATFORM_MP_ITEM_PHYSICS_TICK_DIVISOR > 1
+namespace
+{
+constexpr unsigned kItemPhysicsDivisor = PLATFORM_MP_ITEM_PHYSICS_TICK_DIVISOR;
+static_assert((kItemPhysicsDivisor & (kItemPhysicsDivisor - 1U)) == 0U,
+	"Multiplayer item physics divisor must be a power of two");
+}
+#endif
+
 EntityItem::EntityItem(World *world, double d, double d1, double d2, ItemStack *itemstack)
 	: Entity(world)
 {
@@ -74,19 +83,20 @@ void EntityItem::onUpdate()
 	prevPosY = posY;
 	prevPosZ = posZ;
 
-#if PLATFORM_PS2
+#if PLATFORM_MP_ITEM_PHYSICS_TICK_DIVISOR > 1
 	// Multiplayer item positions are server-authoritative. Once an item has
 	// settled, most client ticks only need the base environmental update plus
 	// pickup/despawn bookkeeping; repeating collision resolution every tick is
-	// redundant. Keep one full physics tick out of four so removed support or a
-	// server correction is reflected within 0.2 seconds at 20 TPS. Water/lava
-	// and any meaningful motion always stay on the full path.
+	// redundant. Keep one full physics tick out of the configured divisor
+	// (four on PS2 and Wii) so removed support or a server correction is
+	// reflected within 0.2 seconds at 20 TPS. Water/lava and any meaningful
+	// motion always stay on the full path.
 	if (worldObj->multiplayerWorld && onGround && !isInWater() && fire == 0)
 	{
 		const double horizontalMotionSq = motionX * motionX + motionZ * motionZ;
 		const bool nearlyStill = horizontalMotionSq <= 0.0001 &&
 		                         motionY >= -0.03 && motionY <= 0.03;
-		if (nearlyStill && (ticksExisted & 3) != 0)
+		if (nearlyStill && (ticksExisted & (kItemPhysicsDivisor - 1U)) != 0)
 		{
 #ifdef PS2_OPTIMIZATION_VALIDATION
 			Ps2OptimizationValidation::multiplayerItemPhysics(true);

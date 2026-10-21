@@ -95,7 +95,7 @@ private:
 	void enforceDeferredChunkBudget();
 	void forgetDeferredChunk(int_t chunkX, int_t chunkZ);
 	void applyDeferredSignUpdates();
-#if PLATFORM_PS2
+#if PLATFORM_MP_ENTITY_PRUNING
 	void prunePendingEntities();
 #endif
 
