@@ -24,21 +24,29 @@ class Socket;
 class NetHandler;
 class Packet;
 class Translator189Connection;
+class EncryptionAdapter_189;
+class CryptoIStreamBuf;
+class CryptoOStreamBuf;
 
 // net.minecraft.src.NetworkManager
 class NetworkManager
 {
 public:
-	NetworkManager(const std::string &host, int_t port, const std::string &s, NetHandler *nethandler);
+	// protocolVersion selects the wire framing for this connection: 1.8.9
+	// targets (translator189::kTargetProtocol) are wired through the
+	// translation adapter, everything else keeps native 1.2.5 framing. It is a
+	// constructor argument -- NOT setTranslationTarget() -- because the reader
+	// and writer start inside this constructor and the reader decides the
+	// framing on its very first call.
+	NetworkManager(const std::string &host, int_t port, const std::string &s, NetHandler *nethandler, int_t protocolVersion = 29);
 	~NetworkManager();
 
 	void addToSendQueue(Packet *packet);
 	void processReadPackets();
-	// Enables the 1.8.9 translation adapter for this connection (protocol
-	// 47: the 1.2.5 engine speaks 1.8.9 on the wire through
-	// Translator189Connection). Any other id keeps the native framing.
-	// Called by NetClientHandler right after construction, before either
-	// network thread can use the streams.
+	// Re-points an EXISTING connection at another wire protocol. Must only be
+	// called while no network thread is running: readPacket()/writePacketOut()
+	// branch through `translator`, and the constructor builds it for the
+	// protocol it was opened with (see the constructor comment above).
 	void setTranslationTarget(int_t protocolVersion, const std::string &host, int_t port);
 	void wakeThreads();
 	void networkShutdown(const std::string &s, const std::vector<std::string> &aobj);
@@ -189,4 +197,20 @@ private:
 	std::string translationHost;
 	int_t translationPort = 25565;
 	std::unique_ptr<Translator189Connection> translator;
+
+	// 1.8.9 online-mode encryption: AES-128-CFB8 (key = IV = shared secret)
+	// wraps the socket streams after Encryption Request / Response. Owned by
+	// Translator189Connection; NetworkManager only holds a non-owning pointer
+	// to pass to CryptoStreamBuf wrappers.
+	EncryptionAdapter_189 *encryption_ = nullptr;
+	std::unique_ptr<CryptoIStreamBuf> cryptoInputBuf_;
+	std::unique_ptr<CryptoOStreamBuf> cryptoOutputBuf_;
+	std::unique_ptr<std::istream> cryptoInputStream_;
+	std::unique_ptr<std::ostream> cryptoOutputStream_;
+	bool encryptionActive_ = false;
+
+	// Wrap the socket streams with AES-128-CFB8 once Encryption Response has
+	// been sent. Called from readPacket/writePacket after the translator
+	// reports encryptionActivated().
+	void enableEncryption();
 };

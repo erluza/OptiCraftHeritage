@@ -1,5 +1,15 @@
-// ProtocolTranslator189IO -- see the header for the contract.
-
+// ProtocolTranslator189IO.cpp -- see the header for the contract.
+//
+// Online-mode login flow (clean-room, behavior from wiki.vg / Minecraft Wiki):
+//
+//   C -> S: Encryption Request  (serverId, publicKey DER, verifyToken)
+//   C:      generate 16-byte shared secret, RSA PKCS#1 v1.5 encrypt it
+//   C -> S: Encryption Response (two 128-byte blocks, sent in the clear)
+//   C <-> S: AES-128-CFB8 enabled (key = IV = shared secret), continuous stream
+//
+// This file wires the EncryptionAdapter_189 into the frame reader/writer.
+// No ViaVersion code is copied.
+//
 #include "ProtocolTranslator189IO.h"
 
 #include <chrono>
@@ -10,8 +20,131 @@
 
 #include <zlib.h>
 
+#include "EncryptionAdapter_189.h"
+#include "Item.h"
+#include "MicrosoftAccount.h"
 #include "Packet.h"
 #include "java/JavaNetwork.h"
+#include "platform/Log.h"
+
+// Install the native item-registry probes the translator core consults.
+// The core itself stays free of registry links so its unit tests can be
+// built without the game object files.
+namespace
+{
+bool nativeItemExistsImpl(int16_t id189)
+{
+	const int id = id189;
+	return id >= 0 && id < Item::ITEM_LIST_SIZE && Item::itemsList[id] != nullptr;
+}
+
+bool nativeItemWantsNbtImpl(int16_t id125)
+{
+	const int id = id125;
+	if (id < 0 || id >= Item::ITEM_LIST_SIZE)
+		return false;
+	Item *item = Item::itemsList[id];
+	return item != nullptr && (item->isDamagable() || item->func_46056_k());
+}
+
+// GZIP (the container CompressedStreamTools::readNBTTagCompound inflates
+// with), not the raw zlib the chunk payload uses: deflateInit2 with a
+// 16-bit window enables the gzip header/trailer.
+bool gzipCompressImpl(const uint8_t *in, std::size_t len, std::vector<uint8_t> &out)
+{
+	out.clear();
+	if (len > 0xFFFFFFFFu)
+		return false;
+
+	uLongf bound = compressBound(static_cast<uLong>(len));
+	out.resize(static_cast<std::size_t>(bound) + 32); // gzip header + trailer slack
+
+	z_stream zs{};
+	if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 16 + MAX_WBITS, 8,
+	                 Z_DEFAULT_STRATEGY) != Z_OK)
+	{
+		out.clear();
+		return false;
+	}
+	zs.next_in = reinterpret_cast<Bytef *>(const_cast<uint8_t *>(in));
+	zs.avail_in = static_cast<uInt>(len);
+	zs.next_out = out.data();
+	zs.avail_out = static_cast<uInt>(out.size());
+
+	const int rc = deflate(&zs, Z_FINISH);
+	if (rc != Z_STREAM_END)
+	{
+		deflateEnd(&zs);
+		out.clear();
+		return false;
+	}
+	const uLong produced = zs.total_out;
+	deflateEnd(&zs);
+	out.resize(static_cast<std::size_t>(produced));
+	return true;
+}
+
+bool gzipDecompressImpl(const uint8_t *in, std::size_t len, std::vector<uint8_t> &out)
+{
+	out.clear();
+	// Item tags are a few hundred bytes, so start small and grow the way
+	// CompressedStreamTools::gzipDecompress does rather than reserving a
+	// frame-sized buffer: a WindowItems slot runs this once per NBT item
+	// and the console builds pay for every allocation.
+	constexpr std::size_t kStart = 64 * 1024;
+	constexpr std::size_t kMax = 1024 * 1024; // same ceiling as CompressedStreamTools
+	if (len == 0 || len > kMax)
+		return false;
+
+	std::size_t capacity = kStart;
+	out.resize(capacity);
+
+	z_stream zs{};
+	if (inflateInit2(&zs, 16 + MAX_WBITS) != Z_OK)
+	{
+		out.clear();
+		return false;
+	}
+	zs.next_in = reinterpret_cast<Bytef *>(const_cast<uint8_t *>(in));
+	zs.avail_in = static_cast<uInt>(len);
+
+	for (;;)
+	{
+		zs.next_out = reinterpret_cast<Bytef *>(out.data() + zs.total_out);
+		zs.avail_out = static_cast<uInt>(capacity - static_cast<std::size_t>(zs.total_out));
+		const int rc = inflate(&zs, Z_FINISH);
+		if (rc == Z_STREAM_END)
+			break;
+		const bool outFull = (rc == Z_OK || rc == Z_BUF_ERROR) && zs.avail_out == 0;
+		if (!outFull || capacity >= kMax)
+		{
+			inflateEnd(&zs);
+			out.clear();
+			return false;
+		}
+		capacity = capacity * 2;
+		if (capacity > kMax)
+			capacity = kMax;
+		out.resize(capacity);
+	}
+
+	const uLong produced = zs.total_out;
+	inflateEnd(&zs);
+	out.resize(static_cast<std::size_t>(produced));
+	return true;
+}
+
+struct TranslatorHookInstaller
+{
+	TranslatorHookInstaller()
+	{
+		translator189::g_nativeItemExists = &nativeItemExistsImpl;
+		translator189::g_nativeItemWantsNbt = &nativeItemWantsNbtImpl;
+		translator189::g_gzipCompress = &gzipCompressImpl;
+		translator189::g_gzipDecompress = &gzipDecompressImpl;
+	}
+} g_translatorHookInstaller;
+} // namespace
 
 namespace
 {
@@ -145,7 +278,8 @@ Translator189Connection::Translator189Connection(const std::string &host, int po
 {
 }
 
-std::unique_ptr<Packet> Translator189Connection::readOneTranslated(std::istream &is)
+std::unique_ptr<Packet> Translator189Connection::readOneTranslated(std::istream &is,
+                                                                   std::ostream &os)
 {
 	if (!pending_.empty())
 	{
@@ -178,6 +312,10 @@ std::unique_ptr<Packet> Translator189Connection::readOneTranslated(std::istream 
 		const int threshold =
 		    session_.compressionThreshold.load(std::memory_order_acquire);
 		translator189::Cursor c(frame.data(), frame.size());
+		// Decompressed payload storage: must outlive every use of `c`
+		// (translateClientbound runs with `c` pointing into it), so it is
+		// hoisted out of the branch instead of living in the else block.
+		std::vector<uint8_t> plain;
 		if (threshold >= 0)
 		{
 			const uint32_t dataLen = c.varint();
@@ -189,30 +327,62 @@ std::unique_ptr<Packet> Translator189Connection::readOneTranslated(std::istream 
 			}
 			else
 			{
-				std::vector<uint8_t> plain;
 				if (!zlibDecompress(c.p, c.left, dataLen, plain))
 					throw std::runtime_error("Bad 1.8.9 compressed block");
 				c = translator189::Cursor(plain.data(), plain.size());
-				// Keep `plain` alive through the translate call below.
-				translator189::ClientboundOut bout;
-				const uint32_t id = c.varint();
-				if (!c.ok)
-					throw std::runtime_error("Bad 1.8.9 packet id");
-				translator189::translateClientbound(session_, id, c.p, c.left, bout);
-				if (!appendDecoded(bout))
-					continue;
-				return takePending();
 			}
 		}
-		translator189::ClientboundOut bout;
 		const uint32_t id = c.varint();
 		if (!c.ok)
 			throw std::runtime_error("Bad 1.8.9 packet id");
+
+		// --- Online-mode login: intercept Encryption Request ---
+		if (session_.stage.load(std::memory_order_acquire) ==
+		        static_cast<int>(translator189::Session189::Stage::Login) &&
+		    id == translator189::ServerLogin::kEncryptionRequest)
+		{
+			// Parse and process the Encryption Request: generate shared
+			// secret, RSA-encrypt it and the verify token, prepare the
+			// Encryption Response, and compute the session hash.
+			encryption_ = std::make_unique<EncryptionAdapter_189>();
+			if (!encryption_->setupEncryption(c.p, c.left))
+				throw std::runtime_error("Failed to process encryption request");
+
+			// Online mode: the 1.8.9 server runs hasJoined the moment the
+			// Encryption Response arrives, so the Mojang session join has
+			// to complete BEFORE the response leaves. With no signed-in
+			// account there is nothing to join and the server rejects us
+			// after the fact.
+			if (MicrosoftAccounts::hasAccount())
+			{
+				std::string joinError;
+				if (!MicrosoftAccounts::joinServer(encryption_->sessionHash(),
+				                                   joinError))
+					throw std::runtime_error(
+					    "Online-mode session join failed: " + joinError);
+			}
+
+			// Encryption Response is sent in the clear (last plaintext frame).
+			emitFrame(os, -1, translator189::ServerLogin::kEncryptionRequest,
+			          encryption_->encryptionResponse());
+			if (!os)
+				throw std::runtime_error("Failed to write encryption response");
+
+			encryptionActivated_ = true;
+			// The next frame (Login Success) will be AES-128-CFB8 encrypted.
+			// Return now so NetworkManager::enableEncryption() can wrap the
+			// socket streams before the next read; otherwise we'd read an
+			// encrypted frame as plaintext and desalign the stream.
+			break;
+		}
+
+		translator189::ClientboundOut bout;
 		translator189::translateClientbound(session_, id, c.p, c.left, bout);
 		if (!appendDecoded(bout))
 			continue;
 		return takePending();
 	}
+	return nullptr; // Encryption Request processed; next read uses crypto stream
 }
 
 std::unique_ptr<Packet> Translator189Connection::takePending()
@@ -232,32 +402,45 @@ bool Translator189Connection::appendDecoded(translator189::ClientboundOut &bout)
 		wire.insert(wire.end(), np.payload.begin(), np.payload.end());
 		pending_.push_back(decodeNative(wire.data(), wire.size()));
 	}
-	if (bout.hasChunk)
+	for (const translator189::ConvertedChunk &chunk : bout.chunks)
 	{
-		// Prechunk first (wire order matters to the handler)...
-		translator189::Writer pre;
-		pre.i32(bout.chunk.x);
-		pre.i32(bout.chunk.z);
-		pre.u8(1);
-		std::vector<uint8_t> preWire;
-		preWire.push_back(translator189::kNPreChunk);
-		preWire.insert(preWire.end(), pre.b.begin(), pre.b.end());
-		pending_.push_back(decodeNative(preWire.data(), preWire.size()));
+		// Prechunk first, but only for ground-up columns: the native
+		// pre-chunk handler is what materializes the column
+		// (WorldClient::doPreChunk -> ChunkProviderClient::prepareChunk) and
+		// protocol 29 servers announce every full column that way.
+		//
+		// A delta column (groundUp=false: 1.8 sends section/light updates
+		// this way) must arrive WITHOUT one: prepareChunk discards the
+		// existing Chunk first, and the delta only carries the sections in
+		// its mask, so the rest of the terrain would vanish. The native
+		// Packet51 handler merges deltas into the loaded column on its own.
+		if (chunk.groundUp)
+		{
+			translator189::Writer pre;
+			pre.i32(chunk.x);
+			pre.i32(chunk.z);
+			pre.u8(1);
+			std::vector<uint8_t> preWire;
+			preWire.push_back(translator189::kNPreChunk);
+			preWire.insert(preWire.end(), pre.b.begin(), pre.b.end());
+			pending_.push_back(decodeNative(preWire.data(), preWire.size()));
+		}
 		// ...then the map chunk with the zlib payload the native
 		// Packet51 decoder inflates itself (keeping every platform's
 		// deferred/import profile intact).
-		std::vector<uint8_t> raw = bout.chunk.raw;
-		raw.insert(raw.end(), bout.chunk.biome.begin(), bout.chunk.biome.end());
+		std::vector<uint8_t> raw = chunk.raw;
+		raw.insert(raw.end(), chunk.biome.begin(), chunk.biome.end());
 		std::vector<uint8_t> comp;
 		if (!zlibCompress(raw, comp))
 			throw std::runtime_error("1.8.9->1.2.5 chunk compress failed");
 		translator189::Writer map;
-		map.i32(bout.chunk.x);
-		map.i32(bout.chunk.z);
-		map.u8(bout.chunk.groundUp ? 1 : 0);
-		map.i16(static_cast<int16_t>(bout.chunk.primary));
-		map.i16(static_cast<int16_t>(bout.chunk.add));
+		map.i32(chunk.x);
+		map.i32(chunk.z);
+		map.u8(chunk.groundUp ? 1 : 0);
+		map.i16(static_cast<int16_t>(chunk.primary));
+		map.i16(static_cast<int16_t>(chunk.add));
 		map.i32(static_cast<int32_t>(comp.size()));
+		map.i32(0); // field_48178_h: unused by the port, still on the wire
 		map.raw(comp);
 		std::vector<uint8_t> mapWire;
 		mapWire.push_back(translator189::kNMapChunk);
@@ -311,14 +494,34 @@ bool Translator189Connection::writeTranslated(Packet *packet, std::ostream &os)
 	// Note: translateServerbound owns the Idle/Login swallow rules; the
 	// handshake branch above only exists because it needs host/port.
 	if (!translator189::translateServerbound(session_, nativeId, payload, len, frames))
+	{
+		MC_LOG_DEBUG("net189", "C2S native=0x%02x len=%zu stage=%d -> dropped",
+		             nativeId, len, static_cast<int>(session_.stage.load(std::memory_order_acquire)));
 		return false;
+	}
+	MC_LOG_DEBUG("net189", "C2S native=0x%02x len=%zu stage=%d frames=%zu",
+	             nativeId, len, static_cast<int>(session_.stage.load(std::memory_order_acquire)),
+	             frames.size());
 	const int threshold =
 	    session_.compressionThreshold.load(std::memory_order_acquire);
 	for (const std::vector<uint8_t> &frame : frames)
 	{
+		// The translator hands back COMPLETE 1.8.9 frames, length prefix
+		// included (header contract, and what the core tests assert). Strip
+		// that prefix here to recover the packet id + payload so this layer
+		// frames the bytes for the wire exactly once -- taking the prefix
+		// for the id (the old shape) sent [len] as the packet id with one
+		// extra body byte and desynchronized every serverbound stream.
 		translator189::Cursor c(frame.data(), frame.size());
+		const uint32_t total = c.varint();
+		if (!c.ok || c.left != total)
+			throw std::runtime_error("Bad 1.8.9 serverbound frame length");
 		const uint32_t id = c.varint();
+		if (!c.ok)
+			throw std::runtime_error("Bad 1.8.9 serverbound packet id");
 		std::vector<uint8_t> body(c.p, c.p + c.left);
+		MC_LOG_DEBUG("net189", "C2S emit 189 id=0x%02x body=%zu threshold=%d",
+		             id, body.size(), threshold);
 		emitFrame(os, threshold, id, body);
 	}
 	return !frames.empty();

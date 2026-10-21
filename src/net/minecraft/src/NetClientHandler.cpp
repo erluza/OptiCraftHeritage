@@ -157,10 +157,14 @@ NetClientHandler::NetClientHandler(Minecraft* minecraft, const std::string& host
     
     try
     {
-        netManager = new NetworkManager(host, port, "Client", this);
         // Per-server wire version: 1.8.9 targets speak 1.8.9 through the
-        // translation adapter, everything else keeps native framing.
-        netManager->setTranslationTarget(protocolVersion, host, port);
+        // translation adapter, everything else keeps native framing. The
+        // protocol version belongs in the constructor: NetworkManager starts
+        // its reader thread inside the constructor, and that reader decides
+        // the framing on its first call, so a setTranslationTarget() from
+        // here would arrive after the reader is already parked in is.get().
+        // The 1.8.9 frames would then be parsed as native protocol 29.
+        netManager = new NetworkManager(host, port, "Client", this, protocolVersion);
     }
     catch (...)
     {
@@ -582,8 +586,12 @@ void NetClientHandler::handleFlying(Packet10Flying* packet)
     
     if (packet->moving)
     {
+        // Protocol position is the entity's feet; this port keeps posY at the
+        // eye/centre (Entity::setPosition subtracts yOffset when it builds the
+        // bounding box). Taking the wire Y verbatim buries the player 1.62
+        // blocks and makes the server's anti-cheat snap them back every tick.
         posX = packet->xPosition;
-        posY = packet->yPosition;
+        posY = packet->yPosition + (double)player->yOffset;
         posZ = packet->zPosition;
     }
     
@@ -929,7 +937,14 @@ void NetClientHandler::handleChat(Packet3Chat* packet)
     // Mods see every server chat line first (Auto-Login answers /register
     // and /login prompts from here).
     ModManager::getInstance().onChatMessageReceived(packet->message);
-    mc->ingameGUI->addChatMessage(packet->message);
+    // Server chat is printed verbatim, but the 1.8 translation layer emits
+    // a few lines of its own with a localization key in place of text (an
+    // unsupported container, RF-17). Those are resolved here; a real server
+    // message never matches, so its bytes still reach the chat unchanged.
+    if (packet->message == "container.notSupported")
+        mc->ingameGUI->addChatMessageTranslate(packet->message);
+    else
+        mc->ingameGUI->addChatMessage(packet->message);
 }
 
 void NetClientHandler::handleArmAnimation(Packet18Animation* packet)

@@ -68,6 +68,33 @@ if(PS2_REMOTE_DEBUG AND CMAKE_BUILD_TYPE STREQUAL "Release")
     message(FATAL_ERROR "PS2_REMOTE_DEBUG requires a symbol-preserving build type; use the ps2-remote-debug preset")
 endif()
 
+# --- Microsoft account login (optional HTTPS transport) -----------------------
+# PS2SDK has no TLS stack in-tree, so the PS2 uses the pinned Mbed TLS
+# submodule on top of ps2ip. The console config overlay removes OS
+# entropy/sockets (the backend supplies both) and disables file-backed PSA
+# storage; the Mozilla CA bundle is compiled into the ELF. The transport is
+# also what lets a 1.8.9 online-mode server accept the session join. It rides
+# the PS2_ENABLE_NETWORK gate and stays out of PS2_REMOTE_DEBUG, whose ps2ips
+# socket API the BIO does not speak.
+set(OPTICRAFT_MSA_CLIENT_ID "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb" CACHE STRING "Microsoft identity platform client id for the login flow (empty = login unavailable; default is PrismLauncher's public id, see CMakeLists.txt)")
+set(PS2_MSAUTH_ACTIVE OFF)
+if(PS2_ENABLE_NETWORK AND NOT PS2_REMOTE_DEBUG)
+    set(PS2_MSAUTH_ACTIVE ON)
+    set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+    set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+    set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
+    set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
+    set(MBEDTLS_FATAL_WARNINGS OFF CACHE BOOL "" FORCE)
+    add_subdirectory(external/mbedtls EXCLUDE_FROM_ALL)
+    # The console config overlay must reach BOTH sides of the TLS ABI: the
+    # library TUs (here) and the game TUs (with the target's own definitions
+    # below) that include mbedtls headers.
+    foreach(_PS2_MBEDTLS_TARGET IN ITEMS mbedcrypto mbedx509 mbedtls)
+        target_compile_definitions(${_PS2_MBEDTLS_TARGET} PRIVATE MBEDTLS_CONFIG_FILE="OptiCraftConsoleMbedtlsConfig.h")
+        target_include_directories(${_PS2_MBEDTLS_TARGET} PUBLIC "${CMAKE_SOURCE_DIR}/cmake/mbedtls")
+    endforeach()
+endif()
+
 # Release always uses function/data sections, section GC, symbol stripping and
 # the exception-safe private linker script below. Debug deliberately keeps the
 # ordinary PS2SDK layout and symbols.
@@ -339,6 +366,12 @@ target_compile_definitions(OptiCraft PRIVATE
     $<$<BOOL:${PS2_MERGE_WATER_TOPS}>:PS2_MERGE_WATER_TOPS>
     $<$<BOOL:${PS2_REMOTE_DEBUG}>:PS2_REMOTE_DEBUG>
     MC_LOG_LEVEL=${MC_LOG_LEVEL}
+    # Login transport: compiled in only with the network stack and never under
+    # the remote-debug socket swap. The client id is always passed,
+    # desktop-style: with no transport the UI hides itself either way.
+    $<$<BOOL:${PS2_MSAUTH_ACTIVE}>:PLATFORM_MSAUTH=1>
+    $<$<BOOL:${PS2_MSAUTH_ACTIVE}>:MBEDTLS_CONFIG_FILE="OptiCraftConsoleMbedtlsConfig.h">
+    OPTICRAFT_MSA_CLIENT_ID="${OPTICRAFT_MSA_CLIENT_ID}"
 )
 
 # Values, not booleans, and 0 is a meaningful setting for both -- so they are
@@ -374,6 +407,18 @@ target_link_directories(OptiCraft PRIVATE
     "${PS2SDK}/ports/lib"
     "${PS2DEV}/gsKit/lib"
 )
+
+# The login transport's TLS libraries (in-tree static targets created by the
+# mbedtls block above) and its compiled-in CA bundle -- same template as the
+# desktop's PcCaBundle.cpp, generated into this build's dir. Linked before the
+# main list so GNU-ld's static order keeps mbedtls ahead of kernel/c.
+if(PS2_MSAUTH_ACTIVE)
+    file(READ "${CMAKE_SOURCE_DIR}/resources/cacert.pem" OPTICRAFT_CA_PEM)
+    configure_file("${CMAKE_SOURCE_DIR}/resources/PcCaBundle.cpp.in"
+                   "${CMAKE_CURRENT_BINARY_DIR}/generated/Ps2CaBundle.cpp" @ONLY)
+    target_sources(OptiCraft PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/Ps2CaBundle.cpp")
+    target_link_libraries(OptiCraft mbedtls mbedx509 mbedcrypto)
+endif()
 
 target_link_libraries(OptiCraft
     gskit dmakit dma graph

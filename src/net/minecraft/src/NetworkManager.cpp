@@ -20,6 +20,8 @@
 #include "NetHandler.h"
 #include "Packet.h"
 #include "ProtocolTranslator189IO.h"
+#include "EncryptionAdapter_189.h"
+#include "CryptoStreamBuf.h"
 #include "java/JavaNetwork.h"
 #include "java/Arithmetic.h"
 #include "java/System.h"
@@ -76,7 +78,7 @@ inline bool isSmallReadQueuePacket(const Packet *packet, std::size_t packetBytes
 }
 #endif
 
-NetworkManager::NetworkManager(const std::string &host, int_t port, const std::string &s, NetHandler *nethandler)
+NetworkManager::NetworkManager(const std::string &host, int_t port, const std::string &s, NetHandler *nethandler, int_t protocolVersion)
 	: networkSocket(JavaNetwork::createSocket())
 	, running(true)
 	, serverTerminating(false)
@@ -89,7 +91,7 @@ NetworkManager::NetworkManager(const std::string &host, int_t port, const std::s
 	, sendQueueByteLength(0)
 	, readQueueByteLength(0)
 	, field_20100_w(50)
-	, translationTarget(29)
+	, translationTarget(protocolVersion)
 	, translationHost(host)
 	, translationPort(port)
 {
@@ -102,6 +104,20 @@ NetworkManager::NetworkManager(const std::string &host, int_t port, const std::s
 	if (socketInputStream == nullptr || socketOutputStream == nullptr)
 		throw std::runtime_error("Could not create network streams");
 	socketOutputStream->exceptions(std::ios::badbit | std::ios::failbit);
+
+	// Wire the protocol adapter BEFORE the workers start. The reader takes its
+	// "translator vs native framing" decision on the very first readPacket()
+	// call and then blocks inside it, so a target configured after this
+	// constructor returns is too late -- the reader is already parked in
+	// is.get(). Reading a 1.8.9 stream as native protocol 29 is not a
+	// misparse but a hard failure: PaperSpigot 1.8.8 opens the connection with
+	// Set Compression [03 03 80 02] (id 3, threshold 256), and protocol 29
+	// reads that as native chat id 3 whose "UTF-16 length" comes from the
+	// threshold bytes -- 0x0380 = 896, against Packet3Chat's 119 cap:
+	// "Received string length longer than maximum allowed (896 > 119)".
+	if (translationTarget == translator189::kTargetProtocol)
+		translator = std::make_unique<Translator189Connection>(host, static_cast<int>(port));
+
 #if defined(WII_PLATFORM) || defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
 #ifdef PS2_PLATFORM
 	constexpr int kNetworkThreadPriority = Ps2ThreadPriority::kNetwork;
@@ -196,6 +212,27 @@ void NetworkManager::setTranslationTarget(int_t protocolVersion, const std::stri
 		translator.reset();
 }
 
+void NetworkManager::enableEncryption()
+{
+	if (encryptionActive_ || translator == nullptr || translator->encryption() == nullptr)
+		return;
+
+	// Wrap the underlying socket streambufs with AES-128-CFB8. The original
+	// SocketInputStream/SocketOutputStream objects (and their streambuf
+	// members) stay owned by socketInputStream_/socketOutputStream_ and are
+	// never destroyed, so the streambuf pointers remain valid. The
+	// CryptoStreamBuf wrappers are owned by cryptoInputBuf_/cryptoOutputBuf_
+	// so they outlive the std::istream/std::ostream wrappers (which only
+	// reference, not own, their streambufs).
+	cryptoInputBuf_ = std::make_unique<CryptoIStreamBuf>(
+		socketInputStream->rdbuf(), translator->encryption());
+	cryptoOutputBuf_ = std::make_unique<CryptoOStreamBuf>(
+		socketOutputStream->rdbuf(), translator->encryption());
+	cryptoInputStream_ = std::make_unique<std::istream>(cryptoInputBuf_.get());
+	cryptoOutputStream_ = std::make_unique<std::ostream>(cryptoOutputBuf_.get());
+	encryptionActive_ = true;
+}
+
 void NetworkManager::writePacketOut(Packet *packet, std::ostream &os)
 {
 	if (translator != nullptr)
@@ -205,6 +242,10 @@ void NetworkManager::writePacketOut(Packet *packet, std::ostream &os)
 		translator->writeTranslated(packet, os);
 		return;
 	}
+	if (translationTarget == translator189::kTargetProtocol)
+		// Same contract as the reader: never emit a native protocol-29 frame
+		// on a 1.8.9 connection.
+		throw std::runtime_error("1.8.9 translation target configured after the writer started");
 	Packet::writePacket(packet, os);
 }
 
@@ -226,10 +267,12 @@ bool NetworkManager::sendPacket()
 				sendQueueByteLength -= packet->getPacketSize() + 1;
 			}
 		}
+		std::ostream &writeOs = encryptionActive_ ? *cryptoOutputStream_ : *socketOutputStream;
+
 		if (packet != nullptr)
 		{
-			writePacketOut(packet.get(), *socketOutputStream);
-			if (!socketOutputStream->good())
+			writePacketOut(packet.get(), writeOs);
+			if (!writeOs.good())
 				throw std::runtime_error("Failed to write network packet");
 			field_28144_e[packet->getPacketId()] += packet->getPacketSize() + 1;
 			flag = true;
@@ -247,8 +290,8 @@ bool NetworkManager::sendPacket()
 		}
 		if (packet1 != nullptr)
 		{
-			writePacketOut(packet1.get(), *socketOutputStream);
-			if (!socketOutputStream->good())
+			writePacketOut(packet1.get(), writeOs);
+			if (!writeOs.good())
 				throw std::runtime_error("Failed to write chunk packet");
 			field_28144_e[packet1->getPacketId()] += packet1->getPacketSize() + 1;
 			field_20100_w = 0;
@@ -294,11 +337,38 @@ bool NetworkManager::readPacket()
 		if (socketInputStream == nullptr)
 			return false;
 
+		// Once online-mode encryption is active, reads/writes flow through
+		// the AES-128-CFB8 wrappers; otherwise use the raw socket streams.
+		std::istream &readIs = encryptionActive_ ? *cryptoInputStream_ : *socketInputStream;
+		std::ostream &writeOs = encryptionActive_ ? *cryptoOutputStream_ : *socketOutputStream;
+
 		std::unique_ptr<Packet> packet;
+		const bool encryptedBeforeRead = encryptionActive_;
 		if (translator != nullptr)
-			packet = translator->readOneTranslated(*socketInputStream);
+			packet = translator->readOneTranslated(readIs, writeOs);
+		else if (translationTarget == translator189::kTargetProtocol)
+			// A 1.8.9 connection reached its first read without the adapter:
+			// the only legal cause is a target configured after the reader
+			// started (see the constructor). Falling back to native framing
+			// here would be silent corruption, so fail loudly instead.
+			throw std::runtime_error("1.8.9 translation target configured after the reader started");
 		else
-			packet = Packet::readPacket(*socketInputStream, serverHandler);
+			packet = Packet::readPacket(readIs, serverHandler);
+
+		// If the translator just processed an Encryption Request (online-mode
+		// login), wrap the socket streams with AES-128-CFB8 before the next
+		// read/write. The Encryption Response was already sent in the clear.
+		if (translator != nullptr && translator->encryptionActivated())
+			enableEncryption();
+
+		if (packet == nullptr && !encryptedBeforeRead && encryptionActive_)
+		{
+			// The translator consumed the Encryption Request and switched
+			// the streams to AES; Login Success arrives on the next read,
+			// so this is not an end of stream.
+			return true;
+		}
+
 		if (packet != nullptr)
 		{
 			const int_t packetBytesSigned = packet->getPacketSize() + 1;

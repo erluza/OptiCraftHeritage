@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "AuthJson.h"
+#include "platform/Log.h"
 
 namespace translator189
 {
@@ -767,70 +768,151 @@ std::size_t skipNbt(const uint8_t *p, std::size_t len)
 
 // -- slots --------------------------------------------------------------------
 
+// Map 1.8.9 item/block IDs to native 1.2.5 IDs. Returns the 1.2.5 ID, or -1
+// when the item has no native counterpart (spec 013 RF-19: the neutral
+// marker keeps Packet::readItemStack from throwing and dropping the
+// connection). The two registries share ids for everything the native
+// client can decode; the registry probe below is the authority.
+bool (*g_nativeItemExists)(int16_t id189) = nullptr;
+bool (*g_nativeItemWantsNbt)(int16_t id125) = nullptr;
+bool (*g_gzipCompress)(const uint8_t *in, std::size_t len, std::vector<uint8_t> &out) = nullptr;
+bool (*g_gzipDecompress)(const uint8_t *in, std::size_t len, std::vector<uint8_t> &out) = nullptr;
+
+int16_t mapItemId189To125(int16_t id189)
+{
+	if (id189 < 0)
+		return -1;
+	if (g_nativeItemExists != nullptr && !g_nativeItemExists(id189))
+		return -1; // not decodable natively: an empty slot is the safe form
+	return id189;
+}
+
 bool convertSlot189To125(Cursor &c, Writer &w)
 {
-	const int16_t id = c.i16();
+	const int16_t id189 = c.i16();
 	if (!c.ok)
 		return false;
-	w.i16(id);
-	if (id == -1)
+
+	// 1.8.9 empty slot: item id -1, nothing follows.
+	if (id189 < 0)
+	{
+		w.i16(-1);
 		return true;
+	}
+
 	const uint8_t count = c.u8();
 	const int16_t damage = c.i16();
 	if (!c.ok)
 		return false;
-	// 1.8 NBT: leading 0x00 = none, else a named blob we re-wrap with the
-	// 1.2.5 short length prefix (both are uncompressed binary tag data).
+
+	// Protocol 47 slot tail: a single 0x00 byte when the item carries no
+	// NBT, otherwise the uncompressed named compound itself -- there is no
+	// short length prefix on this side (the native form is the one that
+	// has one). Reading a length here consumes the compound's first bytes
+	// and desyncs every later slot of a WindowItems frame, so the packet
+	// gets dropped.
+	const uint8_t *nbt = c.p;
+	std::size_t blobLen = 0;
 	if (c.left < 1)
 		return false;
-	std::size_t blobLen = 0;
-	if (c.p[0] != 0)
+	if (nbt[0] != 0)
 	{
-		blobLen = skipNbt(c.p, c.left);
+		blobLen = skipNbt(nbt, c.left);
 		if (blobLen == 0)
-			return false;
-	}
-	else
-		blobLen = 1; // hmm: 1.8 empty marker is 1 byte; 1.2.5 wants length 0
-	w.u8(count);
-	w.i16(damage);
-	if (c.p[0] == 0)
-	{
-		w.i16(0);
-		c.skip(1);
-	}
-	else
-	{
-		if (blobLen > 32767)
-			return false;
-		w.i16(static_cast<int16_t>(blobLen));
-		w.raw(c.p, blobLen);
+			return false; // malformed compound: drop the frame, stay in sync
 		c.skip(blobLen);
 	}
-	return c.ok;
+	else
+	{
+		c.skip(1); // the 0x00 "no NBT" marker
+	}
+	if (!c.ok)
+		return false;
+
+	const int16_t id125 = mapItemId189To125(id189);
+	if (id125 < 0)
+	{
+		w.i16(-1); // neutral marker: the slot must still land on the wire
+		return true;
+	}
+
+	w.i16(id125);
+	w.u8(count);
+	w.i16(damage);
+	// The native reader consumes the NBT field only for items it marks
+	// damageable or tag-sharing, so the native side must follow that rule
+	// or later slots in the same packet desync. The native payload is a
+	// short length plus the GZIP'd compound; the 1.8 one arrived
+	// uncompressed, so the zlib layer owns that step.
+	if (g_nativeItemWantsNbt == nullptr || g_nativeItemWantsNbt(id125))
+	{
+		std::vector<uint8_t> gz;
+		if (blobLen > 0 && g_gzipCompress != nullptr && g_gzipCompress(nbt, blobLen, gz) &&
+		    gz.size() <= 32767) // the native length field is a short
+		{
+			w.i16(static_cast<int16_t>(gz.size()));
+			w.raw(gz.data(), gz.size());
+		}
+		else
+		{
+			// No NBT to carry, or the zlib hook is absent (unit tests): the
+			// native "none" form. Better an item without its tag than a
+			// frame the reader cannot parse.
+			w.i16(-1); // the native reader throws on a zero length
+		}
+	}
+	return true;
 }
 
 bool convertSlot125To189(Cursor &c, Writer &w)
 {
-	const int16_t id = c.i16();
+	const int16_t id125 = c.i16();
 	if (!c.ok)
 		return false;
-	w.i16(id);
-	if (id == -1)
+	if (id125 < 0)
+	{
+		w.i16(-1);
 		return true;
+	}
 	const uint8_t count = c.u8();
 	const int16_t damage = c.i16();
-	const int16_t nbtLen = c.i16();
-	if (!c.ok || nbtLen < 0 || static_cast<std::size_t>(nbtLen) > c.left)
+
+	// Native NBT is conditional on the item (same rule the native reader
+	// applies), but 1.8.9 always writes the tail.
+	int16_t nbtLen = -1;
+	const uint8_t *nbt = nullptr;
+	if (g_nativeItemWantsNbt == nullptr || g_nativeItemWantsNbt(id125))
+	{
+		nbtLen = c.i16();
+		if (!c.ok || nbtLen < -1)
+			return false;
+		nbt = c.p;
+		if (nbtLen > 0)
+		{
+			if (static_cast<std::size_t>(nbtLen) > c.left)
+				return false;
+			c.skip(static_cast<std::size_t>(nbtLen));
+		}
+	}
+	if (!c.ok)
 		return false;
+
+	w.i16(id125);
 	w.u8(count);
 	w.i16(damage);
-	if (nbtLen == 0)
-		w.u8(0);
+	std::vector<uint8_t> raw;
+	if (nbtLen > 0 && g_gzipDecompress != nullptr && g_gzipDecompress(nbt, static_cast<std::size_t>(nbtLen), raw))
+	{
+		// Protocol 47 writes the compound itself; no length prefix.
+		w.raw(raw.data(), raw.size());
+	}
 	else
-		w.raw(c.p, static_cast<std::size_t>(nbtLen));
-	c.skip(static_cast<std::size_t>(nbtLen));
-	return c.ok;
+	{
+		// The 1.8.9 "no NBT" marker is ONE 0x00 byte -- writing the native
+		// '-1' here (two bytes) would shift the rest of the frame.
+		w.u8(0);
+	}
+	return true;
 }
 
 // -- chunks ---------------------------------------------------------------------
@@ -839,80 +921,67 @@ bool convertChunkSections(uint16_t bitmask, const uint8_t *data, std::size_t len
                           bool skylight, uint16_t &primaryOut, uint16_t &addOut,
                           std::vector<uint8_t> &rawOut)
 {
-	struct Section
-	{
-		uint16_t index = 0;
-		const uint8_t *ids = nullptr; // 4096 low bytes (borrowed scratch)
-	};
-	// Decode into scratch: ids[16][4096] + metas packed straight out.
 	uint16_t present[16];
 	int presentCount = 0;
-	std::size_t off = 0;
-	static uint16_t scratchIds[16][4096];
-	static uint8_t scratchMetas[16][2048];
 	for (int sec = 0; sec < 16; sec++)
-	{
-		if (!((bitmask >> sec) & 1))
-			continue;
-		if (off + 8192 + 2048 > len)
-			return false;
-		for (int i = 0; i < 4096; i++)
-		{
-			const uint16_t v = static_cast<uint16_t>((data[off] << 8) | data[off + 1]);
-			off += 2;
-			scratchIds[presentCount][i] = v >> 4;
-			const uint8_t meta = static_cast<uint8_t>(v & 0xF);
-			if (i & 1)
-				scratchMetas[presentCount][i >> 1] |= static_cast<uint8_t>(meta << 4);
-			else
-				scratchMetas[presentCount][i >> 1] = meta;
-		}
-		// Block light: copied verbatim below from the source span; record
-		// the offset now (sky handled the same way).
-		present[presentCount] = static_cast<uint16_t>(sec);
-		presentCount++;
-		// NOTE: light offsets are recomputed in the emit pass from the same
-		// layout math, so only the section order matters here.
-		off += 2048; // block light
-		if (skylight)
-		{
-			if (off + 2048 > len)
-				return false;
-			off += 2048;
-		}
-	}
-	if (off != len)
+		if ((bitmask >> sec) & 1)
+			present[presentCount++] = static_cast<uint16_t>(sec);
+
+	// 1.8 column payload is plane-major: every present section's 8192-byte
+	// block plane first (4096 little-endian states, id = v >> 4, meta =
+	// v & 0xF), then one 2048-byte block light plane per section, then
+	// (when the dimension/flag carries skylight) one sky light plane each.
+	// This mirrors ViaVersion's ChunkType1_8 and the PrismarineJS section
+	// reader; reading section-major only worked for single-section columns.
+	const std::size_t kBlockPlane = 8192;
+	const std::size_t kNibblePlane = 2048;
+	const std::size_t expected =
+	    static_cast<std::size_t>(presentCount) * (kBlockPlane + (skylight ? 4096u : 2048u));
+	if (len != expected)
 		return false;
 
-	// Re-walk for light spans (same order, same math).
-	std::size_t lightBase[16];
-	off = 0;
+	// Decode ids into scratch; metadata packs straight to nibbles.
+	static uint16_t scratchIds[16][4096];
+	static uint8_t scratchMetas[16][2048];
 	for (int k = 0; k < presentCount; k++)
 	{
-		off += 8192;
-		lightBase[k] = off;
-		off += 2048;
-		if (skylight)
-			off += 2048;
-	}
-
-	Writer raw;
-	uint16_t add = 0;
-	for (int k = 0; k < presentCount; k++)
-	{
+		const uint8_t *blocks = data + static_cast<std::size_t>(k) * kBlockPlane;
 		for (int i = 0; i < 4096; i++)
-			raw.u8(static_cast<uint8_t>(scratchIds[k][i] & 0xFF));
-		raw.raw(scratchMetas[k], 2048);
-		raw.raw(data + lightBase[k], 2048);
-		if (skylight)
-			raw.raw(data + lightBase[k] + 2048, 2048);
-		else
 		{
-			for (int i = 0; i < 2048; i++)
-				raw.u8(0xFF);
+			const uint16_t v = static_cast<uint16_t>(
+			    blocks[i * 2] | (static_cast<uint16_t>(blocks[i * 2 + 1]) << 8));
+			scratchIds[k][i] = static_cast<uint16_t>(v >> 4);
+			const uint8_t meta = static_cast<uint8_t>(v & 0xF);
+			if (i & 1)
+				scratchMetas[k][i >> 1] |= static_cast<uint8_t>(meta << 4);
+			else
+				scratchMetas[k][i >> 1] = meta;
 		}
 	}
+
+	const std::size_t lightBase = static_cast<std::size_t>(presentCount) * kBlockPlane;
+	const std::size_t skyBase = lightBase + static_cast<std::size_t>(presentCount) * kNibblePlane;
+
+	// 1.2.5 (protocol 29) Packet51 payload, plane-major as well: id arrays,
+	// metadata arrays, block light, sky light, then the Add arrays.
+	Writer raw;
+	for (int k = 0; k < presentCount; k++)
+		for (int i = 0; i < 4096; i++)
+			raw.u8(static_cast<uint8_t>(scratchIds[k][i] & 0xFF));
+	for (int k = 0; k < presentCount; k++)
+		raw.raw(scratchMetas[k], kNibblePlane);
+	for (int k = 0; k < presentCount; k++)
+		raw.raw(data + lightBase + static_cast<std::size_t>(k) * kNibblePlane, kNibblePlane);
+	for (int k = 0; k < presentCount; k++)
+	{
+		if (skylight)
+			raw.raw(data + skyBase + static_cast<std::size_t>(k) * kNibblePlane, kNibblePlane);
+		else
+			for (std::size_t i = 0; i < kNibblePlane; i++)
+				raw.u8(0xFF);
+	}
 	static uint8_t scratchAdd[2048];
+	uint16_t add = 0;
 	for (int k = 0; k < presentCount; k++)
 	{
 		bool anyHigh = false;
@@ -1030,10 +1099,27 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 		emit189(0x01, w, framesOut);
 		return true;
 	}
+	case kNUseEntity:
+	{
+		// Native 1.2.5 Use Entity (Packet7): attacker(INT), target(INT),
+		// leftClick(BYTE). 1.8.9: target(VARINT), mouse(VARINT: 0 interact,
+		// 1 attack, 2 interact-at). The native client has no hit position,
+		// so 0 and 1 are the only reachable values and 2 never appears.
+		c.i32(); // attacker: always the local player
+		const int32_t target = c.i32();
+		const bool attack = c.u8() != 0;
+		if (!c.ok || c.left != 0)
+			return false;
+		Writer w;
+		w.varint(static_cast<uint32_t>(target));
+		w.varint(attack ? 1u : 0u);
+		emit189(0x02, w, framesOut);
+		return true;
+	}
 	case kNFlying:
 	{
 		Writer w;
-		w.u8(c.u8());
+		w.u8(c.u8()); // onGround
 		if (!c.ok || c.left != 0)
 			return false;
 		emit189(0x03, w, framesOut);
@@ -1042,7 +1128,7 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 	case kNPos:
 	{
 		const double x = c.f64(), y = c.f64();
-		c.f64(); // stance: 1.8 has none
+		c.f64(); // stance: 1.8.9 has no separate stance field
 		const double z = c.f64();
 		const uint8_t ground = c.u8();
 		if (!c.ok || c.left != 0)
@@ -1115,11 +1201,11 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 		const int8_t face = c.i8();
 		if (!c.ok || c.left != 0)
 			return false;
-		Writer out;
-		out.varint(status);
-		out.i64(encodePosition(x, static_cast<int32_t>(y), z));
-		out.i8(face);
-		emit189(0x07, out, framesOut);
+		Writer w;
+		w.varint(status);
+		w.i64(encodePosition(x, static_cast<int32_t>(y), z));
+		w.i8(face);
+		emit189(0x07, w, framesOut);
 		return true;
 	}
 	case kNPlace:
@@ -1131,14 +1217,14 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 		Writer slot;
 		if (!convertSlot125To189(c, slot) || c.left != 0)
 			return false;
-		Writer out;
-		out.i64(encodePosition(x, static_cast<int32_t>(y), z));
-		out.i8(dir);
-		out.raw(slot.b);
-		out.u8(8);
-		out.u8(8);
-		out.u8(8); // cursor: block center
-		emit189(0x08, out, framesOut);
+		Writer w;
+		w.i64(encodePosition(x, static_cast<int32_t>(y), z));
+		w.i8(dir);
+		w.raw(slot.b);
+		w.u8(8);
+		w.u8(8);
+		w.u8(8); // cursor at the block centre
+		emit189(0x08, w, framesOut);
 		return true;
 	}
 	case kNHeld:
@@ -1152,17 +1238,19 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 	}
 	case kNAnimation:
 	{
+		// Native Packet18 carries (entityId, animate); the 1.8.9 arm swing
+		// is an empty packet addressed to the sender.
 		c.i32();
 		c.u8();
 		if (!c.ok || c.left != 0)
 			return false;
-		Writer w; // 1.8 Arm Swing carries no payload
+		Writer w; // no payload
 		emit189(0x0A, w, framesOut);
 		return true;
 	}
 	case kNEntityAction:
 	{
-		c.i32(); // own eid comes from the login state instead
+		c.i32(); // own entity id comes from the login state instead
 		const uint8_t action = c.u8();
 		if (!c.ok || c.left != 0)
 			return false;
@@ -1172,43 +1260,629 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 		Writer w;
 		w.varint(static_cast<uint32_t>(s.entityId.load(std::memory_order_acquire)));
 		w.varint(mapped);
-		w.varint(0);
+		w.varint(0); // horse jump boost: the native client never rides-jumps
 		emit189(0x0B, w, framesOut);
 		return true;
 	}
-	case kNUseEntity:
+	case kNUpdateSign:
 	{
-		c.i32(); // attacker: always us
-		const int32_t target = c.i32();
-		const uint8_t left = c.u8();
+		// Native 1.2.5 Update Sign (Packet130): x(i32), y(SHORT), z(i32),
+		// 4 strings (u16 char count + UTF-16BE). 1.8.9 serverbound 0x12
+		// update_sign: location (packed position), 4 strings (VarInt byte
+		// count + UTF-8). Only the position encoding, the Y width and the
+		// string encoding differ; sign lines stay 15 characters in the
+		// native GUI.
+		int32_t x = 0, y = 0, z = 0;
+		decodePosition(c.i64(), x, y, z);
+		std::string lines[4];
+		for (int i = 0; i < 4; i++)
+		{
+			lines[i] = c.str125(15);
+			if (!c.ok)
+				return false;
+		}
 		if (!c.ok || c.left != 0)
 			return false;
 		Writer w;
-		w.varint(static_cast<uint32_t>(target));
-		w.varint(left ? 1u : 0u);
-		emit189(0x02, w, framesOut);
+		w.i64(encodePosition(x, y, z));
+		for (int i = 0; i < 4; i++)
+			w.str189(lines[i]);
+		MC_LOG_DEBUG("tr189", "signEdit: x=%d y=%d z=%d", static_cast<int>(x), static_cast<int>(y),
+		             static_cast<int>(z));
+		emit189(0x12, w, framesOut);
+		return true;
+	}
+	case kNCloseWindow:
+	{
+		const int8_t windowId = c.i8();
+		if (!c.ok || c.left != 0)
+			return false;
+		Writer w;
+		w.u8(static_cast<uint8_t>(windowId));
+		emit189(0x0D, w, framesOut);
+		return true;
+	}
+	case kNWindowClick:
+	{
+		// Native 1.2.5 Window Click (Packet102): windowId(BYTE),
+		// slot(SHORT), button(BYTE), action(SHORT), shift(BOOL), item(Slot).
+		// 1.8.9: windowId(BYTE), slot(SHORT), button(BYTE), action(SHORT),
+		// mode(BYTE), item(Slot). The action number stays a SHORT on protocol
+		// 47 (minecraft-data 1.8: window_click -> [u8, i16, i8, i16, i8, slot]);
+		// a varint collapses to one byte below 0x80 and shifts every byte that
+		// follows, so the server parses the item stack as the click mode and
+		// throws on the next frame. That is the "click an item and get
+		// disconnected" case: the local cursor stack is empty on the first
+		// click, so action 1 wrote one byte and the server read two.
+		const int8_t windowId = c.i8();
+		const int16_t slot = c.i16();
+		const int8_t button = c.i8();
+		const int16_t action = c.i16();
+		const bool shift = c.u8() != 0;
+		Writer stack;
+		if (!convertSlot125To189(c, stack))
+			return false;
+		if (!c.ok || c.left != 0)
+			return false;
+		Writer w;
+		w.u8(static_cast<uint8_t>(windowId));
+		w.i16(slot);
+		w.i8(button);
+		w.i16(action);
+		w.u8(shift ? 1 : 0); // mode: 0 click, 1 shift click
+		w.raw(stack.b);
+		MC_LOG_DEBUG("tr189", "windowClick: window=%d slot=%d button=%d action=%d mode=%d stackBytes=%u",
+		             static_cast<int>(windowId), static_cast<int>(slot), static_cast<int>(button),
+		             static_cast<int>(action), shift ? 1 : 0, static_cast<unsigned>(stack.b.size()));
+		emit189(0x0E, w, framesOut);
+		return true;
+	}
+	case kNTransaction:
+	{
+		// Native 1.2.5 Transaction (Packet106): windowId(BYTE),
+		// action(SHORT), accepted(BOOL). 1.8.9 is byte-identical (serverbound
+		// 0x0f transaction: i8, i16, bool).
+		const int8_t windowId = c.i8();
+		const int16_t action = c.i16();
+		const bool accepted = c.u8() != 0;
+		if (!c.ok || c.left != 0)
+			return false;
+		Writer w;
+		w.u8(static_cast<uint8_t>(windowId));
+		w.i16(action);
+		w.u8(accepted ? 1 : 0);
+		emit189(0x0F, w, framesOut);
+		return true;
+	}
+	case kNCreativeSetSlot:
+	{
+		// Native 1.2.5 Creative Set Slot (Packet107): slot(SHORT), item(Slot).
+		// 1.8.9 serverbound 0x10 set_creative_slot: slot(i16), item(slot) --
+		// there is no window id on either side. The port is the only writer of
+		// this path (PlayerControllerMP::sendSlotPacket), and it only exists in
+		// creative; without it a creative player's moves never reach the
+		// server at all. Slot numbers outside the player inventory menu
+		// (0..39: main 9..35, hotbar 0..8, armour 36..39) are dropped: the
+		// native GUI recomputes container indices for every window type, and a
+		// chest's own slots map to negatives here.
+		const int16_t slot = c.i16();
+		Writer stack;
+		if (!convertSlot125To189(c, stack))
+			return false;
+		if (!c.ok || c.left != 0)
+			return false;
+		if (slot < 0 || slot > 39)
+			return true; // not a player-inventory index: drop, stay in sync
+		Writer w;
+		w.i16(slot);
+		w.raw(stack.b);
+		MC_LOG_DEBUG("tr189", "creativeSetSlot: slot=%d stackBytes=%u", static_cast<int>(slot),
+		             static_cast<unsigned>(stack.b.size()));
+		emit189(0x10, w, framesOut);
+		return true;
+	}
+	case kNEnchantItem:
+	{
+		const int8_t windowId = c.i8();
+		const int8_t enchantment = c.i8();
+		if (!c.ok || c.left != 0)
+			return false;
+		Writer w;
+		w.u8(static_cast<uint8_t>(windowId));
+		w.u8(static_cast<uint8_t>(enchantment));
+		emit189(0x11, w, framesOut);
+		return true;
+	}
+	case kNAbilities:
+	{
+		// Native Packet202 is four booleans; 1.8.9 packs the same four
+		// meanings into a flags byte and appends the two speeds.
+		const bool invulnerable = c.u8() != 0;
+		const bool flying = c.u8() != 0;
+		const bool allowFlying = c.u8() != 0;
+		const bool creative = c.u8() != 0;
+		if (!c.ok || c.left != 0)
+			return false;
+		uint8_t flags = 0;
+		if (invulnerable)
+			flags |= 0x01;
+		if (flying)
+			flags |= 0x02;
+		if (allowFlying)
+			flags |= 0x04;
+		if (creative)
+			flags |= 0x08;
+		Writer w;
+		w.u8(flags);
+		w.f32(0.05f); // fly speed (the 1.2.5 default)
+		w.f32(0.1f);  // walk speed
+		emit189(0x13, w, framesOut);
 		return true;
 	}
 	case kNRespawn:
 	{
-		// Respawn request (EntityClientPlayerMP sends Packet9 C->S).
+		// Respawn request; the payload of the native packet is ignored.
 		Writer w;
 		w.varint(0); // Client Status: perform respawn
 		emit189(0x16, w, framesOut);
 		return true;
 	}
 	case kNLogin:
-		return true;  // swallowed (see stage gate above)
+		return true; // swallowed above (the login exchange is ours)
 	case kNKick:
-		return true; // quit: socket close follows, nothing to forward
+		return true; // quit: the socket close follows, nothing to forward
 	default:
 		return true; // unmapped native packet: drop, not an error
 	}
 }
 
+// -- entity/object/spawn conversion (spec 013) --------------------------------
+namespace
+{
+
+// 1.8 metadata value types (the type occupies the top 3 bits of the key).
+enum : uint8_t
+{
+	kMeta189Byte = 0,
+	kMeta189Short = 1,
+	kMeta189Int = 2,
+	kMeta189Float = 3,
+	kMeta189String = 4,
+	kMeta189Slot = 5,
+	kMeta189Pos = 6,
+	kMeta189Rot = 7,
+};
+
+// One converted watcher entry: source (index,type) -> native (index,type).
+struct MetaMap
+{
+	uint8_t srcIndex;
+	uint8_t srcType;
+	uint8_t dstIndex;
+	uint8_t dstType;
+};
+
+struct MetaTable
+{
+	const MetaMap *maps;
+	std::size_t count;
+};
+
+struct KindMeta
+{
+	MetaTable tables[4];
+	int count;
+};
+
+const MetaMap kLivingMaps[] = {{7, kMeta189Int, 8, kMeta189Int}}; // potion swirl
+const MetaMap kAgeableMaps[] = {{12, kMeta189Byte, 12, kMeta189Int}}; // growing age
+const MetaMap kTameableMaps[] = {{16, kMeta189Byte, 16, kMeta189Byte},
+                                 {17, kMeta189String, 17, kMeta189String}};
+const MetaMap kWolfMaps[] = {{18, kMeta189Float, 18, kMeta189Int}}; // health
+const MetaMap kOcelotMaps[] = {{18, kMeta189Byte, 18, kMeta189Byte}}; // trust state
+const MetaMap kSimple16Maps[] = {{16, kMeta189Byte, 16, kMeta189Byte}};
+const MetaMap kVillagerMaps[] = {{16, kMeta189Int, 16, kMeta189Int}}; // profession
+const MetaMap kCreeperMaps[] = {{16, kMeta189Byte, 16, kMeta189Byte}, // fuse state
+                                {17, kMeta189Byte, 17, kMeta189Byte}}; // powered
+const MetaMap kEndermanMaps[] = {{16, kMeta189Short, 16, kMeta189Byte}, // carried block id
+                                 {18, kMeta189Byte, 17, kMeta189Byte}}; // screaming
+const MetaMap kDragonMaps[] = {{16, kMeta189Int, 16, kMeta189Int},
+                               {16, kMeta189Float, 16, kMeta189Int}}; // boss health
+const MetaMap kBoatMaps[] = {{17, kMeta189Int, 17, kMeta189Int}, // time since hit
+                             {18, kMeta189Int, 18, kMeta189Int}, // forward dir
+                             {19, kMeta189Float, 19, kMeta189Int}}; // damage taken
+const MetaMap kMinecartMaps[] = {{16, kMeta189Byte, 16, kMeta189Byte},
+                                 {17, kMeta189Int, 17, kMeta189Int},
+                                 {19, kMeta189Float, 19, kMeta189Int}};
+const MetaMap kCrystalMaps[] = {{9, kMeta189Int, 8, kMeta189Int}}; // health
+
+const MetaTable kLivingTable = {kLivingMaps, 1};
+const MetaTable kAgeableTable = {kAgeableMaps, 1};
+const MetaTable kTameableTable = {kTameableMaps, 2};
+const MetaTable kWolfTable = {kWolfMaps, 1};
+const MetaTable kOcelotTable = {kOcelotMaps, 1};
+const MetaTable kSimple16Table = {kSimple16Maps, 1};
+const MetaTable kVillagerTable = {kVillagerMaps, 1};
+const MetaTable kCreeperTable = {kCreeperMaps, 2};
+const MetaTable kEndermanTable = {kEndermanMaps, 2};
+const MetaTable kDragonTable = {kDragonMaps, 2};
+const MetaTable kBoatTable = {kBoatMaps, 3};
+const MetaTable kMinecartTable = {kMinecartMaps, 3};
+const MetaTable kCrystalTable = {kCrystalMaps, 1};
+
+KindMeta kindMetaFor(EntityKind kind)
+{
+	KindMeta meta{};
+	switch (kind)
+	{
+	case EntityKind::Living:
+		meta.tables[0] = kLivingTable;
+		meta.count = 1;
+		break;
+	case EntityKind::Ageable:
+		meta.tables[0] = kLivingTable;
+		meta.tables[1] = kAgeableTable;
+		meta.count = 2;
+		break;
+	case EntityKind::Wolf:
+		meta.tables[0] = kLivingTable;
+		meta.tables[1] = kAgeableTable;
+		meta.tables[2] = kTameableTable;
+		meta.tables[3] = kWolfTable;
+		meta.count = 4;
+		break;
+	case EntityKind::Ocelot:
+		meta.tables[0] = kLivingTable;
+		meta.tables[1] = kAgeableTable;
+		meta.tables[2] = kTameableTable;
+		meta.tables[3] = kOcelotTable;
+		meta.count = 4;
+		break;
+	case EntityKind::Simple16:
+		meta.tables[0] = kLivingTable;
+		meta.tables[1] = kSimple16Table;
+		meta.count = 2;
+		break;
+	case EntityKind::Villager:
+		meta.tables[0] = kLivingTable;
+		meta.tables[1] = kAgeableTable;
+		meta.tables[2] = kVillagerTable;
+		meta.count = 3;
+		break;
+	case EntityKind::Creeper:
+		meta.tables[0] = kLivingTable;
+		meta.tables[1] = kCreeperTable;
+		meta.count = 2;
+		break;
+	case EntityKind::Enderman:
+		meta.tables[0] = kLivingTable;
+		meta.tables[1] = kEndermanTable;
+		meta.count = 2;
+		break;
+	case EntityKind::Dragon:
+		meta.tables[0] = kLivingTable;
+		meta.tables[1] = kDragonTable;
+		meta.count = 2;
+		break;
+	case EntityKind::Boat:
+		meta.tables[0] = kBoatTable;
+		meta.count = 1;
+		break;
+	case EntityKind::Minecart:
+		meta.tables[0] = kMinecartTable;
+		meta.count = 1;
+		break;
+	case EntityKind::Crystal:
+		meta.tables[0] = kCrystalTable;
+		meta.count = 1;
+		break;
+	default: // Unknown/Player/Item/Potion: generic entity fields only
+		break;
+	}
+	return meta;
+}
+
+} // namespace
+
+bool convertEntityMetadata189To125(Cursor &c, EntityKind kind, Writer &w,
+                                   MetaHarvest &harvest)
+{
+	const KindMeta meta = kindMetaFor(kind);
+	int written = 0;
+	for (;;)
+	{
+		const uint8_t key = c.u8();
+		if (!c.ok)
+			return false;
+		if (key == 0x7F)
+			break; // end of the watcher list
+
+		const uint8_t type = static_cast<uint8_t>(key >> 5);
+		const uint8_t index = static_cast<uint8_t>(key & 0x1F);
+
+		// Decode the value for every type first: the stream must stay
+		// aligned even for entries the native side cannot express.
+		uint8_t vByte = 0;
+		int16_t vShort = 0;
+		int32_t vInt = 0;
+		float vFloat = 0.0f;
+		std::string vString;
+		int16_t slotId = -1;
+		uint8_t slotCount = 0;
+		int16_t slotDamage = 0;
+		switch (type)
+		{
+		case kMeta189Byte:
+			vByte = c.u8();
+			break;
+		case kMeta189Short:
+			vShort = c.i16();
+			break;
+		case kMeta189Int:
+			vInt = c.i32();
+			break;
+		case kMeta189Float:
+			vFloat = c.f32();
+			break;
+		case kMeta189String:
+			vString = c.str189();
+			break;
+		case kMeta189Slot:
+			slotId = c.i16();
+			if (slotId >= 0)
+			{
+				slotCount = c.u8();
+				slotDamage = c.i16();
+				const int16_t nbtLen = c.i16();
+				if (!c.ok || nbtLen < -1)
+					return false;
+				if (nbtLen > 0)
+				{
+					if (static_cast<std::size_t>(nbtLen) > c.left)
+						return false;
+					c.skip(static_cast<std::size_t>(nbtLen));
+				}
+			}
+			break;
+		case kMeta189Pos:
+			c.i32();
+			c.i32();
+			c.i32();
+			break;
+		case kMeta189Rot:
+			c.f32();
+			c.f32();
+			c.f32();
+			break;
+		default:
+			return false; // unknown type: cannot stay aligned
+		}
+		if (!c.ok)
+			return false;
+
+		// Item and potion entities carry their payload here; the native
+		// spawn packets want it, not a watcher entry.
+		if (type == kMeta189Slot &&
+		    ((kind == EntityKind::Item && index == 10) ||
+		     (kind == EntityKind::Potion && index == 8)))
+		{
+			harvest.gotSlot = true;
+			harvest.id189 = slotId;
+			harvest.count = slotCount;
+			harvest.damage = slotDamage;
+			continue;
+		}
+
+		const MetaMap *map = nullptr;
+		for (int t = 0; t < meta.count && map == nullptr; t++)
+		{
+			for (std::size_t i = 0; i < meta.tables[t].count; i++)
+			{
+				if (meta.tables[t].maps[i].srcIndex == index &&
+				    meta.tables[t].maps[i].srcType == type)
+				{
+					map = &meta.tables[t].maps[i];
+					break;
+				}
+			}
+		}
+		uint8_t dstIndex = index;
+		uint8_t dstType = type;
+		if (map != nullptr)
+		{
+			dstIndex = map->dstIndex;
+			dstType = map->dstType;
+		}
+		else if ((index == 0 && type == kMeta189Byte) ||
+		         (index == 1 && type == kMeta189Short))
+		{
+			// Entity flags and air: present on every native entity.
+		}
+		else
+		{
+			continue; // not representable: parsed and dropped
+		}
+
+		if (written >= 31)
+			return false; // native watcher lists cap at 31 plus terminator
+
+		w.u8(static_cast<uint8_t>((dstType << 5) | (dstIndex & 0x1F)));
+		switch (dstType)
+		{
+		case kMeta189Byte:
+			if (type == kMeta189Short)
+			{
+				// Enderman carried block: (id << 4 | meta) -> plain id.
+				vByte = static_cast<uint8_t>((vShort >> 4) & 0xFF);
+			}
+			w.u8(vByte);
+			break;
+		case kMeta189Short:
+			w.i16(vShort);
+			break;
+		case kMeta189Int:
+		{
+			int32_t outInt = vInt;
+			if (type == kMeta189Byte)
+			{
+				outInt = static_cast<int8_t>(vByte); // sign-extend the age
+			}
+			else if (type == kMeta189Float)
+			{
+				float scaled = vFloat;
+				// 1.8 sends the dragon boss health as a 0..1 fraction;
+				// the native boss bar wants 0..maxHealth.
+				if (kind == EntityKind::Dragon && scaled > 0.0f && scaled <= 1.0f)
+					scaled *= 200.0f;
+				outInt = static_cast<int32_t>(scaled);
+				if (outInt < 0)
+					outInt = 0;
+			}
+			w.i32(outInt);
+			break;
+		}
+		case kMeta189Float:
+			w.f32(vFloat);
+			break;
+		case kMeta189String:
+			w.str125(vString, 64); // native watcher strings cap at 64
+			break;
+		default:
+			return false;
+		}
+		written++;
+	}
+	w.u8(0x7F); // native list terminator
+	return true;
+}
+
+ObjectPlan planObject189(uint8_t type189, int32_t data)
+{
+	// `data` doubles as the native thrower field: 1.8.9 sends the three
+	// speed shorts iff data > 0 and the native reader consumes them iff
+	// the thrower is > 0, so passing data through keeps both layouts in
+	// step and preserves the arrow-shooter attribution.
+	ObjectPlan p;
+	switch (type189)
+	{
+	case 1: // boat
+		p.nativeType = 1;
+		return p;
+	case 2: // item: the stack only arrives with the metadata
+		p.defer = true;
+		return p;
+	case 10: // minecart: data selects the variant
+		p.nativeType = data == 1 ? 11 : (data == 2 ? 12 : 10);
+		return p;
+	case 50: // primed TNT
+		p.nativeType = 50;
+		return p;
+	case 51: // ender crystal
+		p.nativeType = 51;
+		return p;
+	case 60: // arrow (data = shooter entity id)
+	case 61: // snowball
+	case 62: // egg
+	case 63: // ghast fireball
+	case 64: // blaze fireball
+	case 65: // ender pearl
+	case 72: // eye of ender
+	case 75: // experience bottle
+	case 90: // fishing hook (data = owner entity id)
+		p.nativeType = type189;
+		return p;
+	case 70: // falling block: data is the block id
+		if (data == 12)
+			p.nativeType = 70; // sand
+		else if (data == 13)
+			p.nativeType = 71; // gravel
+		else if (data == 122)
+			p.nativeType = 74; // dragon egg
+		else
+			p.drop = true;
+		return p;
+	case 73: // potion: the item damage only arrives with the metadata
+		p.defer = true;
+		p.potion = true;
+		return p;
+	default: // item frame, firework, leash knot, wither skull, ...
+		p.drop = true;
+		return p;
+	}
+}
+
+MobPlan planMob189(uint32_t type189)
+{
+	// Unsupported mobs degrade to the closest native counterpart (witch
+	// -> villager, endermite -> silverfish, guardian -> squid, horse ->
+	// pig, rabbit -> chicken); mobs with no plausible counterpart (armor
+	// stand, wither, bat) are dropped whole.
+	MobPlan p;
+	switch (type189)
+	{
+	case 50: p.nativeType = 50; p.kind = EntityKind::Creeper; return p;
+	case 51: p.nativeType = 51; p.kind = EntityKind::Living; return p;   // skeleton
+	case 52: p.nativeType = 52; p.kind = EntityKind::Simple16; return p; // spider
+	case 53: p.nativeType = 53; p.kind = EntityKind::Living; return p;   // giant
+	case 54: p.nativeType = 54; p.kind = EntityKind::Living; return p;   // zombie
+	case 55: p.nativeType = 55; p.kind = EntityKind::Simple16; return p; // slime
+	case 56: p.nativeType = 56; p.kind = EntityKind::Simple16; return p; // ghast
+	case 57: p.nativeType = 57; p.kind = EntityKind::Living; return p;   // pig zombie
+	case 58: p.nativeType = 58; p.kind = EntityKind::Enderman; return p;
+	case 59: p.nativeType = 59; p.kind = EntityKind::Simple16; return p; // cave spider
+	case 60: p.nativeType = 60; p.kind = EntityKind::Living; return p;   // silverfish
+	case 61: p.nativeType = 61; p.kind = EntityKind::Simple16; return p; // blaze
+	case 62: p.nativeType = 62; p.kind = EntityKind::Simple16; return p; // magma cube
+	case 63: p.nativeType = 63; p.kind = EntityKind::Dragon; return p;   // ender dragon
+	case 66: p.nativeType = 120; p.kind = EntityKind::Villager; return p; // witch
+	case 67: p.nativeType = 60; p.kind = EntityKind::Living; return p;   // endermite
+	case 68: p.nativeType = 94; p.kind = EntityKind::Living; return p;   // guardian
+	case 90: p.nativeType = 90; p.kind = EntityKind::Ageable; return p;  // pig
+	case 91: p.nativeType = 91; p.kind = EntityKind::Simple16; return p; // sheep
+	case 92: p.nativeType = 92; p.kind = EntityKind::Ageable; return p;  // cow
+	case 93: p.nativeType = 93; p.kind = EntityKind::Ageable; return p;  // chicken
+	case 94: p.nativeType = 94; p.kind = EntityKind::Living; return p;   // squid
+	case 95: p.nativeType = 95; p.kind = EntityKind::Wolf; return p;
+	case 96: p.nativeType = 96; p.kind = EntityKind::Ageable; return p;  // mooshroom
+	case 97: p.nativeType = 97; p.kind = EntityKind::Living; return p;   // snow golem
+	case 98: p.nativeType = 98; p.kind = EntityKind::Ocelot; return p;
+	case 99: p.nativeType = 99; p.kind = EntityKind::Simple16; return p; // iron golem
+	case 100: p.nativeType = 90; p.kind = EntityKind::Ageable; return p; // horse
+	case 101: p.nativeType = 93; p.kind = EntityKind::Ageable; return p; // rabbit
+	case 120: p.nativeType = 120; p.kind = EntityKind::Villager; return p;
+	default: // 30 armor stand, 64 wither, 65 bat, ...
+		p.drop = true;
+		return p;
+	}
+}
+
+std::string sanitizePaintingTitle189(const std::string &title)
+{
+	static const char *const kNativeArts[] = {
+	    "Kebab",       "Aztec",     "Alban",     "Aztec2",
+	    "Bomb",        "Plant",     "Wasteland", "Pool",
+	    "Courbet",     "Sea",       "Sunset",    "Creebet",
+	    "Wanderer",    "Graham",    "Match",     "Bust",
+	    "Stage",       "Void",      "SkullAndRoses", "Wither",
+	    "Fighters",    "Pointer",   "Pigscene",  "BurningSkull",
+	    "Skeleton",
+	};
+	for (const char *art : kNativeArts)
+		if (title == art)
+			return title;
+	// Unknown (e.g. DonkeyKong): a title the native EnumArt set cannot
+	// resolve leaves EntityPainting::art null and setDirection would
+	// dereference it, so substitute a known art.
+	return "Kebab";
+}
+
 // -- clientbound ----------------------------------------------------------------------
 namespace
 {
+
+// Sanity bound for a single Map Chunk Bulk packet: vanilla batches at most
+// a handful of columns, huge counts are a malformed/hostile frame.
+constexpr uint32_t kMaxBulkColumns = 512;
 
 void pushNative(ClientboundOut &out, uint8_t id, const Writer &payload)
 {
@@ -1223,6 +1897,177 @@ void pushKick(ClientboundOut &out, const std::string &reason)
 	Writer w;
 	w.str125(reason, 256);
 	pushNative(out, kNKick, w);
+}
+
+// -- named sound effects (0x29) -------------------------------------------
+// 1.8.9 speaks named sounds ("random.click", "mob.ghast.fireball", ...);
+// the native aux-SFX switch only knows numeric effect ids, and it hard-wires
+// one volume/pitch pair per effect. Only the sounds that mean exactly the
+// same event on both protocols survive, with the native side's own
+// loudness; volume and pitch arrive but are dropped together with the rest.
+struct NativeSoundEffect
+{
+	const char *sound189;
+	int32_t effect;
+	int32_t data;
+};
+
+const NativeSoundEffect kNamedSoundEffects[] = {
+    {"random.click", 1000, 0},
+    {"random.door_open", 1003, 0},
+    {"random.door_close", 1003, 0},
+    {"random.bow", 1002, 0},
+    {"random.fizz", 1004, 0},
+    {"mob.ghast.charge", 1007, 0},
+    {"mob.ghast.fireball", 1008, 0},
+    {"mob.zombie.wood", 1010, 0},
+    {"mob.zombie.metal", 1011, 0},
+    {"mob.zombie.woodbreak", 1012, 0},
+};
+
+// Effect 1005 plays a record, but which one is only identified by its
+// item id in the native data field: these are the 11 discs the two
+// protocols share, in native item-id order (2000..2010).
+const char *const kNativeRecordNames[] = {
+    "13", "cat", "blocks", "chirp", "far", "mall",
+    "mellohi", "stal", "strad", "ward", "11",
+};
+
+bool mapNamedSoundEffect189(const std::string &name, int32_t &effect, int32_t &data)
+{
+	if (name.rfind("records.", 0) == 0)
+	{
+		const std::string disc = name.substr(8);
+		for (std::size_t i = 0; i < sizeof(kNativeRecordNames) / sizeof(kNativeRecordNames[0]); i++)
+			if (disc == kNativeRecordNames[i])
+			{
+				effect = 1005;
+				data = static_cast<int32_t>(2000 + i);
+				return true;
+			}
+		return false; // e.g. 1.8's extra records.wait: no native disc
+	}
+	for (const NativeSoundEffect &entry : kNamedSoundEffects)
+		if (name == entry.sound189)
+		{
+			effect = entry.effect;
+			data = entry.data;
+			return true;
+		}
+	return false;
+}
+
+// -- world particles (0x2A) -----------------------------------------------
+// 1.8.9 spawns particles by id, with a per-id data tail. Native has no
+// particle packet at all, so only the two block particles can be
+// expressed, as the block-break aux effect 2001: their single VarInt is
+// the combined blockId | (meta << 12) value, which is exactly what
+// RenderGlobal::playAuxSFX's 2001 case decodes, so it passes through
+// untouched. iconcrack_ (36, two VarInts -- the item-splash bundle) and
+// every other particle id have no native counterpart and are dropped.
+bool mapWorldParticleToAuxSfx189(int32_t particleId)
+{
+	switch (particleId)
+	{
+	case 37: // blockcrack_
+	case 38: // blockdust_
+		return true;
+	default:
+		return false;
+	}
+}
+
+// -- statistics (0x37) ----------------------------------------------------
+// 1.8.9 names its statistics ("stat.walkOneCm", "stat.mineBlock.1", ...),
+// while the native packet carries the numeric id StatList registers. Only
+// the stats that exist under both names survive.
+bool mapStatisticName189(const std::string &name, int32_t &statId)
+{
+	struct NamedStat
+	{
+		const char *name189;
+		int32_t id;
+	};
+	static const NamedStat kExactStats[] = {
+	    {"stat.startGame", 1000},     {"stat.createWorld", 1001},
+	    {"stat.loadWorld", 1002},     {"stat.joinMultiplayer", 1003},
+	    {"stat.leaveGame", 1004},     {"stat.playOneMinute", 1100},
+	    {"stat.walkOneCm", 2000},     {"stat.swimOneCm", 2001},
+	    {"stat.fallOneCm", 2002},     {"stat.climbOneCm", 2003},
+	    {"stat.flyOneCm", 2004},      {"stat.diveOneCm", 2005},
+	    {"stat.minecartOneCm", 2006}, {"stat.boatOneCm", 2007},
+	    {"stat.pigOneCm", 2008},      {"stat.jump", 2010},
+	    {"stat.drop", 2011},          {"stat.damageDealt", 2020},
+	    {"stat.damageTaken", 2021},   {"stat.deaths", 2022},
+	    {"stat.mobKills", 2023},      {"stat.playerKills", 2024},
+	    {"stat.fishCaught", 2025},
+	};
+	for (const NamedStat &entry : kExactStats)
+		if (name == entry.name189)
+		{
+			statId = entry.id;
+			return true;
+		}
+
+	// Prefixed families: mineBlock on 0x1000000, craftItem on 0x1010000,
+	// useItem on 0x1020000, breakItem on 0x1030000 -- each plus the 1.8
+	// item/block id, which is the same number both protocols use.
+	struct PrefixedStat
+	{
+		const char *prefix;
+		uint32_t base;
+	};
+	static const PrefixedStat kPrefixedStats[] = {
+	    {"stat.mineBlock.", 0x1000000u},
+	    {"stat.craftItem.", 0x1010000u},
+	    {"stat.useItem.", 0x1020000u},
+	    {"stat.breakItem.", 0x1030000u},
+	};
+	for (const PrefixedStat &entry : kPrefixedStats)
+	{
+		if (name.rfind(entry.prefix, 0) != 0)
+			continue;
+		const std::string tail = name.substr(std::strlen(entry.prefix));
+		if (tail.empty())
+			return false;
+		uint32_t itemId = 0;
+		for (char ch : tail)
+		{
+			if (ch < '0' || ch > '9')
+				return false;
+			itemId = itemId * 10u + static_cast<uint32_t>(ch - '0');
+			if (itemId > 4095u)
+				return false; // native block/item id space
+		}
+		statId = static_cast<int32_t>(entry.base + itemId);
+		return true;
+	}
+	return false;
+}
+
+// 1.8 fixed-point (x8) coordinate -> the whole block coordinate the native
+// packet carries. Floor, so a negative position keeps the right block.
+int32_t fixed8ToBlock(int32_t v)
+{
+	return v >= 0 ? v / 8 : -((-v + 7) / 8);
+}
+
+// Same for the world-particle float coordinates.
+int32_t floatToBlock(float v)
+{
+	const int32_t i = static_cast<int32_t>(v);
+	return (v < 0.0f && static_cast<float>(i) != v) ? i - 1 : i;
+}
+
+// The native statistic amount is one byte; anything beyond that cannot be
+// represented in the protocol-29 field.
+int8_t clampStatAmount(int32_t v)
+{
+	if (v > 127)
+		return 127;
+	if (v < -128)
+		return -128;
+	return static_cast<int8_t>(v);
 }
 
 } // namespace
@@ -1243,11 +2088,11 @@ void translateClientbound(Session189 &s, uint32_t id189,
 			return;
 		}
 		case kEncryptionRequest:
-		{
-			pushKick(out, "Online-mode servers need the phase-2 encryption "
-			              "adapter; use an offline-mode 1.8.9 server.");
-			return;
-		}
+		// Handled in Translator189Connection::readOneTranslated (IO layer):
+		// shared secret generation, RSA encryption, Encryption Response,
+		// session hash. Here we simply acknowledge receipt so the frame is
+		// consumed and dropped.
+		return;
 		case kSetCompression:
 		{
 			s.compressionThreshold.store(c.svarint(), std::memory_order_release);
@@ -1281,23 +2126,34 @@ void translateClientbound(Session189 &s, uint32_t id189,
 	}
 	case kJoinGame:
 	{
+		// Protocol 47: Entity ID is a plain Int, NOT a VarInt (the wiki's
+		// field table spells out Int / Byte / Byte / Unsigned Byte /
+		// Unsigned Byte / String / Boolean). Reading a varint here eats
+		// only the first byte of the id, shifts the whole frame and the
+		// parse then runs off the end -- the login packet never reaches
+		// the client and the connection hangs after login.
 		const int32_t eid = c.i32();
-		const uint8_t mode = static_cast<uint8_t>(c.u8() & 0x07);
+		const uint8_t mode = static_cast<uint8_t>(c.u8() & 0x07); // +hardcore bit
 		const int8_t dim = c.i8();
 		const uint8_t difficulty = c.u8();
 		const uint8_t maxPlayers = c.u8();
 		const std::string level = c.str189();
+		// (reduced debug info trails unconverted: extra frame bytes are
+		// discarded with the frame, so an absent field stays harmless)
 		if (!c.ok)
 			return;
 		s.entityId.store(eid, std::memory_order_release);
 		s.dimension.store(dim, std::memory_order_release);
+		s.entityKinds.clear();
+		s.pendingObjects.clear();
 		Writer w;
-		w.i32(eid);
+		w.i32(eid); // native Packet1Login: the first int doubles as the entity id
+		w.str125(s.username, 16);
 		w.str125(level.empty() ? "default" : level, 16);
-		w.i32(mode); // native S->C layout carries ints (Packet1Login)
+		w.i32(mode == 1 ? 1 : 0); // serverMode: the creative flag
 		w.i32(dim);
 		w.u8(difficulty);
-		w.u8(0);
+		w.u8(128); // world height
 		w.u8(maxPlayers);
 		pushNative(out, kNLogin, w);
 		return;
@@ -1308,25 +2164,29 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		c.u8(); // position: chat/system/actionbar all read as chat
 		if (!c.ok)
 			return;
+		// 1.8 chat can be arbitrarily long; the native reader throws on
+		// strings past 119 UTF-16 units.
 		Writer w;
-		w.str125(text, 119);
+		w.str125(truncateUtf8(text, 119), 119);
 		pushNative(out, kNChat, w);
 		return;
 	}
 	case kTimeUpdate:
 	{
-		c.i64(); // world age: no native field for it
-		const int64_t time = c.i64();
+		c.i64(); // world age: no native counterpart
+		const int64_t timeOfDay = c.i64();
 		if (!c.ok)
 			return;
+		// The native Packet4 carries a single long used for the day cycle,
+		// so the time of day (not the raw age) is the value it wants.
 		Writer w;
-		w.i64(time);
+		w.i64(timeOfDay);
 		pushNative(out, kNTime, w);
 		return;
 	}
 	case kSpawnPosition:
 	{
-		int32_t x, y, z;
+		int32_t x = 0, y = 0, z = 0;
 		decodePosition(c.i64(), x, y, z);
 		if (!c.ok)
 			return;
@@ -1339,19 +2199,24 @@ void translateClientbound(Session189 &s, uint32_t id189,
 	}
 	case kUpdateHealth:
 	{
-		float hp = c.f32();
-		const uint32_t food = c.varint();
-		const float sat = c.f32();
+		const float health = c.f32();
+		int32_t food = c.svarint();
+		const float saturation = c.f32();
 		if (!c.ok)
 			return;
+		int32_t hp = static_cast<int32_t>(health + 0.5f);
 		if (hp < 0)
 			hp = 0;
 		if (hp > 20)
-			hp = 20;
+			hp = 20; // native setHealth clamps at maxHealth = 20
+		if (food < 0)
+			food = 0;
+		if (food > 20)
+			food = 20;
 		Writer w;
 		w.i16(static_cast<int16_t>(hp));
-		w.i16(static_cast<int16_t>(food > 20 ? 20 : food));
-		w.f32(sat);
+		w.i16(static_cast<int16_t>(food));
+		w.f32(saturation);
 		pushNative(out, kNHealth, w);
 		return;
 	}
@@ -1364,17 +2229,24 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		if (!c.ok)
 			return;
 		s.dimension.store(dim, std::memory_order_release);
+		// A respawn re-tracks every entity server-side and the native
+		// client rebuilds its world; drop our bookkeeping with it.
+		s.entityKinds.clear();
+		s.pendingObjects.clear();
 		Writer w;
-		w.i8(static_cast<int8_t>(dim));
+		w.i32(dim);
 		w.u8(difficulty);
-		w.u8(mode);
-		w.i16(256);
+		w.u8(mode == 1 ? 1 : 0);
+		w.i16(128); // world height
 		w.str125(level.empty() ? "default" : level, 16);
 		pushNative(out, kNRespawn, w);
 		return;
 	}
 	case kPlayerPosLook:
 	{
+		// 1.8 marks the fields it wants treated as relative; resolve them
+		// against the client's own last reported motion and hand the
+		// native client an absolute teleport.
 		double x = c.f64(), y = c.f64(), z = c.f64();
 		float yaw = c.f32(), pitch = c.f32();
 		const uint8_t flags = c.u8();
@@ -1401,7 +2273,7 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		Writer w;
 		w.f64(x);
 		w.f64(y);
-		w.f64(y + 1.62);
+		w.f64(y + 1.62); // stance: eye height above the feet
 		w.f64(z);
 		w.f32(yaw);
 		w.f32(pitch);
@@ -1409,14 +2281,685 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		pushNative(out, kNPosLook, w);
 		return;
 	}
-	case kAnimation:
+	case kHeldItemChange:
 	{
-		Writer w;
-		w.i32(static_cast<int32_t>(c.varint()));
-		w.u8(c.u8());
+		// 1.8 sends only the hotbar slot; the native side needs the entity
+		// (the port resolves it through getEntityByID) and an item stack.
+		const uint8_t slot = c.u8();
 		if (!c.ok)
 			return;
+		Writer w;
+		w.i32(static_cast<int32_t>(s.entityId.load(std::memory_order_acquire)));
+		w.i16(static_cast<int16_t>(slot));
+		w.i16(0); // item id (Entity::outfitWithItem is a no-op in this port)
+		w.i16(0); // item damage
+		pushNative(out, kNPlayerInventory, w);
+		return;
+	}
+	case kPlayerAbilities:
+	{
+		// 1.8.9: flags (byte), flyingSpeed (float), fieldOfViewModifier (float).
+		// Native Packet202 carries four booleans instead; the speeds have no
+		// protocol-29 representation (the port derives them locally).
+		const uint8_t flags = c.u8();
+		c.f32(); // flying speed
+		c.f32(); // field of view modifier
+		if (!c.ok)
+			return;
+		Writer w;
+		w.u8((flags & 0x01) ? 1 : 0); // disable damage
+		w.u8((flags & 0x02) ? 1 : 0); // flying
+		w.u8((flags & 0x04) ? 1 : 0); // allow flying
+		w.u8((flags & 0x08) ? 1 : 0); // creative mode
+		pushNative(out, kNAbilities, w);
+		return;
+	}
+	case kServerDifficulty:
+	{
+		// No protocol-29 packet carries the difficulty: the port reads it from
+		// the login packet. Consume+drop so the frame does not look malformed.
+		c.u8();
+		if (!c.ok)
+			return;
+		return;
+	}
+	case kEntityEquipment:
+	{
+		// 1.8.9: entityId(VARINT), slot(VARINT), item(Slot). Native Packet5
+		// carries entityId, slot, itemId, damage -- no count, no NBT.
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const int32_t slot = static_cast<int32_t>(c.varint());
+		const int16_t id189 = c.i16();
+		int16_t id125 = -1;
+		int16_t damage = 0;
+		if (id189 >= 0)
+		{
+			c.u8(); // count: not representable
+			damage = c.i16();
+			const int16_t nbtLen = c.i16();
+			if (nbtLen > 0)
+				c.skip(static_cast<std::size_t>(nbtLen));
+			id125 = mapItemId189To125(id189);
+		}
+		if (!c.ok)
+			return;
+		if (slot < 0 || slot > 4)
+			return; // horse armor and other extension slots
+		Writer w;
+		w.i32(eid);
+		w.i16(static_cast<int16_t>(slot));
+		w.i16(id125); // < 0 clears the native slot
+		w.i16(damage);
+		pushNative(out, kNPlayerInventory, w);
+		return;
+	}
+	case kSpawnPlayer:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		std::string uuid(16, '\0');
+		for (int b = 0; b < 16; b++)
+			uuid[static_cast<std::size_t>(b)] = static_cast<char>(c.u8());
+		const int32_t x = c.i32(), y = c.i32(), z = c.i32();
+		const int8_t yaw = c.i8(), pitch = c.i8();
+		const int16_t currentItem = c.i16();
+		if (!c.ok)
+			return;
+		s.entityKinds[eid] = EntityKind::Player;
+		// The native handler builds an ItemStack from the held id: an
+		// undecodable one would crash it, so empty is the safe form.
+		int16_t held = currentItem;
+		if (held > 0)
+			held = mapItemId189To125(held);
+		if (held < 0)
+			held = 0;
+		std::string name = "Player";
+		const auto entry = s.playerNames.find(uuid);
+		if (entry != s.playerNames.end() && !entry->second.empty())
+			name = entry->second;
+		Writer w;
+		w.i32(eid);
+		w.str125(name, 16);
+		w.i32(x);
+		w.i32(y);
+		w.i32(z);
+		w.i8(yaw);
+		w.i8(pitch);
+		w.i16(held);
+		pushNative(out, kNNamedEntitySpawn, w);
+		// The native spawn packet has no metadata; follow up with the
+		// converted watcher list (the flags byte carries burning/sneaking).
+		MetaHarvest harvest;
+		Writer meta;
+		meta.i32(eid);
+		if (convertEntityMetadata189To125(c, EntityKind::Player, meta, harvest))
+			pushNative(out, kNEntityMetadata, meta);
+		return;
+	}
+	case kCollectItem:
+	{
+		const int32_t collected = static_cast<int32_t>(c.varint());
+		const int32_t collector = static_cast<int32_t>(c.varint());
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(collected);
+		w.i32(collector);
+		pushNative(out, kNCollect, w);
+		return;
+	}
+	case kSpawnObject:
+	{
+		// 1.8.9 Spawn Object: entityId(VARINT), type(BYTE), x/y/z(INT),
+		// pitch(BYTE), yaw(BYTE), objectData(INT), speed 3x(SHORT) iff
+		// objectData > 0.
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const uint8_t type189 = c.u8();
+		const int32_t x = c.i32(), y = c.i32(), z = c.i32();
+		c.i8(); // pitch: the native vehicle spawn has no rotation
+		c.i8(); // yaw
+		const int32_t data = c.i32();
+		if (!c.ok)
+			return;
+		const ObjectPlan plan = planObject189(type189, data);
+		if (plan.drop)
+			return;
+		if (plan.defer)
+		{
+			// Items and potions carry their payload in the follow-up
+			// metadata; park the position until it arrives.
+			if (s.pendingObjects.size() >= 512)
+				s.pendingObjects.erase(s.pendingObjects.begin());
+			PendingObject pending;
+			pending.item = !plan.potion;
+			pending.x = x;
+			pending.y = y;
+			pending.z = z;
+			s.pendingObjects[eid] = pending;
+			s.entityKinds[eid] =
+			    plan.potion ? EntityKind::Potion : EntityKind::Item;
+			return;
+		}
+		s.entityKinds[eid] =
+		    plan.nativeType == 1 ? EntityKind::Boat
+		    : (plan.nativeType >= 10 && plan.nativeType <= 12)
+		          ? EntityKind::Minecart
+		    : plan.nativeType == 51 ? EntityKind::Crystal
+		                            : EntityKind::Unknown;
+		Writer w;
+		w.i32(eid);
+		w.u8(plan.nativeType);
+		w.i32(x);
+		w.i32(y);
+		w.i32(z);
+		// data doubles as the thrower: > 0 also gates the three speeds on
+		// both wire formats, and it preserves arrow shooter attribution.
+		w.i32(data);
+		if (data > 0)
+		{
+			w.i16(c.i16());
+			w.i16(c.i16());
+			w.i16(c.i16());
+			if (!c.ok)
+				return;
+		}
+		pushNative(out, kNVehicleSpawn, w);
+		return;
+	}
+	case kSpawnMob:
+	{
+		// 1.8.9 Spawn Mob: entityId(VARINT), type(BYTE), x/y/z(INT),
+		// yaw/pitch/headPitch(BYTE), velocity 3x(SHORT, always), metadata.
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const uint8_t type189 = c.u8();
+		const int32_t x = c.i32(), y = c.i32(), z = c.i32();
+		const int8_t yaw = c.i8(), pitch = c.i8(), headPitch = c.i8();
+		c.i16();
+		c.i16();
+		c.i16(); // velocity: the server sends Packet28 separately
+		if (!c.ok)
+			return;
+		const MobPlan plan = planMob189(type189);
+		if (plan.drop)
+			return;
+		s.entityKinds[eid] = plan.kind;
+		Writer w;
+		w.i32(eid);
+		w.u8(plan.nativeType);
+		w.i32(x);
+		w.i32(y);
+		w.i32(z);
+		w.i8(yaw);
+		w.i8(pitch);
+		w.i8(headPitch);
+		MetaHarvest harvest;
+		if (!convertEntityMetadata189To125(c, plan.kind, w, harvest))
+			return;
+		pushNative(out, kNMobSpawn, w);
+		return;
+	}
+	case kSpawnPainting:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const std::string title = c.str189();
+		int32_t x = 0, y = 0, z = 0;
+		decodePosition(c.i64(), x, y, z);
+		const uint8_t direction = c.u8();
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.str125(sanitizePaintingTitle189(title), 13);
+		w.i32(x);
+		w.i32(y);
+		w.i32(z);
+		w.i32(static_cast<int32_t>(direction));
+		pushNative(out, kNEntityPainting, w);
+		return;
+	}
+	case kSpawnExperienceOrb:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const int32_t x = c.i32(), y = c.i32(), z = c.i32();
+		const int16_t count = c.i16();
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i32(x);
+		w.i32(y);
+		w.i32(z);
+		w.i16(count);
+		pushNative(out, kNEntityExpOrb, w);
+		return;
+	}
+	case kEntityVelocity:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const int16_t vx = c.i16(), vy = c.i16(), vz = c.i16();
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i16(vx);
+		w.i16(vy);
+		w.i16(vz);
+		pushNative(out, kNEntityVelocity, w);
+		return;
+	}
+	case kDestroyEntities:
+	{
+		const uint32_t count = c.varint();
+		if (!c.ok || count > 4096)
+			return;
+		for (uint32_t i = 0; i < count; i++)
+		{
+			const int32_t eid = static_cast<int32_t>(c.varint());
+			if (!c.ok)
+				return;
+			s.entityKinds.erase(eid);
+			s.pendingObjects.erase(eid);
+			// Native Packet29 destroys one entity per packet.
+			Writer w;
+			w.i32(eid);
+			pushNative(out, kNDestroyEntity, w);
+		}
+		return;
+	}
+	case kEntityRelMove:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const int8_t dx = c.i8(), dy = c.i8(), dz = c.i8();
+		c.u8(); // onGround: no native field
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i8(dx);
+		w.i8(dy);
+		w.i8(dz);
+		pushNative(out, kNEntityRelMove, w);
+		return;
+	}
+	case kEntityLook:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const int8_t yaw = c.i8(), pitch = c.i8();
+		c.u8(); // onGround
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i8(yaw);
+		w.i8(pitch);
+		pushNative(out, kNEntityLook, w);
+		return;
+	}
+	case kEntityRelMoveLook:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const int8_t dx = c.i8(), dy = c.i8(), dz = c.i8();
+		const int8_t yaw = c.i8(), pitch = c.i8();
+		c.u8(); // onGround
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i8(dx);
+		w.i8(dy);
+		w.i8(dz);
+		w.i8(yaw);
+		w.i8(pitch);
+		pushNative(out, kNEntityRelMoveLook, w);
+		return;
+	}
+	case kEntityTeleport:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const int32_t x = c.i32(), y = c.i32(), z = c.i32();
+		const int8_t yaw = c.i8(), pitch = c.i8();
+		c.u8(); // onGround
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i32(x);
+		w.i32(y);
+		w.i32(z);
+		w.i8(yaw);
+		w.i8(pitch);
+		pushNative(out, kNEntityTeleport, w);
+		return;
+	}
+	case kEntityHeadLook:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const int8_t headYaw = c.i8();
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i8(headYaw);
+		pushNative(out, kNEntityHeadRotation, w);
+		return;
+	}
+	case kEntityStatus:
+	{
+		const int32_t eid = c.i32(); // fixed-width in 1.8.9, not a varint
+		const int8_t status = c.i8();
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i8(status);
+		pushNative(out, kNEntityStatus, w);
+		return;
+	}
+	case kAttachEntity:
+	{
+		const int32_t eid = c.i32(); // fixed-width in 1.8.9
+		const int32_t vehicle = c.i32();
+		c.u8(); // leash: native Packet39 has no such field
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i32(vehicle);
+		pushNative(out, kNAttachEntity, w);
+		return;
+	}
+	case kEntityMetadata:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		EntityKind kind = EntityKind::Unknown;
+		const auto known = s.entityKinds.find(eid);
+		if (known != s.entityKinds.end())
+			kind = known->second;
+		MetaHarvest harvest;
+		Writer w;
+		w.i32(eid);
+		if (!convertEntityMetadata189To125(c, kind, w, harvest))
+			return;
+		// Resolve a deferred spawn now that the payload arrived.
+		const auto pending = s.pendingObjects.find(eid);
+		if (pending != s.pendingObjects.end())
+		{
+			if (harvest.gotSlot && harvest.id189 >= 0)
+			{
+				if (pending->second.item)
+				{
+					const int16_t id125 = mapItemId189To125(harvest.id189);
+					if (id125 >= 0)
+					{
+						Writer spawn;
+						spawn.i32(eid);
+						spawn.i16(id125);
+						spawn.u8(harvest.count == 0 ? 1 : harvest.count);
+						spawn.i16(harvest.damage);
+						spawn.i32(pending->second.x);
+						spawn.i32(pending->second.y);
+						spawn.i32(pending->second.z);
+						spawn.i8(0);
+						spawn.i8(0);
+						spawn.i8(0);
+						pushNative(out, kNPickupSpawn, spawn);
+					}
+				}
+				else
+				{
+					// The item damage is the potion type; it rides in the
+					// thrower field the native EntityPotion ctor consumes.
+					// The three speed shorts are read iff thrower > 0 and
+					// ignored by the potion branch of the handler.
+					const int32_t damage = harvest.damage;
+					Writer spawn;
+					spawn.i32(eid);
+					spawn.u8(73);
+					spawn.i32(pending->second.x);
+					spawn.i32(pending->second.y);
+					spawn.i32(pending->second.z);
+					spawn.i32(damage);
+					if (damage > 0)
+					{
+						spawn.i16(0);
+						spawn.i16(0);
+						spawn.i16(0);
+					}
+					pushNative(out, kNVehicleSpawn, spawn);
+				}
+			}
+			s.pendingObjects.erase(pending);
+		}
+		pushNative(out, kNEntityMetadata, w);
+		return;
+	}
+	case kEntityEffect:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const int8_t effectId = c.i8();
+		const int8_t amplifier = c.i8();
+		const int32_t duration = c.svarint();
+		c.u8(); // hide particles
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i8(effectId);
+		w.i8(amplifier);
+		w.i16(static_cast<int16_t>(duration > 32767 ? 32767
+		                                            : (duration < 0 ? 0 : duration)));
+		pushNative(out, kNEntityEffect, w);
+		return;
+	}
+	case kRemoveEntityEffect:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const int8_t effectId = c.i8();
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i32(eid);
+		w.i8(effectId);
+		pushNative(out, kNRemoveEntityEffect, w);
+		return;
+	}
+	case kSetExperience:
+	{
+		const float bar = c.f32();
+		const int32_t level = c.svarint();
+		const int32_t total = c.svarint();
+		if (!c.ok)
+			return;
+		Writer w;
+		w.f32(bar);
+		w.i16(static_cast<int16_t>(level < 0 ? 0 : (level > 32767 ? 32767 : level)));
+		w.i16(static_cast<int16_t>(total < 0 ? 0 : (total > 32767 ? 32767 : total)));
+		pushNative(out, kNExperience, w);
+		return;
+	}
+	case kAnimation:
+	{
+		const int32_t eid = static_cast<int32_t>(c.varint());
+		const uint8_t animation = c.u8();
+		if (!c.ok)
+			return;
+		// 1.8.9: 0 swing, 1 hurt, 2 leave bed, 3 eat, 4 crit, 5 magic crit.
+		// Native: 1 swing, 2 hurt, 3 wake up, 4 eat, 6 crit, 7 magic crit.
+		uint8_t native = 0;
+		switch (animation)
+		{
+		case 0: native = 1; break;
+		case 1: native = 2; break;
+		case 2: native = 3; break;
+		case 3: native = 4; break;
+		case 4: native = 6; break;
+		case 5: native = 7; break;
+		default: return;
+		}
+		Writer w;
+		w.i32(eid);
+		w.i8(static_cast<int8_t>(native));
 		pushNative(out, kNAnimation, w);
+		return;
+	}
+	case kWindowOpen:
+	{
+		const uint8_t windowId = c.u8();
+		const std::string type = c.str189();
+		const std::string titleJson = c.str189();
+		const uint8_t slots = c.u8();
+		if (!c.ok)
+			return;
+		// Only the six native container types map; the rest (villager,
+		// beacon, anvil, hopper, horse) are dropped. The native window
+		// handlers ignore ids they never opened, so the follow-up items
+		// and slot writes for a dropped window are ignored safely too.
+		int nativeType = -1;
+		if (type == "minecraft:chest")
+			nativeType = 0;
+		else if (type == "minecraft:crafting_table")
+			nativeType = 1;
+		else if (type == "minecraft:furnace")
+			nativeType = 2;
+		else if (type == "minecraft:dispenser" || type == "minecraft:dropper")
+			nativeType = 3;
+		else if (type == "minecraft:enchanting_table")
+			nativeType = 4;
+		else if (type == "minecraft:brewing_stand")
+			nativeType = 5;
+		if (nativeType < 0)
+		{
+			// RF-17: villager, anvil, beacon, hopper, horse. Nothing opens
+			// (the native handlers ignore window ids they never saw), but
+			// silence looks like a bug, so say so in chat. The key resolves
+			// through StringTranslate, which carries a fallback for builds
+			// whose language file predates it.
+			Writer m;
+			m.str125("container.notSupported", 119);
+			pushNative(out, kNChat, m);
+			return;
+		}
+		Writer w;
+		w.u8(windowId);
+		w.i8(static_cast<int8_t>(nativeType));
+		w.str125(chatToText(titleJson), 32);
+		w.u8(slots);
+		pushNative(out, kNOpenWindow, w);
+		return;
+	}
+	case kWindowClose:
+	{
+		const uint8_t windowId = c.u8();
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i8(static_cast<int8_t>(windowId));
+		pushNative(out, kNCloseWindow, w);
+		return;
+	}
+	case kSetSlot:
+	{
+		const int8_t windowId = c.i8(); // -1 = the held cursor item
+		const int16_t slot = c.i16();
+		Writer stack;
+		if (!convertSlot189To125(c, stack))
+			return;
+		Writer w;
+		w.i8(windowId);
+		w.i16(slot);
+		w.raw(stack.b);
+		pushNative(out, kNSetSlot, w);
+		return;
+	}
+	case kWindowItems:
+	{
+		const uint8_t windowId = c.u8();
+		const int16_t count = c.i16();
+		if (!c.ok || count < 0)
+			return;
+		Writer w;
+		w.i8(static_cast<int8_t>(windowId));
+		w.i16(count);
+		for (int16_t i = 0; i < count; i++)
+		{
+			Writer stack;
+			if (!convertSlot189To125(c, stack))
+				return;
+			w.raw(stack.b);
+		}
+		pushNative(out, kNWindowItems, w);
+		return;
+	}
+	case kUpdateSign:
+	{
+		// 1.8.9: location (packed position), 4 strings (VarInt bytes,
+		// UTF-8). Native Packet130 carries the same four lines but with the
+		// position as three separate ints (Y a SHORT) and the strings as
+		// u16-count UTF-16 -- the same pair of differences the serverbound
+		// half handles. Native sign lines are 15 characters, so anything
+		// longer is truncated (the GUI caps what can be typed back).
+		int32_t x = 0, y = 0, z = 0;
+		decodePosition(c.i64(), x, y, z);
+		std::string lines[4];
+		for (int i = 0; i < 4; i++)
+		{
+			lines[i] = truncateUtf8(c.str189(), 15);
+			if (!c.ok)
+				return;
+		}
+		if (y < INT16_MIN || y > INT16_MAX)
+			return; // native SHORT field
+		Writer w;
+		w.i32(x);
+		w.i16(static_cast<int16_t>(y));
+		w.i32(z);
+		for (int i = 0; i < 4; i++)
+			w.str125(lines[i], 15);
+		pushNative(out, kNUpdateSign, w);
+		return;
+	}
+	case kTileEntityData:
+	{
+		// 1.8.9: location, action(u8), NBT(optional). Native Packet132
+		// carries location, an action byte and three ints -- it has no NBT
+		// body, so a spawner's delay/type or a skull owner cannot round
+		// trip. Dropped: signs arrive through kUpdateSign, so the visible
+		// text is unaffected, and the framing needs no read-back.
+		return;
+	}
+	case kOpenSignEntity:
+	{
+		// 1.8 asks the client to open the sign editor; protocol 29 has no
+		// such packet -- the native editor opens on right click, so a 1.8
+		// server's push is dropped and the player opens signs the native
+		// way.
+		return;
+	}
+	case kUpdateProgressBar:
+	{
+		const uint8_t windowId = c.u8();
+		const int16_t property = c.i16();
+		const int16_t value = c.i16();
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i8(static_cast<int8_t>(windowId));
+		w.i16(property);
+		w.i16(value);
+		pushNative(out, kNUpdateProgressBar, w);
+		return;
+	}
+	case kTransaction:
+	{
+		const int8_t windowId = c.i8();
+		const int16_t action = c.i16();
+		const bool accepted = c.u8() != 0;
+		if (!c.ok)
+			return;
+		Writer w;
+		w.i8(windowId);
+		w.i16(action);
+		w.u8(accepted ? 1 : 0);
+		pushNative(out, kNTransaction, w);
 		return;
 	}
 	case kChunkData:
@@ -1431,6 +2974,7 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		const bool skylight = s.dimension.load(std::memory_order_acquire) == 0;
 		if (bitmask == 0)
 		{
+			// Unload: 1.8.9 sends an empty chunk payload with bitmask 0.
 			Writer w;
 			w.i32(cx);
 			w.i32(cz);
@@ -1455,21 +2999,84 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		if (!convertChunkSections(bitmask, sections, sectionsLen, skylight,
 		                          primary, add, raw))
 			return;
-		out.hasChunk = true;
-		out.chunk.x = cx;
-		out.chunk.z = cz;
-		out.chunk.groundUp = groundUp;
-		out.chunk.primary = primary;
-		out.chunk.add = add;
-		out.chunk.raw = std::move(raw);
-		if (groundUp && biome != nullptr)
-			out.chunk.biome.assign(biome, biome + 256);
+		out.chunks.push_back(ConvertedChunk());
+		ConvertedChunk &converted = out.chunks.back();
+		converted.x = cx;
+		converted.z = cz;
+		converted.groundUp = groundUp;
+		converted.primary = primary;
+		converted.add = add;
+		converted.raw = std::move(raw);
+		if (biome != nullptr)
+			converted.biome.assign(biome, biome + 256);
+		// The prechunk + mapchunk pair is emitted once, by the IO layer's
+		// appendDecoded; pushing a prechunk here as well would make the
+		// native client load the chunk twice.
+		return;
+	}
+	case kMapChunkBulk:
+	{
+		// Vanilla batches the initial terrain into 0x26 packets (Paper sends
+		// up to ten columns per packet). Protocol 47 layout: boolean
+		// skylight, VarInt column count, count * (i32 x, i32 z, u16 bitmask),
+		// then each column's plane-major section payload followed by the
+		// 256-byte biome array.
+		const bool skylight = c.u8() != 0;
+		const uint32_t count = c.varint();
+		if (!c.ok || count == 0 || count > kMaxBulkColumns)
+			return;
+		struct BulkMeta
 		{
-			Writer w;
-			w.i32(cx);
-			w.i32(cz);
-			w.u8(1);
-			pushNative(out, kNPreChunk, w);
+			int32_t x = 0;
+			int32_t z = 0;
+			uint16_t mask = 0;
+		};
+		std::vector<BulkMeta> metas(count);
+		for (uint32_t i = 0; i < count; i++)
+		{
+			metas[i].x = c.i32();
+			metas[i].z = c.i32();
+			metas[i].mask = c.u16();
+		}
+		if (!c.ok)
+			return;
+		out.chunks.reserve(out.chunks.size() + count);
+		for (uint32_t i = 0; i < count; i++)
+		{
+			const BulkMeta &m = metas[i];
+			uint32_t sections = 0;
+			for (int sec = 0; sec < 16; sec++)
+				if ((m.mask >> sec) & 1)
+					sections++;
+			const std::size_t payload =
+			    static_cast<std::size_t>(sections) * (8192u + (skylight ? 4096u : 2048u));
+			const std::size_t need = payload + 256u; // one biome array per column
+			if (need > c.left)
+				return; // malformed tail: drop, framing already consumed it
+			if (m.mask == 0)
+			{
+				// Column unload entry; vanilla bulk never carries one, but
+				// consume the biome block so later entries stay aligned.
+				Writer w;
+				w.i32(m.x);
+				w.i32(m.z);
+				w.u8(0);
+				pushNative(out, kNPreChunk, w);
+				c.p += need;
+				c.left -= need;
+				continue;
+			}
+			ConvertedChunk converted;
+			converted.x = m.x;
+			converted.z = m.z;
+			converted.groundUp = true; // bulk is always full-column
+			if (!convertChunkSections(m.mask, c.p, payload, skylight, converted.primary,
+			                          converted.add, converted.raw))
+				return;
+			converted.biome.assign(c.p + payload, c.p + payload + 256);
+			out.chunks.push_back(std::move(converted));
+			c.p += need;
+			c.left -= need;
 		}
 		return;
 	}
@@ -1479,136 +3086,330 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		const uint32_t count = c.varint();
 		if (!c.ok || count > 4096)
 			return;
+		// 1.8.9 record: 2-byte position + varint block state; native: a
+		// 4-byte record of position + packed (id<<4|meta).
+		std::vector<uint16_t> records;
+		records.reserve(static_cast<std::size_t>(count) * 2);
+		for (uint32_t i = 0; i < count; i++)
+		{
+			const uint16_t coord = c.u16();
+			const uint32_t blockId = c.varint();
+			if (!c.ok)
+				return;
+			records.push_back(coord);
+			records.push_back(static_cast<uint16_t>(blockId & 0xFFF));
+		}
+		if (records.empty())
+			return;
 		Writer w;
 		w.i32(cx);
 		w.i32(cz);
 		w.i16(static_cast<int16_t>(count));
-		w.i32(static_cast<int32_t>(count * 4));
-		for (uint32_t i = 0; i < count; i++)
-		{
-			const uint32_t v = c.varint();
-			if (!c.ok)
-				return;
-			const uint8_t lx = static_cast<uint8_t>((v >> 28) & 0xF);
-			const uint8_t lz = static_cast<uint8_t>((v >> 24) & 0xF);
-			const uint8_t ly = static_cast<uint8_t>((v >> 12) & 0xFF);
-			const uint8_t bid = static_cast<uint8_t>(((v >> 4) & 0xFFF) & 0xFF);
-			const uint8_t meta = static_cast<uint8_t>(v & 0xF);
-			w.i16(static_cast<int16_t>((lx << 12) | (lz << 8) | ly));
-			w.u8(bid);
-			w.u8(meta);
-		}
+		w.i32(static_cast<int32_t>(count) * 4);
+		for (const uint16_t v : records)
+			w.u16(v);
 		pushNative(out, kNMultiBlock, w);
 		return;
 	}
 	case kBlockChange:
 	{
-		int32_t x, y, z;
+		int32_t x = 0, y = 0, z = 0;
 		decodePosition(c.i64(), x, y, z);
-		const uint32_t state = c.varint();
+		const uint32_t blockId = c.varint();
 		if (!c.ok)
 			return;
 		Writer w;
 		w.i32(x);
-		w.u8(static_cast<uint8_t>(y & 0xFF));
+		w.u8(static_cast<uint8_t>(y));
 		w.i32(z);
-		w.u8(static_cast<uint8_t>(((state >> 4) & 0xFFF) & 0xFF));
-		w.u8(static_cast<uint8_t>(state & 0xF));
+		w.u8(static_cast<uint8_t>((blockId >> 4) & 0xFF)); // block id
+		w.u8(static_cast<uint8_t>(blockId & 0xF));         // metadata
 		pushNative(out, kNBlockChange, w);
+		return;
+	}
+	case kBlockAction:
+	{
+		// 1.8.9: location (packed position), byte1(u8), byte2(u8),
+		// blockId(VarInt). The only action the native side can render is a
+		// note block playing: 1.8 sends pitch in byte1 and the instrument
+		// index in byte2, and its numbering (0 default, 1 rock, 2 sand,
+		// 3 glass, 4 wood) is exactly TileEntityNote::triggerNote's, so the
+		// bytes map across unchanged. Piston/dispenser/beacon actions have
+		// no protocol-29 packet and are dropped.
+		int32_t x = 0, y = 0, z = 0;
+		decodePosition(c.i64(), x, y, z);
+		const uint8_t byte1 = c.u8(); // note block: pitch
+		const uint8_t byte2 = c.u8(); // note block: instrument
+		const uint32_t blockId = c.varint();
+		if (!c.ok)
+			return;
+		if (blockId != 25) // Block 25 = note block on both protocols
+			return;
+		Writer w;
+		w.i32(x);
+		w.i16(static_cast<int16_t>(y));
+		w.i32(z);
+		w.u8(byte2 > 4 ? 0 : byte2);
+		w.u8(byte1 > 24 ? 24 : byte1);
+		pushNative(out, kNPlayNoteBlock, w);
+		return;
+	}
+	case kWorldEvent:
+	{
+		// 1.8.9: effectId(i32), location (packed position), data(i32),
+		// global(bool). Native Packet61 carries the same five values, with
+		// Y as a signed byte and no global flag; the port's playAuxSFX is
+		// position-agnostic, so the global bit is irrelevant. Effects the
+		// native switch does not know fall through harmlessly in
+		// RenderGlobal::playAuxSFX.
+		const int32_t effectId = c.i32();
+		int32_t x = 0, y = 0, z = 0;
+		decodePosition(c.i64(), x, y, z);
+		const int32_t data = c.i32();
+		c.u8(); // global
+		if (!c.ok)
+			return;
+		if (y < -128 || y > 127)
+			return; // native byte field
+		Writer w;
+		w.i32(effectId);
+		w.i32(x);
+		w.i8(static_cast<int8_t>(y));
+		w.i32(z);
+		w.i32(data);
+		pushNative(out, kNDoorChange, w);
+		return;
+	}
+	case kNamedSoundEffect:
+	{
+		// 1.8.9: name(String), x/y/z(i32, position * 8), volume(f32),
+		// pitch(u8). Only the name selects the native effect; volume and
+		// pitch have no place in the native packet.
+		const std::string name = c.str189();
+		const int32_t fx = c.i32();
+		const int32_t fy = c.i32();
+		const int32_t fz = c.i32();
+		c.f32(); // volume: dropped, the native switch hard-wires it
+		c.u8();  // pitch: dropped likewise
+		if (!c.ok || c.left != 0)
+			return;
+		int32_t effect = 0, data = 0;
+		if (!mapNamedSoundEffect189(name, effect, data))
+			return;
+		const int32_t x = fixed8ToBlock(fx);
+		const int32_t y = fixed8ToBlock(fy);
+		const int32_t z = fixed8ToBlock(fz);
+		if (y < -128 || y > 127)
+			return; // native byte field
+		Writer w;
+		w.i32(effect);
+		w.i32(x);
+		w.i8(static_cast<int8_t>(y));
+		w.i32(z);
+		w.i32(data);
+		pushNative(out, kNDoorChange, w);
+		return;
+	}
+	case kWorldParticles:
+	{
+		// 1.8.9: particleId(i32), longDistance(bool), x/y/z(f32),
+		// offsetX/Y/Z(f32), particleData(f32), particles(i32) and then a
+		// per-id data tail: two VarInts for iconcrack_ (36), one VarInt
+		// for blockcrack_ (37) and blockdust_ (38), nothing else. Only
+		// the two block particles have a native form (aux effect 2001);
+		// everything else is read to stay aligned and dropped.
+		const int32_t particleId = c.i32();
+		c.u8(); // longDistance
+		const float px = c.f32(), py = c.f32(), pz = c.f32();
+		c.f32(); // offsetX
+		c.f32(); // offsetY
+		c.f32(); // offsetZ
+		c.f32(); // particleData
+		const int32_t particles = c.i32();
+		if (!c.ok || particles < 0 || particles > 4096)
+			return; // sanity bound for a malformed/hostile frame
+		uint32_t particleData = 0;
+		switch (particleId)
+		{
+		case 36: // iconcrack_: item id + item meta
+			c.varint();
+			c.varint();
+			break;
+		case 37: // blockcrack_ / blockdust_: blockId | (meta << 12)
+		case 38:
+			particleData = c.varint();
+			break;
+		default:
+			break;
+		}
+		if (!c.ok || c.left != 0)
+			return;
+		int32_t effect = 0, data = 0;
+		if (!mapWorldParticleToAuxSfx189(particleId))
+			return;
+		effect = 2001; // block-break effect
+		data = static_cast<int32_t>(particleData);
+		const int32_t x = floatToBlock(px);
+		const int32_t y = floatToBlock(py);
+		const int32_t z = floatToBlock(pz);
+		if (y < -128 || y > 127)
+			return; // native byte field
+		Writer w;
+		w.i32(effect);
+		w.i32(x);
+		w.i8(static_cast<int8_t>(y));
+		w.i32(z);
+		w.i32(data);
+		pushNative(out, kNDoorChange, w);
+		return;
+	}
+	case kStatistics:
+	{
+		// 1.8.9: VarInt count + {name(String), value(VarInt)} per entry.
+		// The native packet is one statistic per frame (statId i32, amount
+		// i8), and the client never requests them, so each entry becomes
+		// its own native Packet200 and unmappable names are dropped.
+		const uint32_t count = c.varint();
+		if (!c.ok || count > 512)
+			return; // sanity bound for a malformed/hostile frame
+		for (uint32_t i = 0; i < count; i++)
+		{
+			const std::string name = c.str189();
+			const int32_t value = c.svarint();
+			if (!c.ok)
+				return;
+			int32_t statId = 0;
+			if (!mapStatisticName189(name, statId))
+				continue;
+			Writer w;
+			w.i32(statId);
+			w.i8(clampStatAmount(value));
+			pushNative(out, kNStatistic, w);
+		}
+		return;
+	}
+	case kExplosion:
+	{
+		// 1.8.9: x/y/z (f32), radius (f32), count(i32) + count * (x, y, z)
+		// as i8 offsets, then the player motion (f32 x3) that 1.8 clients
+		// add to their velocity. Native Packet60 has the same shape minus
+		// the motion: the port's Explosion applies the knockback itself,
+		// exactly as it would on a protocol-29 server, so those three
+		// floats are read and discarded.
+		const float ex = c.f32();
+		const float ey = c.f32();
+		const float ez = c.f32();
+		const float radius = c.f32();
+		const int32_t count = c.i32();
+		if (!c.ok || count < 0 || count > 4096)
+			return;
+		if (c.left < static_cast<std::size_t>(count) * 3 + 12)
+			return;
+		Writer w;
+		w.f64(static_cast<double>(ex));
+		w.f64(static_cast<double>(ey));
+		w.f64(static_cast<double>(ez));
+		w.f32(radius);
+		w.i32(count);
+		for (int32_t i = 0; i < count; i++)
+		{
+			w.i8(c.i8());
+			w.i8(c.i8());
+			w.i8(c.i8());
+			if (!c.ok)
+				return;
+		}
+		c.f32(); // player motion X
+		c.f32(); // player motion Y
+		c.f32(); // player motion Z
+		if (!c.ok)
+			return;
+		pushNative(out, kNExplosion, w);
 		return;
 	}
 	case kPlayerList:
 	{
 		const uint32_t action = c.varint();
 		const uint32_t count = c.varint();
-		if (!c.ok || count > 1024)
+		if (!c.ok || count > 256)
 			return;
 		for (uint32_t i = 0; i < count; i++)
 		{
-			if (action == 0) // ADD_PLAYER
+			std::string uuid(16, '\0');
+			for (int b = 0; b < 16; b++)
+				uuid[static_cast<std::size_t>(b)] = static_cast<char>(c.u8());
+			switch (action)
 			{
-				c.skip(16); // uuid
+			case 0: // add player
+			{
 				const std::string name = c.str189();
-				const uint32_t nprops = c.varint();
-				if (!c.ok)
-					return;
-				for (uint32_t p = 0; p < nprops; p++)
+				const uint32_t properties = c.varint();
+				for (uint32_t p = 0; p < properties && c.ok; p++)
 				{
-					c.str189();
-					c.str189();
-					if (!c.ok)
-						return;
-					if (c.u8() && c.ok)
+					c.str189(); // property name
+					c.str189(); // value
+					if (c.u8() != 0)
 						c.str189(); // signature
-					if (!c.ok)
-						return;
 				}
 				c.varint(); // gamemode
-				const uint32_t ping = c.varint();
-				if (!c.ok)
-					return;
-				if (c.u8() && c.ok)
+				const int32_t ping = c.svarint();
+				if (c.u8() != 0)
 					c.str189(); // display name
 				if (!c.ok)
 					return;
+				if (!name.empty())
+					s.playerNames[uuid] = name;
+				Writer w;
+				w.str125(name.empty() ? "Player" : name, 16);
+				w.u8(1); // online
+				w.i16(static_cast<int16_t>(ping < 0
+				                               ? 0
+				                               : (ping > 32767 ? 32767 : ping)));
+				pushNative(out, kNPlayerList, w);
+				break;
+			}
+			case 1: // update gamemode: no native field
+				c.varint();
+				break;
+			case 2: // update latency: parsed and dropped (a re-add with no
+				c.varint(); // fresh name would dupe the native entry)
+				break;
+			case 3: // update display name: not representable
+				if (c.u8() != 0)
+					c.str189();
+				break;
+			case 4: // remove player
+			{
+				std::string name = "Player";
+				const auto entry = s.playerNames.find(uuid);
+				if (entry != s.playerNames.end())
+				{
+					if (!entry->second.empty())
+						name = entry->second;
+					s.playerNames.erase(entry);
+				}
 				Writer w;
 				w.str125(name, 16);
-				w.u8(1);
-				w.i16(static_cast<int16_t>(ping > 32767 ? 32767 : ping));
-				pushNative(out, kNPlayerList, w);
-			}
-			else if (action == 1) // UPDATE_GAMEMODE
-			{
-				c.skip(16);
-				c.varint();
-				if (!c.ok)
-					return;
-			}
-			else if (action == 2) // UPDATE_LATENCY
-			{
-				c.skip(16);
-				c.varint();
-				if (!c.ok)
-					return;
-			}
-			else if (action == 3) // UPDATE_DISPLAY_NAME
-			{
-				c.skip(16);
-				if (!c.ok)
-					return;
-				if (c.u8() && c.ok)
-					c.str189();
-				if (!c.ok)
-					return;
-			}
-			else if (action == 4) // REMOVE_PLAYER
-			{
-				c.skip(16);
-				if (!c.ok)
-					return;
-				// MVP keeps no uuid->name map (same contract as the proxy):
-				// retire a placeholder row so the tab list does not grow
-				// without bound.
-				Writer w;
-				w.str125("?", 16);
-				w.u8(0);
+				w.u8(0); // offline
 				w.i16(0);
 				pushNative(out, kNPlayerList, w);
+				break;
 			}
-			else
-				return; // unknown action: cannot stay in sync, drop rest
+			default:
+				return; // unknown action: cannot stay aligned
+			}
+			if (!c.ok)
+				return;
 		}
 		return;
 	}
 	case kPluginMessage:
 	{
 		const std::string channel = c.str189();
-		if (!c.ok || channel.size() > 16)
-			return; // native channel cap is 16 chars
+		if (!c.ok || c.left > 32766)
+			return;
 		Writer w;
 		w.str125(channel, 16);
-		if (c.left > 32766)
-			return;
 		w.i16(static_cast<int16_t>(c.left));
 		w.raw(c.p, c.left);
 		pushNative(out, kNPlugin, w);
@@ -1620,7 +3421,7 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		return;
 	}
 	default:
-		return; // phase-2/cosmetic/unknown: framing consumed it already
+		return; // cosmetic/unsupported: each 1.8 frame is independent
 	}
 }
 
