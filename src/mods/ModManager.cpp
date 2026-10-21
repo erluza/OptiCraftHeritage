@@ -49,7 +49,7 @@ void ModManager::init(Minecraft *mcInstance)
     }
 
 #ifdef PS2_PLATFORM
-    // Built-in PS2 diagnostics mod: L1+R1+L2+R2 opens the OOM error screen.
+    // Built-in PS2 diagnostics mod: L1+R1+SELECT opens the OOM error screen.
     if (getMod("oomtest") == nullptr)
     {
         registerMod(std::make_unique<OomTestMod>());

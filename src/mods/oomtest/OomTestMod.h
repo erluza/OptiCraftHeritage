@@ -20,7 +20,7 @@ public:
     std::string getVersion() const override { return "v1.0"; }
     std::string getDescription() const override
     {
-        return "Fuerza la pantalla de OOM con L1+R1+L2+R2 durante 1.5 s (solo prueba).";
+        return "Fuerza la pantalla de OOM con L1+R1+SELECT durante 0.75 s (solo prueba).";
     }
     std::string getAuthor() const override { return "OptiCraft"; }
 
