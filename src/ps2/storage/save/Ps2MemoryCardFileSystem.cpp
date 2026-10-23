@@ -177,9 +177,13 @@ namespace
             mcSeek(fd, 0, SEEK_END);
             if (mcWait() < 0)
             {
-                mcClose(fd);
-                mcWait();
-                return false;
+                mcSeek(fd, 0, SEEK_SET);
+                if (mcWait() < 0)
+                {
+                    mcClose(fd);
+                    mcWait();
+                    return false;
+                }
             }
         }
 

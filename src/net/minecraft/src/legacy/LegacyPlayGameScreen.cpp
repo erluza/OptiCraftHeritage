@@ -112,10 +112,8 @@ Block *entryIconBlock(int_t buttonId)
 {
     if (buttonId == BUTTON_CREATE_WORLD)
         return Block::grass;
-    if (buttonId == BUTTON_TUTORIAL)
-        return Block::workbench;
-    if (buttonId == BUTTON_IMPORT_WORLD)
-        return Block::chest;
+    if (buttonId == BUTTON_TUTORIAL || buttonId == BUTTON_IMPORT_WORLD)
+        return nullptr;
     if (buttonId == BUTTON_WORLD_ACTION_PLAY)
         return Block::grass;
     if (buttonId == BUTTON_WORLD_ACTION_RENAME)

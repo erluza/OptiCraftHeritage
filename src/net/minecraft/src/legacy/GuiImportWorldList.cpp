@@ -268,37 +268,6 @@ void GuiImportWorldList::handleSpecializedMenuInput()
         mc->displayGuiScreen(parentScreen);
         return;
     }
-
-    if (!availableWorlds.empty() && (pad.pressed & (PLATFORM_TEXT_UP | PLATFORM_TEXT_DOWN)) != 0)
-    {
-        int_t index = selectedIndex;
-        if (index < 0)
-            index = 0;
-        else if ((pad.pressed & PLATFORM_TEXT_UP) != 0)
-            index = std::max<int_t>(0, index - 1);
-        else
-            index = std::min<int_t>(static_cast<int_t>(availableWorlds.size()) - 1, index + 1);
-
-        setSelectedWorldIndex(index);
-        if (slotList != nullptr)
-            slotList->scrollToElement(index);
-        if (mc->sndManager != nullptr)
-            mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
-        return;
-    }
-
-#if PLATFORM_WII
-    const bool pointerOwnsActivation = platformMenuPointerActive();
-#else
-    const bool pointerOwnsActivation = false;
-#endif
-    if (!pointerOwnsActivation && (pad.pressed & PLATFORM_TEXT_TYPE) != 0 && selectedIndex >= 0 &&
-        selectedIndex < static_cast<int_t>(availableWorlds.size()) &&
-        availableWorlds[selectedIndex].valid)
-    {
-        mc->displayGuiScreen(new GuiConfirmWorldImport(this, availableWorlds[selectedIndex]));
-        return;
-    }
 #endif
 }
 

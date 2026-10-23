@@ -30,11 +30,6 @@ public:
     void setPendingConfirmIndex(int_t index) { pendingConfirmIndex = index; }
     GuiScreen *getParent() const { return parentScreen; }
 
-protected:
-    // This screen owns the D-pad: the list rows are not GuiButtons, so the
-    // generic Java-UI navigation ring cannot select them.
-    bool usesSpecializedMenuNavigation() const override { return true; }
-
 private:
     void scanWorlds();
 

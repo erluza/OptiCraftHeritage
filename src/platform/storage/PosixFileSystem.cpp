@@ -141,7 +141,8 @@ bool makeDirectories(const std::string& path, int mode)
             continue;
 
         const std::string directory = normalized.substr(0, i);
-        if (directory.empty() || directory.back() == ':')
+        if (directory.empty() || directory == "/" || directory.back() == ':' ||
+            (directory.size() >= 2 && directory[directory.size() - 2] == ':' && directory.back() == '/'))
             continue;
         if (::mkdir(directory.c_str(), mode) != 0 && !isDirectory(directory))
             return false;

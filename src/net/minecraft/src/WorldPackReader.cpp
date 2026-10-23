@@ -408,9 +408,23 @@ void removeRecursively(const std::string& path)
 bool extractCurrentEntry(unzFile file, const std::string& destination, uLong expectedSize)
 {
     if (unzOpenCurrentFile(file) != UNZ_OK)
+    {
+        MC_LOG_ERROR("worldimport", "unzOpenCurrentFile failed for '%s'\n", destination.c_str());
         return false;
+    }
 
-    PlatformStorage::removeFile(destination);
+    if (expectedSize > 16u * 1024u * 1024u)
+    {
+        MC_LOG_ERROR("worldimport", "Entry '%s' exceeds 16 MB limit (%lu bytes)\n",
+                     destination.c_str(), expectedSize);
+        unzCloseCurrentFile(file);
+        return false;
+    }
+
+    std::vector<unsigned char> data;
+    if (expectedSize > 0)
+        data.reserve(static_cast<std::size_t>(expectedSize));
+
     unsigned char buffer[16384];
     bool ok = true;
     for (;;)
@@ -418,36 +432,40 @@ bool extractCurrentEntry(unzFile file, const std::string& destination, uLong exp
         const int count = unzReadCurrentFile(file, buffer, sizeof(buffer));
         if (count < 0)
         {
+            MC_LOG_ERROR("worldimport", "unzReadCurrentFile failed (code=%d) for '%s'\n",
+                         count, destination.c_str());
             ok = false;
             break;
         }
         if (count == 0)
             break;
-        if (!PlatformStorage::appendFile(destination, buffer, static_cast<std::size_t>(count)))
-        {
-            ok = false;
-            break;
-        }
+        data.insert(data.end(), buffer, buffer + count);
     }
 
     if (unzCloseCurrentFile(file) != UNZ_OK)
+    {
+        MC_LOG_ERROR("worldimport", "unzCloseCurrentFile failed for '%s'\n", destination.c_str());
         ok = false;
+    }
 
     if (!ok)
+        return false;
+
+    if (expectedSize > 0 && static_cast<uLong>(data.size()) != expectedSize)
     {
+        MC_LOG_ERROR("worldimport", "Extracted size mismatch (%zu vs expected %lu) for '%s'\n",
+                     data.size(), expectedSize, destination.c_str());
+        return false;
+    }
+
+    if (!PlatformStorage::writeFile(destination, data.data(), data.size()))
+    {
+        MC_LOG_ERROR("worldimport", "PlatformStorage::writeFile failed (%zu bytes) for '%s'\n",
+                     data.size(), destination.c_str());
         PlatformStorage::removeFile(destination);
         return false;
     }
 
-    if (expectedSize > 0)
-    {
-        const std::int64_t actual = PlatformStorage::getFileSize(destination);
-        if (actual >= 0 && static_cast<uLong>(actual) != expectedSize)
-        {
-            PlatformStorage::removeFile(destination);
-            return false;
-        }
-    }
     return true;
 }
 }
