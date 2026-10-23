@@ -212,6 +212,7 @@ namespace
 #include "net/minecraft/src/TextureLavaFX.h"
 #include "net/minecraft/src/TextureLavaFlowFX.h"
 #include "net/minecraft/src/TexturePackList.h"
+#include "net/minecraft/src/WorldPackReader.h"
 #include "net/minecraft/src/TexturePortalFX.h"
 #include "net/minecraft/src/TextureWatchFX.h"
 #include "net/minecraft/src/TextureWaterFX.h"
@@ -581,6 +582,8 @@ void Minecraft::startGame()
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " getMinecraftDir begin\n");
     mcDataDir = getMinecraftDir();
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " getMinecraftDir ready: %s\n", mcDataDir ? mcDataDir->toString().c_str() : "(null)");
+    if (mcDataDir != nullptr)
+        WorldPackReader::ensureImportDirectories(mcDataDir->toString());
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " SaveConverter begin\n");
     if (ClientPlatformPolicy::saveConverterUsesSavesSubdirectory())
     {

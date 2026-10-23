@@ -1,0 +1,336 @@
+#include "GuiImportWorldList.h"
+
+#include "GuiConfirmWorldImport.h"
+#include "GuiSlot.h"
+#include "java/File.h"
+#include "net/minecraft/src/FontRenderer.h"
+#include "net/minecraft/src/GuiButton.h"
+#include "net/minecraft/src/Minecraft.h"
+#include "net/minecraft/src/SoundManager.h"
+#include "platform/PlatformConfig.h"
+#include "platform/Storage.h"
+
+#if PLATFORM_PS2 || PLATFORM_WII
+#include "platform/Input.h"
+#endif
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+
+namespace
+{
+const std::string SECTION = "\xc2\xa7";
+
+std::string formatWorldSize(std::int64_t bytes)
+{
+    if (bytes < 0)
+        return "unknown";
+    if (bytes < 1024)
+        return std::to_string(bytes) + " B";
+    if (bytes < 1024 * 1024)
+        return std::to_string((bytes + 1023) / 1024) + " KB";
+
+    const std::int64_t megabytes = bytes / (1024 * 1024);
+    const std::int64_t tenth = ((bytes % (1024 * 1024)) * 10) / (1024 * 1024);
+    return std::to_string(megabytes) + "." + std::to_string(tenth) + " MB";
+}
+}
+
+class GuiSlotImportWorlds : public GuiSlot
+{
+public:
+    explicit GuiSlotImportWorlds(GuiImportWorldList *parentScreen)
+        : GuiSlot(parentScreen->mc, parentScreen->width, parentScreen->height,
+                  36, parentScreen->height - 38, 42)
+        , parent(parentScreen)
+    {
+        setShowSelectionBox(true);
+    }
+
+    int_t getSize() override
+    {
+        return static_cast<int_t>(parent->getWorlds().size());
+    }
+
+    void elementClicked(int_t index, bool doubleClicked) override
+    {
+        const auto &worlds = parent->getWorlds();
+        if (index < 0 || index >= static_cast<int_t>(worlds.size()))
+            return;
+
+        parent->setSelectedWorldIndex(index);
+        if (parent->mc != nullptr && parent->mc->sndManager != nullptr)
+            parent->mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
+
+        if (doubleClicked && worlds[index].valid)
+            parent->setPendingConfirmIndex(index);
+    }
+
+    bool isSelected(int_t index) override
+    {
+        return index == parent->getSelectedWorldIndex();
+    }
+
+    int_t getContentHeight() override
+    {
+        return getSize() * 42;
+    }
+
+    void drawBackground() override
+    {
+        parent->drawDefaultBackground();
+    }
+
+    void drawSlot(int_t index, int_t x, int_t y, int_t height, Tessellator *tess) override
+    {
+        (void)height;
+        (void)tess;
+
+        const auto &worlds = parent->getWorlds();
+        if (index < 0 || index >= static_cast<int_t>(worlds.size()))
+            return;
+
+        const WorldPackInfo &world = worlds[index];
+        FontRenderer *font = parent->getFont();
+        if (font == nullptr)
+            return;
+
+        std::string title = world.name;
+        if (!world.version.empty())
+            title += " " + SECTION + "7" + world.version;
+        parent->drawString(font, font->trimStringToWidth(title, 150), x + 4, y + 3, 0xFFFFFF);
+
+        std::string description = world.description;
+        if (!world.author.empty() && world.author != "Unknown")
+            description += " " + SECTION + "8(" + world.author + ")";
+        parent->drawString(font, font->trimStringToWidth(description, 212), x + 4, y + 15, 0x888888);
+
+        std::string detail;
+        if (!world.valid)
+        {
+            detail = SECTION + "c" + world.error;
+        }
+        else
+        {
+            const std::string levelName = world.levelName.empty() ? world.name : world.levelName;
+            detail = SECTION + "7Level: " + SECTION + "f" + levelName +
+                     "  " + SECTION + "7Size: " + SECTION + "f" + formatWorldSize(world.worldBytes);
+        }
+        parent->drawString(font, font->trimStringToWidth(detail, 212), x + 4, y + 27, 0x888888);
+
+        const int_t badgeWidth = 56;
+        const int_t badgeHeight = 14;
+        const int_t badgeX = x + 160;
+        const int_t badgeY = y + 4;
+        const bool ready = world.valid;
+        const int_t fill = ready ? 0x80204510 : 0x80301010;
+        const int_t border = ready ? 0xFF28A828 : 0xFFA82828;
+
+        parent->drawRect(badgeX, badgeY, badgeX + badgeWidth, badgeY + badgeHeight, fill);
+        parent->drawRect(badgeX, badgeY, badgeX + badgeWidth, badgeY + 1, border);
+        parent->drawRect(badgeX, badgeY + badgeHeight - 1, badgeX + badgeWidth, badgeY + badgeHeight, border);
+        parent->drawRect(badgeX, badgeY, badgeX + 1, badgeY + badgeHeight, border);
+        parent->drawRect(badgeX + badgeWidth - 1, badgeY, badgeX + badgeWidth, badgeY + badgeHeight, border);
+        parent->drawCenteredString(font, ready ? (SECTION + "aREADY") : (SECTION + "cINVALID"),
+            badgeX + badgeWidth / 2, badgeY + 3, 0xFFFFFF);
+    }
+
+private:
+    GuiImportWorldList *parent;
+};
+
+GuiImportWorldList::GuiImportWorldList(GuiScreen *parent)
+    : parentScreen(parent)
+{
+    screenTitle = "Import World";
+    emptyMessage1 = "No world packages found.";
+    emptyMessage2 = "Place .ochworld files in the 'impworlds' folder next to mods and texturepacks.";
+}
+
+GuiImportWorldList::~GuiImportWorldList()
+{
+    delete slotList;
+    slotList = nullptr;
+}
+
+void GuiImportWorldList::scanWorlds()
+{
+    availableWorlds.clear();
+    selectedIndex = -1;
+    debugLogs.clear();
+
+    std::string dataDir;
+    if (Minecraft::getMinecraftDir() != nullptr)
+        dataDir = Minecraft::getMinecraftDir()->toString();
+
+    WorldPackReader::ensureImportDirectories(dataDir);
+    availableWorlds = WorldPackReader::scan(dataDir, &debugLogs);
+
+    const std::string savesDir = WorldPackReader::savesDirectory(dataDir);
+    debugLogs.push_back("Save target: " + (savesDir.empty() ? std::string("(unavailable)") : savesDir));
+}
+
+void GuiImportWorldList::setSelectedWorldIndex(int_t index)
+{
+    selectedIndex = index;
+    for (GuiButton *button : controlList)
+    {
+        if (button->id == 1)
+        {
+            button->enabled = selectedIndex >= 0 &&
+                selectedIndex < static_cast<int_t>(availableWorlds.size()) &&
+                availableWorlds[selectedIndex].valid;
+        }
+    }
+}
+
+void GuiImportWorldList::initGui()
+{
+    if (!scanned)
+    {
+        scanWorlds();
+        scanned = true;
+    }
+
+    delete slotList;
+    slotList = nullptr;
+    clearControlList();
+
+    if (!availableWorlds.empty())
+    {
+        slotList = new GuiSlotImportWorlds(this);
+        slotList->registerScrollButtons(controlList, 7, 8);
+
+        controlList.push_back(new GuiButton(1, width / 2 - 155, height - 32, 150, 20,
+                                            "Import Selected"));
+        controlList.push_back(new GuiButton(2, width / 2 + 5, height - 32, 150, 20, "Back"));
+        setSelectedWorldIndex(selectedIndex);
+    }
+    else
+    {
+        controlList.push_back(new GuiButton(2, width / 2 - 75, height - 36, 150, 20, "Back"));
+    }
+}
+
+void GuiImportWorldList::actionPerformed(GuiButton *button)
+{
+    if (button == nullptr || !button->enabled)
+        return;
+
+    if (button->id == 1)
+    {
+        if (selectedIndex >= 0 && selectedIndex < static_cast<int_t>(availableWorlds.size()) &&
+            availableWorlds[selectedIndex].valid)
+        {
+            mc->displayGuiScreen(new GuiConfirmWorldImport(this, availableWorlds[selectedIndex]));
+        }
+        return;
+    }
+    if (button->id == 2)
+    {
+        mc->displayGuiScreen(parentScreen);
+        return;
+    }
+    if (slotList != nullptr)
+        slotList->actionPerformed(button);
+}
+
+void GuiImportWorldList::keyTyped(char_t c, int_t key)
+{
+    if (key == 1)
+    {
+        mc->displayGuiScreen(parentScreen);
+        return;
+    }
+    GuiScreen::keyTyped(c, key);
+}
+
+void GuiImportWorldList::updateScreen()
+{
+    GuiScreen::updateScreen();
+    if (pendingConfirmIndex >= 0 &&
+        pendingConfirmIndex < static_cast<int_t>(availableWorlds.size()) &&
+        availableWorlds[pendingConfirmIndex].valid)
+    {
+        const int_t index = pendingConfirmIndex;
+        pendingConfirmIndex = -1;
+        mc->displayGuiScreen(new GuiConfirmWorldImport(this, availableWorlds[index]));
+    }
+}
+
+void GuiImportWorldList::handleSpecializedMenuInput()
+{
+#if PLATFORM_PS2 || PLATFORM_WII
+    const PlatformTextInputSnapshot pad = platformTextInputSnapshot(platformMenuPad());
+    if ((pad.pressed & (PLATFORM_TEXT_BACK | PLATFORM_TEXT_CLOSE)) != 0)
+    {
+        mc->displayGuiScreen(parentScreen);
+        return;
+    }
+
+    if (!availableWorlds.empty() && (pad.pressed & (PLATFORM_TEXT_UP | PLATFORM_TEXT_DOWN)) != 0)
+    {
+        int_t index = selectedIndex;
+        if (index < 0)
+            index = 0;
+        else if ((pad.pressed & PLATFORM_TEXT_UP) != 0)
+            index = std::max<int_t>(0, index - 1);
+        else
+            index = std::min<int_t>(static_cast<int_t>(availableWorlds.size()) - 1, index + 1);
+
+        setSelectedWorldIndex(index);
+        if (slotList != nullptr)
+            slotList->scrollToElement(index);
+        if (mc->sndManager != nullptr)
+            mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
+        return;
+    }
+
+#if PLATFORM_WII
+    const bool pointerOwnsActivation = platformMenuPointerActive();
+#else
+    const bool pointerOwnsActivation = false;
+#endif
+    if (!pointerOwnsActivation && (pad.pressed & PLATFORM_TEXT_TYPE) != 0 && selectedIndex >= 0 &&
+        selectedIndex < static_cast<int_t>(availableWorlds.size()) &&
+        availableWorlds[selectedIndex].valid)
+    {
+        mc->displayGuiScreen(new GuiConfirmWorldImport(this, availableWorlds[selectedIndex]));
+        return;
+    }
+#endif
+}
+
+void GuiImportWorldList::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
+{
+    if (slotList != nullptr)
+    {
+        slotList->drawScreen(mouseX, mouseY, partialTick);
+    }
+    else
+    {
+        drawDefaultBackground();
+        drawCenteredString(fontRenderer, emptyMessage1, width / 2, 45, 0xAAAAAA);
+        drawCenteredString(fontRenderer,
+            fontRenderer->trimStringToWidth(emptyMessage2, width - 24),
+            width / 2, 58, 0x777777);
+
+        int_t logY = 76;
+        drawString(fontRenderer, SECTION + "6[Search paths]:", 15, logY, 0xFFAA00);
+        logY += 12;
+        for (std::size_t i = 0; i < debugLogs.size() && i < 12; ++i)
+        {
+            drawString(fontRenderer, SECTION + "7" + fontRenderer->trimStringToWidth(debugLogs[i], width - 30),
+                15, logY, 0x888888);
+            logY += 10;
+        }
+    }
+
+    drawCenteredString(fontRenderer, screenTitle, width / 2, 10, 0xFFFFFF);
+    drawCenteredString(fontRenderer,
+        SECTION + "7Select a world package to install into your save storage",
+        width / 2, 23, 0x888888);
+
+    GuiScreen::drawScreen(mouseX, mouseY, partialTick);
+}

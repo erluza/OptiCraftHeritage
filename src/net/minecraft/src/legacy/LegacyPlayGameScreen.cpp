@@ -4,6 +4,7 @@
 #include "platform/PlatformConfig.h"
 #include <algorithm>
 
+#include "GuiImportWorldList.h"
 #include "LegacyCreateWorldScreen.h"
 #include "LegacyGuiButton.h"
 #include "LegacyMainMenuLayout.h"
@@ -36,6 +37,7 @@ enum LegacyPlayButtonId
 {
     BUTTON_CREATE_WORLD = 100,
     BUTTON_TUTORIAL = 101,
+    BUTTON_IMPORT_WORLD = 102,
     BUTTON_WORLD_BASE = 200,
     // World-action rows. Kept far above BUTTON_WORLD_BASE, which grows with
     // the save count (BUTTON_WORLD_BASE + saveIndex), so no reachable save
@@ -112,6 +114,8 @@ Block *entryIconBlock(int_t buttonId)
         return Block::grass;
     if (buttonId == BUTTON_TUTORIAL)
         return Block::workbench;
+    if (buttonId == BUTTON_IMPORT_WORLD)
+        return Block::chest;
     if (buttonId == BUTTON_WORLD_ACTION_PLAY)
         return Block::grass;
     if (buttonId == BUTTON_WORLD_ACTION_RENAME)
@@ -137,6 +141,8 @@ int_t entryIconTextureSide(int_t buttonId)
     if (buttonId == BUTTON_CREATE_WORLD)
         return 1;
     if (buttonId == BUTTON_TUTORIAL)
+        return 1;
+    if (buttonId == BUTTON_IMPORT_WORLD)
         return 1;
     return 2;
 }
@@ -268,8 +274,19 @@ void LegacyPlayGameScreen::rebuildButtons()
         int_t row = 0;
         controlList.push_back(new LegacyGuiButton(BUTTON_CREATE_WORLD, layout.contentX, layout.rowY(row++),
             layout.contentWidth, layout.rowHeight, uiText("Create New World")));
-        controlList.push_back(new LegacyGuiButton(BUTTON_TUTORIAL, layout.contentX, layout.rowY(row++),
-            layout.contentWidth, layout.rowHeight, uiText("Play Tutorial")));
+
+        // Share the second fixed row between the tutorial and the world
+        // importer. Keeping both on one row preserves the number of visible
+        // saves that the Legacy panel had before the importer existed.
+        const int_t fixedGap = 4;
+        const int_t tutorialWidth = std::max<int_t>(1, (layout.contentWidth - fixedGap) / 2);
+        const int_t importWidth = std::max<int_t>(1, layout.contentWidth - tutorialWidth - fixedGap);
+        controlList.push_back(new LegacyGuiButton(BUTTON_TUTORIAL, layout.contentX, layout.rowY(row),
+            tutorialWidth, layout.rowHeight, uiText("Play Tutorial")));
+        controlList.push_back(new LegacyGuiButton(BUTTON_IMPORT_WORLD,
+            layout.contentX + tutorialWidth + fixedGap, layout.rowY(row),
+            importWidth, layout.rowHeight, uiText("Import World")));
+        ++row;
 
         for (int_t i = 0; i < visibleWorldCount; ++i)
         {
@@ -309,7 +326,7 @@ void LegacyPlayGameScreen::closeWorldActions()
         page = saveIndex / std::max<int_t>(1, maxVisibleWorlds());
     rebuildButtons();
     // Put the cursor back on the world row the actions belonged to.
-    const int_t controlIndex = 2 + (saveIndex - firstWorldIndex);
+    const int_t controlIndex = 3 + (saveIndex - firstWorldIndex);
     if (saveIndex >= firstWorldIndex && saveIndex < firstWorldIndex + visibleWorldCount &&
         controlIndex >= 0 && controlIndex < static_cast<int_t>(controlList.size()) &&
         controlList[controlIndex] != nullptr && controlList[controlIndex]->id == BUTTON_WORLD_BASE + saveIndex)
@@ -397,7 +414,7 @@ void LegacyPlayGameScreen::moveSelection(int_t direction)
     {
         ++page;
         rebuildButtons();
-        selectControl(std::min<int_t>(2, static_cast<int_t>(controlList.size()) - 1));
+        selectControl(std::min<int_t>(3, static_cast<int_t>(controlList.size()) - 1));
         mc->sndManager->playSoundFX("random.scroll", 1.0f, 1.0f);
     }
 }
@@ -462,6 +479,11 @@ void LegacyPlayGameScreen::actionPerformed(GuiButton *button)
             tutorialMessage = errorMessage.empty() ? uiText("Could not load Tutorial World") : errorMessage;
             tutorialMessageTicks = 120;
         }
+        return;
+    }
+    if (button->id == BUTTON_IMPORT_WORLD)
+    {
+        mc->displayGuiScreen(new GuiImportWorldList(this));
         return;
     }
     if (button->id == BUTTON_WORLD_ACTION_PLAY)
