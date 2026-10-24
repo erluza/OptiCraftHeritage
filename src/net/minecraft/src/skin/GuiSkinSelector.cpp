@@ -126,13 +126,13 @@ float GuiSkinSelector::getRestRot(int k) const
 {
     switch (k)
     {
-        case 0: return 48.0f;
-        case 1: return 38.0f;
-        case 2: return 25.0f;
+        case 0: return -48.0f;
+        case 1: return -38.0f;
+        case 2: return -25.0f;
         case 3: return 0.0f;
-        case 4: return -25.0f;
-        case 5: return -38.0f;
-        case 6: return -48.0f;
+        case 4: return 25.0f;
+        case 5: return 38.0f;
+        case 6: return 48.0f;
         default: return 0.0f;
     }
 }
@@ -1050,14 +1050,7 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
         drawCenteredString(fontRenderer, p2Title, width / 2, dialogTop - 11, 0x55FFFF);
     }
 
-    // Skin counter
     const int totalSkins = SkinManager::getSkinCountForPack(currentPackIndex);
-    if (totalSkins > 0)
-    {
-        std::string countStr = std::to_string(currentSkinIndex + 1) + " / " + std::to_string(totalSkins);
-        int_t countW = fontRenderer->getStringWidth(countStr);
-        fontRenderer->drawStringWithShadow(countStr, dialogLeft + dialogWidth - countW - 10, dialogTop + 7, 0x888888);
-    }
 
     // 4. 7-Slot Perspective Carousel
     if (totalSkins > 0)
@@ -1066,6 +1059,7 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
         renderEnable(RenderCapability::DepthTest);
         renderDepthFunc(RenderCompare::LessEqual);
         renderEnable(RenderCapability::RescaleNormal);
+        renderDisable(RenderCapability::CullFace);
         renderEnable(RenderCapability::AlphaTest);
         renderAlphaFunc(RenderCompare::Greater, 0.1f);
         renderEnable(RenderCapability::Blend);
@@ -1103,7 +1097,7 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
             float rotDeg = slotRot[k];
             if (k == 3 && std::fabs(scrollOffset) > 0.01f)
             {
-                rotDeg = -scrollOffset * 22.0f;
+                rotDeg = scrollOffset * 22.0f;
             }
 
             // Soft shadow under character feet
@@ -1123,12 +1117,16 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
                 renderColor4f(alpha, alpha, alpha, alpha);
 
                 renderPushMatrix();
-                renderTranslate(slotCenterX, slotGroundY - 1.5f * scale, 50.0f + zOffset);
+                renderTranslate(slotCenterX, slotGroundY, 50.0f + zOffset);
                 renderScale(-scale, scale, scale);
                 renderRotate(180.0f, 0.0f, 0.0f, 1.0f);
-                renderRotate(rotDeg, 0.0f, 1.0f, 0.0f);
+                renderRotate(180.0f + rotDeg, 0.0f, 1.0f, 0.0f);
+                renderScale(-1.0f, -1.0f, 1.0f);
+                renderTranslate(0.0f, -1.5f, 0.0f);
 
+                renderRotate(135.0f, 0.0f, 1.0f, 0.0f);
                 RenderHelper::enableStandardItemLighting();
+                renderRotate(-135.0f, 0.0f, 1.0f, 0.0f);
 
                 const bool isCenter = (k == 3);
                 if (isCenter && currentPose == 1) // Sneak
@@ -1168,6 +1166,7 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
         renderDisable(RenderCapability::DepthTest);
         renderDisable(RenderCapability::Lighting);
         renderDisable(RenderCapability::RescaleNormal);
+        renderEnable(RenderCapability::CullFace);
     }
 
     // 5. Center "Selected" Badge (when center skin matches active player skin)
@@ -1197,6 +1196,13 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
             origin = isEs ? "Skin Personalizada" : "Custom Skin";
         }
         drawCenteredString(fontRenderer, origin, carouselCenterX, nameplateY + (isLowRes ? 15 : 17), 0xAAAAAA);
+
+        if (totalSkins > 0)
+        {
+            std::string countStr = std::to_string(currentSkinIndex + 1) + " / " + std::to_string(totalSkins);
+            int_t countW = fontRenderer->getStringWidth(countStr);
+            drawString(fontRenderer, countStr, nameplateX + nameplateWidth - countW - 8, nameplateY + (isLowRes ? 4 : 5), 0x888888);
+        }
     }
     else
     {
