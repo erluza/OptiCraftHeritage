@@ -161,6 +161,17 @@ bool appendFile(const std::string& path, const void* data, std::size_t length)
     return PlatformStorage::posixAppendFile(normalized, data, length);
 }
 
+bool writeStreaming(const std::string& path,
+                    const std::function<int(void* buffer, std::size_t maxLen)>& readChunk)
+{
+    const std::string normalized = PlatformStorage::normalizeSlashes(path);
+    if (isDisabledPath(normalized))
+        return true;
+    if (isMemoryCardPath(normalized))
+        return Ps2MemoryCardFileSystem::writeStreaming(normalized, readChunk);
+    return PlatformStorage::posixWriteStreaming(normalized, readChunk);
+}
+
 bool readFile(const std::string& path, std::vector<unsigned char>& out)
 {
     const std::string normalized = PlatformStorage::normalizeSlashes(path);

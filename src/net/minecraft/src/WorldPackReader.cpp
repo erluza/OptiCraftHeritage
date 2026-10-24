@@ -313,17 +313,55 @@ bool safeRelativePath(const std::string& path)
     return true;
 }
 
-bool worldRelativePath(const std::string& path)
+bool isWorldPayloadFile(const std::string& path, int saveVersion)
 {
     const std::string lower = lowerAscii(path);
-    if (lower == "level.dat" || lower.rfind("level.dat", 0) == 0)
+
+    // Reject Mac and Windows OS junk
+    if (lower.find(".ds_store") != std::string::npos ||
+        lower.find("__macosx") != std::string::npos ||
+        lower.find("thumbs.db") != std::string::npos ||
+        lower.find("desktop.ini") != std::string::npos)
+        return false;
+
+    // Reject transient session lock (the game creates this fresh on launch)
+    if (lower == "session.lock")
+        return false;
+
+    // Primary world level metadata
+    if (lower == "level.dat" || lower == "level.dat_old")
         return true;
 
+    // In Anvil worlds (19133), omit obsolete McRegion .mcr backups.
+    // Minecraft converted worlds leave .mcr files alongside .mca, wasting dozens of MBs
+    // without ever being loaded by Minecraft 1.2.5.
+    if (saveVersion == 19133)
+    {
+        if (hasSuffixIgnoreCase(lower, ".mcr") || hasSuffixIgnoreCase(lower, ".mcr.old") || lower == "level.dat_mcr")
+            return false;
+    }
+
     const std::size_t slash = lower.find('/');
-    const std::string first = slash == std::string::npos ? lower : lower.substr(0, slash);
-    return first == "region" || first == "dim-1" || first == "dim1" ||
-           first == "data" || first == "players" || first == "stats" ||
-           first == "icons" || first == "advancements";
+    if (slash == std::string::npos)
+        return lower == "icon.png";
+
+    const std::string first = lower.substr(0, slash);
+    if (first == "region" || first == "data" || first == "players" ||
+        first == "stats" || first == "icons" || first == "advancements")
+    {
+        return true;
+    }
+
+    // Dimension directories: DIM-1 (Nether), DIM1 (The End), or custom DIM*
+    if (first.rfind("dim", 0) == 0)
+    {
+        const std::string sub = lower.substr(slash + 1);
+        const std::size_t subSlash = sub.find('/');
+        const std::string second = subSlash == std::string::npos ? sub : sub.substr(0, subSlash);
+        return second == "region" || second == "data";
+    }
+
+    return false;
 }
 
 bool stripRootPrefix(const std::string& path, const std::string& prefix, std::string& outRelative)
@@ -405,42 +443,32 @@ void removeRecursively(const std::string& path)
     PlatformStorage::removeFile(path);
 }
 
-bool extractCurrentEntry(unzFile file, const std::string& destination, uLong expectedSize)
+bool extractCurrentEntry(unzFile file, const std::string& destination, uLong expectedSize, std::string& outError)
 {
     if (unzOpenCurrentFile(file) != UNZ_OK)
     {
         MC_LOG_ERROR("worldimport", "unzOpenCurrentFile failed for '%s'\n", destination.c_str());
+        outError = "Could not open entry in package";
         return false;
     }
 
-    if (expectedSize > 16u * 1024u * 1024u)
-    {
-        MC_LOG_ERROR("worldimport", "Entry '%s' exceeds 16 MB limit (%lu bytes)\n",
-                     destination.c_str(), expectedSize);
-        unzCloseCurrentFile(file);
-        return false;
-    }
+    uLong totalBytesRead = 0;
+    bool streamError = false;
 
-    std::vector<unsigned char> data;
-    if (expectedSize > 0)
-        data.reserve(static_cast<std::size_t>(expectedSize));
-
-    unsigned char buffer[16384];
-    bool ok = true;
-    for (;;)
+    bool ok = PlatformStorage::writeStreaming(destination, [&](void* buffer, std::size_t maxLen) -> int
     {
-        const int count = unzReadCurrentFile(file, buffer, sizeof(buffer));
+        const int count = unzReadCurrentFile(file, buffer, static_cast<unsigned int>(maxLen));
         if (count < 0)
         {
             MC_LOG_ERROR("worldimport", "unzReadCurrentFile failed (code=%d) for '%s'\n",
                          count, destination.c_str());
-            ok = false;
-            break;
+            streamError = true;
+            return -1;
         }
-        if (count == 0)
-            break;
-        data.insert(data.end(), buffer, buffer + count);
-    }
+        if (count > 0)
+            totalBytesRead += static_cast<uLong>(count);
+        return count;
+    });
 
     if (unzCloseCurrentFile(file) != UNZ_OK)
     {
@@ -449,20 +477,18 @@ bool extractCurrentEntry(unzFile file, const std::string& destination, uLong exp
     }
 
     if (!ok)
-        return false;
-
-    if (expectedSize > 0 && static_cast<uLong>(data.size()) != expectedSize)
     {
-        MC_LOG_ERROR("worldimport", "Extracted size mismatch (%zu vs expected %lu) for '%s'\n",
-                     data.size(), expectedSize, destination.c_str());
+        PlatformStorage::removeFile(destination);
+        outError = streamError ? "Decompression failed" : "Write failed (storage or card full)";
         return false;
     }
 
-    if (!PlatformStorage::writeFile(destination, data.data(), data.size()))
+    if (expectedSize > 0 && totalBytesRead != expectedSize)
     {
-        MC_LOG_ERROR("worldimport", "PlatformStorage::writeFile failed (%zu bytes) for '%s'\n",
-                     data.size(), destination.c_str());
+        MC_LOG_ERROR("worldimport", "Extracted size mismatch (%lu vs expected %lu) for '%s'\n",
+                     totalBytesRead, expectedSize, destination.c_str());
         PlatformStorage::removeFile(destination);
+        outError = "Size mismatch";
         return false;
     }
 
@@ -712,7 +738,7 @@ bool readInfo(const std::string& filePath, WorldPackInfo& outInfo)
         std::string relative;
         if (!stripRootPrefix(entry.path, selected.prefix, relative))
             continue;
-        if (!worldRelativePath(relative))
+        if (!isWorldPayloadFile(relative, outInfo.saveVersion))
             continue;
         if (totalBytes > std::numeric_limits<std::uint64_t>::max() - entry.uncompressedSize)
             totalBytes = std::numeric_limits<std::uint64_t>::max();
@@ -847,7 +873,7 @@ bool importTo(const WorldPackInfo& info, const std::string& savesDir,
                 failure = "Package contains an unsafe path.";
                 break;
             }
-            if (!worldRelativePath(relative))
+            if (!isWorldPayloadFile(relative, info.saveVersion))
                 continue;
 
             const std::string destination = PlatformStorage::join(worldDir, relative);
@@ -864,10 +890,12 @@ bool importTo(const WorldPackInfo& info, const std::string& savesDir,
                 failure = "Could not create a world subdirectory.";
                 break;
             }
-            if (!extractCurrentEntry(zip.file, destination, fileInfo.uncompressed_size))
+
+            std::string extractErr;
+            if (!extractCurrentEntry(zip.file, destination, fileInfo.uncompressed_size, extractErr))
             {
                 ok = false;
-                failure = "Could not extract '" + relative + "'.";
+                failure = "Could not extract '" + relative + "': " + extractErr;
                 break;
             }
             if (equalsIgnoreCase(relative, "level.dat"))

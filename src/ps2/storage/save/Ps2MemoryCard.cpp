@@ -200,6 +200,23 @@ bool isFormatted()
     return s_format == MC_FORMATTED || s_result == 0 || s_result == -1;
 }
 
+std::int64_t getFreeBytes()
+{
+    std::lock_guard<std::recursive_mutex> lock(Ps2MemoryCardFileSystem::getMcIoMutex());
+    int type = 0;
+    int freeClusters = 0;
+    int format = 0;
+    int result = -100;
+    if (mcGetInfo(0, 0, &type, &freeClusters, &format) >= 0 && waitResult(&result))
+    {
+        if (result == 0 || result == -1)
+            return static_cast<std::int64_t>(freeClusters) * 1024LL;
+    }
+    if (s_freeClusters > 0)
+        return static_cast<std::int64_t>(s_freeClusters) * 1024LL;
+    return -1;
+}
+
 } // namespace Ps2MemoryCard
 
 #endif // PS2_PLATFORM
