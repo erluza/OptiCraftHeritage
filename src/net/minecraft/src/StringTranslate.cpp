@@ -234,6 +234,7 @@ std::string StringTranslate::translateUi(const std::string &english)
         return translateUi(english.substr(0, english.size() - suffix.size())) + suffix;
     if (currentLanguage.rfind("es_", 0) == 0)
     {
+        if (english == "Change Skin") return "Cambiar aspecto";
         if (english == "Split Screen") return "Pantalla dividida";
         if (english == "Horizontal") return "Horizontal";
         if (english == "Vertical") return "Vertical";

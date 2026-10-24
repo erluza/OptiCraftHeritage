@@ -1,5 +1,3 @@
-#include "net/minecraft/src/ControlIcon.h"
-#include "net/minecraft/src/UiStrings.h"
 #include "GuiSkinSelector.h"
 #include "GuiLoadSkinsMenu.h"
 #include "GuiDownloadSkin.h"
@@ -11,10 +9,14 @@
 #include "StringTranslate.h"
 #include "EntityPlayerSP.h"
 #include "RenderEngine.h"
+#include "RenderHelper.h"
 #include "SoundManager.h"
 #include "Tessellator.h"
+#include "ModelBiped.h"
 #include "platform/RenderAPI.h"
 #include "platform/PlatformCompat.h"
+#include "net/minecraft/src/ControlIcon.h"
+#include "net/minecraft/src/UiStrings.h"
 
 #include "pc/lwjgl/Keyboard.h"
 
@@ -34,17 +36,18 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <vector>
 
 namespace
 {
-constexpr int_t BUTTON_ID_TAB_DEFAULT = 1;
-constexpr int_t BUTTON_ID_TAB_CUSTOM = 2;
-constexpr int_t BUTTON_ID_PREV_SKIN = 3;
-constexpr int_t BUTTON_ID_NEXT_SKIN = 4;
 constexpr int_t BUTTON_ID_PLAYER2 = 10;
 constexpr int_t BUTTON_ID_LOAD_SKINS = 11;
 constexpr int_t BUTTON_ID_DELETE_SKIN = 12;
 constexpr int_t BUTTON_ID_DOWNLOAD_SKIN = 13;
+constexpr int_t BUTTON_ID_POSE = 20;
+
+const char *const poseNamesEn[3] = { "Walk", "Sneak", "Attack" };
+const char *const poseNamesEs[3] = { "Caminar", "Agacharse", "Atacar" };
 
 std::string toUpperString(const std::string &str)
 {
@@ -62,19 +65,24 @@ GuiSkinSelector::GuiSkinSelector(GuiScreen *parent, bool isPlayer2)
     , currentPackIndex(0)
     , currentSkinIndex(0)
     , scrollOffset(0.0f)
+    , currentPose(0)
+    , walkSpeed(0.0f)
+    , walkPos(0.0f)
+    , attackSwing(0.0f)
+    , previewModel(nullptr)
     , dialogLeft(0)
     , dialogTop(0)
     , dialogWidth(0)
     , dialogHeight(0)
-    , leftPanelWidth(0)
-    , rightPanelX(0)
-    , rightPanelWidth(0)
     , carouselCenterX(0)
     , carouselGroundY(0)
+    , nameplateX(0)
     , nameplateY(0)
+    , nameplateWidth(0)
     , nameplateHeight(0)
-    , buttonTabDefault(nullptr)
-    , buttonTabCustom(nullptr)
+    , tabW(0)
+    , tabH(0)
+    , buttonPose(nullptr)
     , buttonPlayer2Skin(nullptr)
     , buttonLoadSkins(nullptr)
     , buttonDownloadSkin(nullptr)
@@ -93,6 +101,70 @@ GuiSkinSelector::GuiSkinSelector(GuiScreen *parent, bool isPlayer2)
     SkinManager::init();
     currentPackIndex = SkinManager::getSelectedPackIndex();
     currentSkinIndex = SkinManager::getSelectedIndex();
+
+    for (int i = 0; i < 7; ++i)
+    {
+        slotRot[i] = getRestRot(i);
+        slotRotFrom[i] = slotRot[i];
+        slotRotTo[i] = slotRot[i];
+        slotAnimFrame[i] = 15;
+    }
+
+    tabX[0] = tabX[1] = tabX[2] = 0;
+    tabY[0] = tabY[1] = tabY[2] = 0;
+
+    previewModel = new ModelBiped(0.0f);
+}
+
+GuiSkinSelector::~GuiSkinSelector()
+{
+    delete previewModel;
+    previewModel = nullptr;
+}
+
+float GuiSkinSelector::getRestRot(int k) const
+{
+    switch (k)
+    {
+        case 0: return 48.0f;
+        case 1: return 38.0f;
+        case 2: return 25.0f;
+        case 3: return 0.0f;
+        case 4: return -25.0f;
+        case 5: return -38.0f;
+        case 6: return -48.0f;
+        default: return 0.0f;
+    }
+}
+
+int GuiSkinSelector::positionIdx(int k) const
+{
+    const int total = SkinManager::getSkinCountForPack(currentPackIndex);
+    if (total <= 0)
+        return -1;
+
+    static const int order[7] = { 3, 4, 2, 5, 1, 6, 0 };
+    int shown[7];
+    int ns = 0;
+    for (int o = 0; o < 7; ++o)
+    {
+        int pos = order[o];
+        int idx = ((currentSkinIndex + pos - 3) % total + total) % total;
+        bool dup = false;
+        for (int j = 0; j < ns; ++j)
+        {
+            if (shown[j] == idx)
+            {
+                dup = true;
+                break;
+            }
+        }
+        if (pos == k)
+            return (dup || total == 0) ? -1 : idx;
+        if (!dup)
+            shown[ns++] = idx;
+    }
+    return -1;
 }
 
 void GuiSkinSelector::initGui()
@@ -148,65 +220,53 @@ void GuiSkinSelector::initGui()
 
     // Dialog layout sizing
     const bool isLowRes = (height <= 240);
-    dialogWidth = std::min<int_t>(width - 16, 384);
-    dialogHeight = isLowRes ? 148 : std::min<int_t>(height - 48, 172);
+    dialogWidth = std::min<int_t>(width - 16, 420);
+    dialogHeight = isLowRes ? 150 : std::min<int_t>(height - 48, 185);
     dialogLeft = (width - dialogWidth) / 2;
     dialogTop = isLowRes ? 6 : 12;
 
-    leftPanelWidth = dialogWidth * 30 / 100;
-    rightPanelX = dialogLeft + leftPanelWidth + 4;
-    rightPanelWidth = dialogWidth - leftPanelWidth - 4;
+    carouselCenterX = width / 2;
+    nameplateHeight = isLowRes ? 26 : 30;
+    nameplateWidth = std::min<int_t>(dialogWidth - 40, 260);
+    nameplateX = carouselCenterX - nameplateWidth / 2;
+    nameplateY = dialogTop + dialogHeight - nameplateHeight - (isLowRes ? 4 : 6);
+    carouselGroundY = nameplateY - 8;
 
-    carouselCenterX = rightPanelX + rightPanelWidth / 2;
-    nameplateHeight = isLowRes ? 17 : 20;
-    nameplateY = dialogTop + dialogHeight - nameplateHeight - (isLowRes ? 5 : 8);
-    carouselGroundY = nameplateY - (isLowRes ? 4 : 6);
+    // Top 3-Pack Tabs
+    tabW = std::min<int_t>(dialogWidth / 3 - 6, 126);
+    tabH = isLowRes ? 16 : 18;
+    tabX[1] = carouselCenterX - tabW / 2;
+    tabX[0] = tabX[1] - tabW - 4;
+    tabX[2] = tabX[1] + tabW + 4;
+    tabY[0] = dialogTop + 6;
+    tabY[1] = dialogTop + 3; // Center tab is elevated
+    tabY[2] = dialogTop + 6;
 
-    // Tabs in left panel (placed below pack cover art)
-    const int_t packBtnX = dialogLeft + 6;
-    const int_t packBtnW = leftPanelWidth - 12;
-    const int_t artSize = std::min<int_t>(leftPanelWidth - 20, isLowRes ? 50 : 60);
-    const int_t artY = dialogTop + (isLowRes ? 6 : 8);
-    const int_t tabY = artY + artSize + (isLowRes ? 6 : 10);
-    const int_t tabH = isLowRes ? 16 : 18;
+    // Bottom action buttons
+    const int_t btnY = dialogTop + dialogHeight + (isLowRes ? 3 : 4);
+    const int_t btnH = isLowRes ? 16 : 18;
 
-    std::string defBase = isEs ? "Skins Originales" : "Default Skins";
-    std::string defLabel = (currentPackIndex == 0) ? ("> " + defBase + " <") : defBase;
-    buttonTabDefault = new GuiButton(BUTTON_ID_TAB_DEFAULT, packBtnX, tabY, packBtnW, tabH, defLabel);
-    controlList.push_back(buttonTabDefault);
+    std::string poseText = isEs ? (std::string("Pose: ") + poseNamesEs[currentPose]) : (std::string("Pose: ") + poseNamesEn[currentPose]);
+    buttonPose = new GuiButton(BUTTON_ID_POSE, 0, btnY, isLowRes ? 68 : 74, btnH, poseText);
 
-    if (SkinManager::getPackCount() > 1)
+    if (currentPackIndex == 1 && !SkinManager::getCustomSkins().empty())
     {
-        std::string customBase = isEs ? "Personalizado" : "Custom";
-        std::string customLabel = customBase + " (" + std::to_string(SkinManager::getSkinCountForPack(1)) + ")";
-        if (currentPackIndex == 1)
-            customLabel = "> " + customLabel + " <";
-        buttonTabCustom = new GuiButton(BUTTON_ID_TAB_CUSTOM, packBtnX, tabY + tabH + (isLowRes ? 3 : 4), packBtnW, tabH, customLabel);
-        controlList.push_back(buttonTabCustom);
+        buttonDeleteSkin = new GuiButton(BUTTON_ID_DELETE_SKIN, 0, btnY, isLowRes ? 58 : 64, btnH, isEs ? "Eliminar" : "Delete");
     }
     else
     {
-        buttonTabCustom = nullptr;
+        buttonDeleteSkin = nullptr;
     }
 
-    // Bottom action buttons - properly sized and placed well above controller HUD
-    const int_t btnY = dialogTop + dialogHeight + (isLowRes ? 3 : 4);
-    const int_t p2BtnWidth = isLowRes ? 118 : 140;
-    const int_t p2BtnHeight = isLowRes ? 16 : 18;
-    const int_t p2BtnX = dialogLeft + dialogWidth - p2BtnWidth;
+    buttonDownloadSkin = new GuiButton(BUTTON_ID_DOWNLOAD_SKIN, 0, btnY, isLowRes ? 68 : 74, btnH, isEs ? "Descargar" : "Download");
+    buttonLoadSkins = new GuiButton(BUTTON_ID_LOAD_SKINS, 0, btnY, isLowRes ? 68 : 74, btnH, isEs ? "Cargar USB" : "Load USB");
 
     if (!isPlayer2Skin)
     {
 #if defined(CTR_PLATFORM)
-        // The dual-screen setup is one player at a time: the 2nd-player skin
-        // picker is a splitscreen concept and hides here (owner call). The
-        // null pointer keeps the screen's P2 paths on their dead branch.
         buttonPlayer2Skin = nullptr;
 #else
-        std::string p2BtnText = isEs ? "Skin 2do Jugador" : "Choose 2nd Player Skin";
-        buttonPlayer2Skin = new GuiButton(BUTTON_ID_PLAYER2, p2BtnX, btnY, p2BtnWidth, p2BtnHeight, p2BtnText);
-        buttonPlayer2Skin->enabled = true;
-        controlList.push_back(buttonPlayer2Skin);
+        buttonPlayer2Skin = new GuiButton(BUTTON_ID_PLAYER2, 0, btnY, isLowRes ? 58 : 64, btnH, isEs ? "Skin P2" : "P2 Skin");
 #endif
     }
     else
@@ -214,28 +274,26 @@ void GuiSkinSelector::initGui()
         buttonPlayer2Skin = nullptr;
     }
 
-    const int_t loadBtnWidth = isLowRes ? 72 : 78;
-    const int_t dlBtnWidth = isLowRes ? 78 : 84;
-    const int_t loadBtnX = (buttonPlayer2Skin != nullptr) ? (p2BtnX - loadBtnWidth - 4) : (dialogLeft + dialogWidth - loadBtnWidth);
-    std::string loadBtnText = isEs ? "Cargar Skins" : "Load Skins";
-    buttonLoadSkins = new GuiButton(BUTTON_ID_LOAD_SKINS, loadBtnX, btnY, loadBtnWidth, p2BtnHeight, loadBtnText);
-    controlList.push_back(buttonLoadSkins);
+    // Lay out bottom row buttons centered
+    std::vector<GuiButton*> rowButtons;
+    rowButtons.push_back(buttonPose);
+    if (buttonDeleteSkin != nullptr) rowButtons.push_back(buttonDeleteSkin);
+    rowButtons.push_back(buttonDownloadSkin);
+    rowButtons.push_back(buttonLoadSkins);
+    if (buttonPlayer2Skin != nullptr) rowButtons.push_back(buttonPlayer2Skin);
 
-    const int_t dlBtnX = loadBtnX - dlBtnWidth - 4;
-    std::string dlBtnText = isEs ? "Descargar" : "Download";
-    buttonDownloadSkin = new GuiButton(BUTTON_ID_DOWNLOAD_SKIN, dlBtnX, btnY, dlBtnWidth, p2BtnHeight, dlBtnText);
-    controlList.push_back(buttonDownloadSkin);
+    int totalButtonsWidth = 0;
+    for (auto *btn : rowButtons)
+        totalButtonsWidth += btn->getButtonWidth() + 4;
+    totalButtonsWidth -= 4;
 
-    if (currentPackIndex == 1 && !SkinManager::getCustomSkins().empty())
+    int curX = carouselCenterX - totalButtonsWidth / 2;
+    for (auto *btn : rowButtons)
     {
-        const int_t delBtnWidth = isLowRes ? 78 : 85;
-        std::string delBtnText = isEs ? "Eliminar Skin" : "Delete Skin";
-        buttonDeleteSkin = new GuiButton(BUTTON_ID_DELETE_SKIN, dialogLeft, btnY, delBtnWidth, p2BtnHeight, delBtnText);
-        controlList.push_back(buttonDeleteSkin);
-    }
-    else
-    {
-        buttonDeleteSkin = nullptr;
+        btn->xPosition = curX;
+        btn->yPosition = btnY;
+        curX += btn->getButtonWidth() + 4;
+        controlList.push_back(btn);
     }
 }
 
@@ -268,10 +326,32 @@ void GuiSkinSelector::switchPack(int newPackIndex)
     currentSkinIndex = 0;
     scrollOffset = 0.0f;
 
+    for (int i = 0; i < 7; ++i)
+    {
+        slotRot[i] = getRestRot(i);
+        slotRotFrom[i] = slotRot[i];
+        slotRotTo[i] = slotRot[i];
+        slotAnimFrame[i] = 15;
+    }
+
     if (mc != nullptr && mc->sndManager != nullptr)
         mc->sndManager->playSoundFX("random.click", 1.0f, 1.1f);
 
     initGui();
+}
+
+void GuiSkinSelector::cyclePose()
+{
+    currentPose = (currentPose + 1) % 3;
+    attackSwing = 0.0f;
+    if (buttonPose != nullptr)
+    {
+        StringTranslate *tr = StringTranslate::getInstance();
+        const bool isEs = (tr != nullptr && tr->getCurrentLanguage().rfind("es_", 0) == 0);
+        buttonPose->displayString = isEs ? (std::string("Pose: ") + poseNamesEs[currentPose]) : (std::string("Pose: ") + poseNamesEn[currentPose]);
+    }
+    if (mc != nullptr && mc->sndManager != nullptr)
+        mc->sndManager->playSoundFX("random.click", 1.0f, 1.2f);
 }
 
 void GuiSkinSelector::deleteCurrentCustomSkin()
@@ -291,7 +371,6 @@ void GuiSkinSelector::deleteCurrentCustomSkin()
     if (mc != nullptr && mc->sndManager != nullptr)
         mc->sndManager->playSoundFX("random.break", 1.0f, 1.0f);
 
-    // If no custom skins are left, return immediately to the main menu as requested
     if (SkinManager::getCustomSkins().empty())
     {
         cancelAndReturn();
@@ -331,7 +410,14 @@ void GuiSkinSelector::handleSpecializedMenuInput()
         return;
     }
 
-    // Triangle: Open Load Skins screen
+    // Square: Cycle Pose
+    if ((pressed & PS2_PAD_SQUARE) != 0)
+    {
+        cyclePose();
+        return;
+    }
+
+    // Triangle: Open Load Skins screen (from USB)
     if ((pressed & PS2_PAD_TRIANGLE) != 0)
     {
         if (mc != nullptr && mc->sndManager != nullptr)
@@ -340,14 +426,16 @@ void GuiSkinSelector::handleSpecializedMenuInput()
         return;
     }
 
-    // Square: Delete current custom skin (when on custom pack)
-    if ((pressed & PS2_PAD_SQUARE) != 0)
+    // Select: Toggle Player 1 / Player 2
+    if ((pressed & PS2_PAD_SELECT) != 0)
     {
-        if (currentPackIndex == 1)
-        {
-            deleteCurrentCustomSkin();
-            return;
-        }
+        if (mc != nullptr && mc->sndManager != nullptr)
+            mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
+        if (!isPlayer2Skin)
+            mc->displayGuiScreen(new GuiSkinSelector(this, true));
+        else
+            cancelAndReturn();
+        return;
     }
 
     // L2 / R2: Switch between skin packs (tabs)
@@ -360,7 +448,7 @@ void GuiSkinSelector::handleSpecializedMenuInput()
         }
     }
 
-    // L1 / R1: Navigate carousel skins (D-Pad disabled for carousel to avoid conflict with pointer)
+    // L1 / R1: Navigate carousel skins
     bool movedLeft = false;
     bool movedRight = false;
 
@@ -416,7 +504,7 @@ void GuiSkinSelector::handleSpecializedMenuInput()
     }
 
 #elif PLATFORM_WII
-    // Wii Classic Controller / GameCube / Wiimote D-Pad
+    // Wii Classic Controller / GameCube / Wiimote
     if ((pad.pressed & (PLATFORM_TEXT_BACK | PLATFORM_TEXT_CLOSE)) != 0)
     {
         cancelAndReturn();
@@ -454,6 +542,33 @@ void GuiSkinSelector::updateScreen()
         if (std::fabs(scrollOffset) < 0.002f)
             scrollOffset = 0.0f;
     }
+
+    // Update slot rotation animations
+    for (int i = 0; i < 7; ++i)
+    {
+        if (slotAnimFrame[i] < 15)
+        {
+            slotAnimFrame[i]++;
+            float progress = static_cast<float>(slotAnimFrame[i]) / 15.0f;
+            progress = progress * progress * (3.0f - 2.0f * progress);
+            slotRot[i] = slotRotFrom[i] + (slotRotTo[i] - slotRotFrom[i]) * progress;
+        }
+    }
+
+    // Pose animations
+    walkSpeed += (0.1f - walkSpeed) * 0.4f;
+    walkPos += walkSpeed * 0.8f;
+
+    if (currentPose == 2) // Attack pose
+    {
+        attackSwing += 0.07f;
+        if (attackSwing >= 1.0f)
+            attackSwing = 0.0f;
+    }
+    else
+    {
+        attackSwing = 0.0f;
+    }
 }
 
 void GuiSkinSelector::keyTyped(char_t c, int_t key)
@@ -469,29 +584,31 @@ void GuiSkinSelector::keyTyped(char_t c, int_t key)
         return;
     }
 
-    // Left arrow or A: Previous skin
     if (key == lwjgl::Keyboard::KEY_LEFT || key == lwjgl::Keyboard::KEY_A)
     {
         prevSkin();
         return;
     }
 
-    // Right arrow or D: Next skin
     if (key == lwjgl::Keyboard::KEY_RIGHT || key == lwjgl::Keyboard::KEY_D)
     {
         nextSkin();
         return;
     }
 
-    // Tab: Switch pack/tab
-    if (key == lwjgl::Keyboard::KEY_TAB)
+    if (key == lwjgl::Keyboard::KEY_TAB || key == lwjgl::Keyboard::KEY_UP || key == lwjgl::Keyboard::KEY_DOWN)
     {
         if (SkinManager::getPackCount() > 1)
             switchPack(1 - currentPackIndex);
         return;
     }
 
-    // Delete: Delete current custom skin
+    if (key == lwjgl::Keyboard::KEY_SPACE || key == lwjgl::Keyboard::KEY_P || key == lwjgl::Keyboard::KEY_X)
+    {
+        cyclePose();
+        return;
+    }
+
     if (key == lwjgl::Keyboard::KEY_DELETE)
     {
         deleteCurrentCustomSkin();
@@ -499,8 +616,6 @@ void GuiSkinSelector::keyTyped(char_t c, int_t key)
     }
 
 #if PLATFORM_3DS
-    // The pad's shoulder pair is this port's pack/tab switch (the hint row
-    // names them); the desktop keeps the Tab binding above.
     if (key == DS_KEY_L || key == DS_KEY_R)
     {
         if (SkinManager::getPackCount() > 1)
@@ -514,12 +629,6 @@ void GuiSkinSelector::keyTyped(char_t c, int_t key)
 
 bool GuiSkinSelector::handleJavaUiNavigationKey(int_t key)
 {
-    // The Java-UI selection ring parks on the tab/load buttons, and on the
-    // consoles the pad's confirm arrives as KEY_RETURN -- without this
-    // override A would "click" whatever button the ring is on instead of
-    // confirming the highlighted skin. RETURN always confirms here, and
-    // LEFT/RIGHT cycle the carousel (the ring has no useful meaning on a
-    // one-axis screen). Every other key keeps the shared behaviour.
     if (isJavaUiKeyboardNavigationEnabled())
     {
         if (key == lwjgl::Keyboard::KEY_RETURN || key == lwjgl::Keyboard::KEY_NUMPADENTER)
@@ -552,6 +661,13 @@ void GuiSkinSelector::nextSkin()
     if (scrollOffset < -1.5f)
         scrollOffset = -1.5f;
 
+    for (int i = 0; i < 7; ++i)
+    {
+        slotRotFrom[i] = slotRot[i];
+        slotRotTo[i] = getRestRot(i);
+        slotAnimFrame[i] = 0;
+    }
+
     if (mc != nullptr && mc->sndManager != nullptr)
         mc->sndManager->playSoundFX("random.click", 1.0f, 1.2f);
 }
@@ -566,6 +682,13 @@ void GuiSkinSelector::prevSkin()
     scrollOffset += 1.0f;
     if (scrollOffset > 1.5f)
         scrollOffset = 1.5f;
+
+    for (int i = 0; i < 7; ++i)
+    {
+        slotRotFrom[i] = slotRot[i];
+        slotRotTo[i] = getRestRot(i);
+        slotAnimFrame[i] = 0;
+    }
 
     if (mc != nullptr && mc->sndManager != nullptr)
         mc->sndManager->playSoundFX("random.click", 1.0f, 1.2f);
@@ -583,6 +706,11 @@ void GuiSkinSelector::selectAndConfirm()
             {
                 mc->gameSettings->selectedSkinP2 = skin->id;
                 mc->gameSettings->saveOptions();
+            }
+            if (mc != nullptr && mc->thePlayer2 != nullptr)
+            {
+                mc->thePlayer2->setEntityTexture(skin->modelPath);
+                mc->thePlayer2->skinUrl = "";
             }
         }
         else
@@ -630,33 +758,58 @@ void GuiSkinSelector::mouseClicked(int_t mouseX, int_t mouseY, int_t button)
             return;
     }
 
+    const int numPacks = SkinManager::getPackCount();
+    if (numPacks > 1)
+    {
+        if (mouseX >= tabX[0] && mouseX <= tabX[0] + tabW &&
+            mouseY >= tabY[0] && mouseY <= tabY[0] + tabH)
+        {
+            switchPack((currentPackIndex - 1 + numPacks) % numPacks);
+            return;
+        }
+
+        if (mouseX >= tabX[2] && mouseX <= tabX[2] + tabW &&
+            mouseY >= tabY[2] && mouseY <= tabY[2] + tabH)
+        {
+            switchPack((currentPackIndex + 1) % numPacks);
+            return;
+        }
+
+        if (mouseX >= tabX[1] && mouseX <= tabX[1] + tabW &&
+            mouseY >= tabY[1] && mouseY <= tabY[1] + tabH + 3)
+        {
+            switchPack((currentPackIndex + 1) % numPacks);
+            return;
+        }
+    }
+
     // Click on nameplate confirms
     if (mouseY >= nameplateY && mouseY <= nameplateY + nameplateHeight &&
-        mouseX >= rightPanelX && mouseX <= rightPanelX + rightPanelWidth)
+        mouseX >= nameplateX && mouseX <= nameplateX + nameplateWidth)
     {
         selectAndConfirm();
         return;
     }
 
     // Click on center character confirms
-    if (mouseX >= carouselCenterX - 25 && mouseX <= carouselCenterX + 25 &&
-        mouseY >= carouselGroundY - 75 && mouseY <= carouselGroundY)
+    if (mouseX >= carouselCenterX - 32 && mouseX <= carouselCenterX + 32 &&
+        mouseY >= carouselGroundY - 80 && mouseY <= carouselGroundY)
     {
         selectAndConfirm();
         return;
     }
 
-    // Click on left skin in carousel advances to left
-    if (mouseX >= carouselCenterX - 85 && mouseX < carouselCenterX - 25 &&
-        mouseY >= carouselGroundY - 65 && mouseY <= carouselGroundY)
+    // Click on left skins in carousel moves to left
+    if (mouseX >= dialogLeft && mouseX < carouselCenterX - 32 &&
+        mouseY >= carouselGroundY - 80 && mouseY <= carouselGroundY)
     {
         prevSkin();
         return;
     }
 
-    // Click on right skin in carousel advances to right
-    if (mouseX > carouselCenterX + 25 && mouseX <= carouselCenterX + 85 &&
-        mouseY >= carouselGroundY - 65 && mouseY <= carouselGroundY)
+    // Click on right skins in carousel moves to right
+    if (mouseX > carouselCenterX + 32 && mouseX <= dialogLeft + dialogWidth &&
+        mouseY >= carouselGroundY - 80 && mouseY <= carouselGroundY)
     {
         nextSkin();
         return;
@@ -668,13 +821,9 @@ void GuiSkinSelector::actionPerformed(GuiButton *button)
     if (!button->enabled)
         return;
 
-    if (button->id == BUTTON_ID_TAB_DEFAULT)
+    if (button->id == BUTTON_ID_POSE)
     {
-        switchPack(0);
-    }
-    else if (button->id == BUTTON_ID_TAB_CUSTOM)
-    {
-        switchPack(1);
+        cyclePose();
     }
     else if (button->id == BUTTON_ID_PLAYER2)
     {
@@ -706,14 +855,14 @@ bool GuiSkinSelector::doesGuiPauseGame()
 }
 
 // ----------------------------------------------------------------------------
-// Custom Visual Drawing Helpers
+// Visual Drawing Helpers
 // ----------------------------------------------------------------------------
 
 void GuiSkinSelector::drawBeveledPanel(int_t left, int_t top, int_t right, int_t bottom, int_t fillColor)
 {
     drawRect(left, top, right, bottom, fillColor);
-    drawRect(left, top, right, top + 1, 0x40FFFFFF);
-    drawRect(left, top, left + 1, bottom, 0x40FFFFFF);
+    drawRect(left, top, right, top + 1, 0x50FFFFFF);
+    drawRect(left, top, left + 1, bottom, 0x50FFFFFF);
     drawRect(left, bottom - 1, right, bottom, 0xFF000000);
     drawRect(right - 1, top, right, bottom, 0xFF000000);
 }
@@ -733,17 +882,18 @@ void GuiSkinSelector::drawFeetShadow(float centerX, float groundY, float radiusX
     renderDisable(RenderCapability::Texture2D);
     renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
 
-    int a = static_cast<int>(alpha * 90.0f);
+    int a = static_cast<int>(alpha * 110.0f);
     if (a < 0) a = 0;
     if (a > 255) a = 255;
     int color = (a << 24) | 0x000000;
 
     int_t x1 = static_cast<int_t>(centerX - radiusX);
     int_t x2 = static_cast<int_t>(centerX + radiusX);
-    int_t y1 = static_cast<int_t>(groundY - radiusY * 0.5f);
-    int_t y2 = static_cast<int_t>(groundY + radiusY * 0.5f);
+    int_t y1 = static_cast<int_t>(groundY - radiusY);
+    int_t y2 = static_cast<int_t>(groundY + radiusY);
 
-    drawRect(x1 + 2, y1, x2 - 2, y2, color);
+    drawRect(x1 + 3, y1, x2 - 3, y2, color);
+    drawRect(x1 + 1, y1 + 1, x2 - 1, y2 - 1, color);
     renderDisable(RenderCapability::Blend);
 }
 
@@ -753,7 +903,6 @@ void GuiSkinSelector::drawSkinFrontPreview(Minecraft *mc, float zLevel, const Sk
     if (skin == nullptr || mc == nullptr || mc->renderEngine == nullptr)
         return;
 
-    // If pre-rendered 16x32 front preview is present, draw single quad
     if (!skin->isCustom && !skin->frontPath.empty())
     {
         int texId = mc->renderEngine->getTexture(skin->frontPath);
@@ -777,7 +926,6 @@ void GuiSkinSelector::drawSkinFrontPreview(Minecraft *mc, float zLevel, const Sk
         }
     }
 
-    // Custom skin (or fallback): Assemble the 2D front character dynamically
     int texId = -1;
     if (!skin->frontPath.empty())
         texId = mc->renderEngine->getTexture(skin->frontPath);
@@ -801,7 +949,6 @@ void GuiSkinSelector::drawSkinFrontPreview(Minecraft *mc, float zLevel, const Sk
     mc->renderEngine->getTextureDimensions(texId, &tw, &th);
     if (th <= 0) th = 32;
 
-    // If the texture loaded is already a 16x32 front preview, draw single quad
     if (tw == 16 && th == 32)
     {
         Tessellator &tess = Tessellator::instance;
@@ -815,7 +962,6 @@ void GuiSkinSelector::drawSkinFrontPreview(Minecraft *mc, float zLevel, const Sk
         return;
     }
 
-    // Assemble standing body parts from standard skin sheet
     const float uScale = 1.0f / 64.0f;
     const float vScale = 1.0f / static_cast<float>(th);
     const float unitW = w / 16.0f;
@@ -831,28 +977,18 @@ void GuiSkinSelector::drawSkinFrontPreview(Minecraft *mc, float zLevel, const Sk
         tess.addVertexWithUV(qx,      qy,      zLevel, su0, sv0);
     };
 
-    // 1. Head front (8,8 to 16,16)
     drawQuad(x + 4.0f * unitW, y, 8.0f * unitW, 8.0f * unitH, 8.0f * uScale, 8.0f * vScale, 16.0f * uScale, 16.0f * vScale);
-
-    // 2. Hat overlay (40,8 to 48,16)
     drawQuad(x + 3.5f * unitW, y - 0.5f * unitH, 9.0f * unitW, 9.0f * unitH, 40.0f * uScale, 8.0f * vScale, 48.0f * uScale, 16.0f * vScale);
-
-    // 3. Torso front (20,20 to 28,32)
     drawQuad(x + 4.0f * unitW, y + 8.0f * unitH, 8.0f * unitW, 12.0f * unitH, 20.0f * uScale, 20.0f * vScale, 28.0f * uScale, 32.0f * vScale);
-
-    // 4. Right Arm front (44,20 to 48,32)
     drawQuad(x, y + 8.0f * unitH, 4.0f * unitW, 12.0f * unitH, 44.0f * uScale, 20.0f * vScale, 48.0f * uScale, 32.0f * vScale);
 
-    // 5. Left Arm front
     if (th == 64)
         drawQuad(x + 12.0f * unitW, y + 8.0f * unitH, 4.0f * unitW, 12.0f * unitH, 36.0f * uScale, 52.0f * vScale, 40.0f * uScale, 64.0f * vScale);
     else
         drawQuad(x + 12.0f * unitW, y + 8.0f * unitH, 4.0f * unitW, 12.0f * unitH, 48.0f * uScale, 20.0f * vScale, 44.0f * uScale, 32.0f * vScale);
 
-    // 6. Right Leg front (4,20 to 8,32)
     drawQuad(x + 4.0f * unitW, y + 20.0f * unitH, 4.0f * unitW, 12.0f * unitH, 4.0f * uScale, 20.0f * vScale, 8.0f * uScale, 32.0f * vScale);
 
-    // 7. Left Leg front
     if (th == 64)
         drawQuad(x + 8.0f * unitW, y + 20.0f * unitH, 4.0f * unitW, 12.0f * unitH, 20.0f * uScale, 52.0f * vScale, 24.0f * uScale, 64.0f * vScale);
     else
@@ -862,11 +998,6 @@ void GuiSkinSelector::drawSkinFrontPreview(Minecraft *mc, float zLevel, const Sk
     renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
-void GuiSkinSelector::drawFrontPreview(const SkinEntry *skin, float x, float y, float w, float h, float alpha)
-{
-    drawSkinFrontPreview(mc, zLevel, skin, x, y, w, h, alpha);
-}
-
 void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 {
     (void)partialTick;
@@ -874,153 +1005,224 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
     // 1. Darkened background
     drawDefaultBackground();
 
-    // 2. Left Panel
-    const int_t leftX1 = dialogLeft;
-    const int_t leftY1 = dialogTop;
-    const int_t leftX2 = dialogLeft + leftPanelWidth;
-    const int_t leftY2 = dialogTop + dialogHeight;
-    drawInsetPanel(leftX1, leftY1, leftX2, leftY2, 0xD0101010);
-
-    // Pack artwork container (square)
-    const bool isLowRes = (height <= 240);
-    const int_t artSize = std::min<int_t>(leftPanelWidth - 20, isLowRes ? 50 : 60);
-    const int_t artX = leftX1 + (leftPanelWidth - artSize) / 2;
-    const int_t artY = leftY1 + (isLowRes ? 6 : 8);
-    drawInsetPanel(artX - 1, artY - 1, artX + artSize + 1, artY + artSize + 1, 0xFF000000);
-
-    // Draw pack cover art
-    if (mc != nullptr && mc->renderEngine != nullptr)
-    {
-        int coverTex = mc->renderEngine->getTexture("/skins/default_pack.png");
-        if (coverTex >= 0)
-        {
-            mc->renderEngine->bindTexture(coverTex);
-            renderEnable(RenderCapability::Texture2D);
-            renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-            Tessellator &tess = Tessellator::instance;
-            tess.startDrawingQuads();
-            tess.addVertexWithUV(artX,           artY + artSize, zLevel, 0.0f, 1.0f);
-            tess.addVertexWithUV(artX + artSize, artY + artSize, zLevel, 1.0f, 1.0f);
-            tess.addVertexWithUV(artX + artSize, artY,           zLevel, 1.0f, 0.0f);
-            tess.addVertexWithUV(artX,           artY,           zLevel, 0.0f, 0.0f);
-            tess.draw();
-        }
-    }
-
-    // 3. Right Panel (Skin Carousel and Details)
-    const int_t rightX1 = rightPanelX;
-    const int_t rightY1 = dialogTop;
-    const int_t rightX2 = rightPanelX + rightPanelWidth;
-    const int_t rightY2 = dialogTop + dialogHeight;
-    drawInsetPanel(rightX1, rightY1, rightX2, rightY2, 0xD0101010);
-
-    // Header bar inside right panel
-    drawRect(rightX1 + 1, rightY1 + 1, rightX2 - 1, rightY1 + 18, 0x80282828);
     StringTranslate *tr = StringTranslate::getInstance();
     const bool isEs = (tr != nullptr && tr->getCurrentLanguage().rfind("es_", 0) == 0);
+    const bool isLowRes = (height <= 240);
+    const float guiScale = std::min<float>(static_cast<float>(width) / 480.0f, static_cast<float>(height) / 272.0f);
 
-    std::string headerName = SkinManager::getPackName(currentPackIndex);
+    // 2. Center frame panel
+    drawInsetPanel(dialogLeft, dialogTop, dialogLeft + dialogWidth, dialogTop + dialogHeight, 0xD0101010);
+
+    // Decorative horizontal bands (console framing)
+    drawRect(dialogLeft + 2, tabY[0] + tabH + 2, dialogLeft + dialogWidth - 2, tabY[0] + tabH + 4, 0x50555555);
+    drawRect(dialogLeft + 2, carouselGroundY + 1, dialogLeft + dialogWidth - 2, carouselGroundY + 3, 0x50555555);
+
+    // 3. 3-Pack Top Navigation Bar
+    const int numPacks = SkinManager::getPackCount();
+    const int prevPack = (currentPackIndex - 1 + numPacks) % numPacks;
+    const int nextPack = (currentPackIndex + 1) % numPacks;
+
+    if (numPacks > 1)
+    {
+        // Left tab (Previous pack)
+        drawInsetPanel(tabX[0], tabY[0], tabX[0] + tabW, tabY[0] + tabH, 0x80222222);
+        std::string prevName = SkinManager::getPackName(prevPack);
+        drawCenteredString(fontRenderer, prevName, tabX[0] + tabW / 2, tabY[0] + 4, 0x888888);
+
+        // Right tab (Next pack)
+        drawInsetPanel(tabX[2], tabY[2], tabX[2] + tabW, tabY[2] + tabH, 0x80222222);
+        std::string nextName = SkinManager::getPackName(nextPack);
+        drawCenteredString(fontRenderer, nextName, tabX[2] + tabW / 2, tabY[2] + 4, 0x888888);
+    }
+
+    // Center tab (Current pack: elevated and highlighted)
+    drawBeveledPanel(tabX[1], tabY[1], tabX[1] + tabW, tabY[1] + tabH + 3, 0xD02E2E2E);
+    std::string currentName = SkinManager::getPackName(currentPackIndex);
     if (isPlayer2Skin)
-        headerName += isEs ? " (Jugador 2)" : " (Player 2)";
-    fontRenderer->drawStringWithShadow(headerName, rightX1 + 10, rightY1 + 5, isPlayer2Skin ? 0x55FFFF : 0xFFFFFF);
+        currentName += isEs ? " (Jugador 2)" : " (Player 2)";
+    const int currentTabCol = isPlayer2Skin ? 0x55FFFF : 0xFFFFAA;
+    drawCenteredString(fontRenderer, currentName, tabX[1] + tabW / 2, tabY[1] + 5, currentTabCol);
 
+    // P2 Title indicator when selecting Player 2
     if (isPlayer2Skin)
     {
         std::string p2Title = isEs ? "[ SELECTOR DE SKIN: JUGADOR 2 ]" : "[ PLAYER 2 SKIN SELECTOR ]";
         drawCenteredString(fontRenderer, p2Title, width / 2, dialogTop - 11, 0x55FFFF);
     }
 
+    // Skin counter
     const int totalSkins = SkinManager::getSkinCountForPack(currentPackIndex);
     if (totalSkins > 0)
     {
         std::string countStr = std::to_string(currentSkinIndex + 1) + " / " + std::to_string(totalSkins);
         int_t countW = fontRenderer->getStringWidth(countStr);
-        fontRenderer->drawStringWithShadow(countStr, rightX2 - countW - 10, rightY1 + 5, 0xAAAAAA);
+        fontRenderer->drawStringWithShadow(countStr, dialogLeft + dialogWidth - countW - 10, dialogTop + 7, 0x888888);
     }
 
-    // 4. Infinite Carousel Area
+    // 4. 7-Slot Perspective Carousel
     if (totalSkins > 0)
     {
-        const float spacing = static_cast<float>(rightPanelWidth) * 0.22f;
+        renderClear(RenderClearMask::Depth);
+        renderEnable(RenderCapability::DepthTest);
+        renderDepthFunc(RenderCompare::LessEqual);
+        renderEnable(RenderCapability::RescaleNormal);
+        renderEnable(RenderCapability::AlphaTest);
+        renderAlphaFunc(RenderCompare::Greater, 0.1f);
+        renderEnable(RenderCapability::Blend);
+        renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
 
-        // Render slots from k = 3 down to -3 (so center skin renders on top of flanking ones)
-        const int slotOrder[] = { -3, 3, -2, 2, -1, 1, 0 };
-        for (int k : slotOrder)
+        static const int drawOrder[7] = { 0, 6, 1, 5, 2, 4, 3 };
+        for (int o = 0; o < 7; ++o)
         {
-            float t = static_cast<float>(k) - scrollOffset;
-            float dist = std::fabs(t);
-            if (dist > 2.6f)
+            int k = drawOrder[o];
+            int skinIdx = positionIdx(k);
+            if (skinIdx < 0)
                 continue;
 
-            int skinIndex = ((currentSkinIndex + k) % totalSkins + totalSkins) % totalSkins;
-            const SkinEntry *skin = SkinManager::getSkin(currentPackIndex, skinIndex);
+            const SkinEntry *skin = SkinManager::getSkin(currentPackIndex, skinIdx);
             if (skin == nullptr)
                 continue;
 
-            // Scale factor based on distance from center
-            const float baseScale = isLowRes ? 2.85f : 3.4f;
-            float scale = baseScale - 0.95f * std::min(dist, 2.0f);
-            if (scale < 1.0f) scale = 1.0f;
+            float t = static_cast<float>(k - 3) - scrollOffset;
+            float absT = std::fabs(t);
+            if (absT > 3.4f)
+                continue;
 
-            float alpha = 1.0f - 0.20f * std::min(dist, 2.0f);
+            const float baseScale = isLowRes ? 32.0f : 38.0f;
+            float scale = baseScale * (1.0f - 0.165f * absT);
+            if (scale < 14.0f) scale = 14.0f;
+
+            float alpha = 1.0f - 0.15f * absT;
             if (alpha < 0.35f) alpha = 0.35f;
 
-            float skinW = 16.0f * scale;
-            float skinH = 32.0f * scale;
-            float skinX = static_cast<float>(carouselCenterX) + t * spacing - skinW * 0.5f;
-            float skinY = static_cast<float>(carouselGroundY) - skinH;
+            float spacing = static_cast<float>(dialogWidth) * 0.185f;
+            float slotCenterX = static_cast<float>(carouselCenterX) + t * spacing;
+            float groundCurve = absT * absT * 2.2f * guiScale;
+            float slotGroundY = static_cast<float>(carouselGroundY) - groundCurve;
 
-            // Draw soft ground shadow
-            drawFeetShadow(static_cast<float>(carouselCenterX) + t * spacing, static_cast<float>(carouselGroundY),
-                           skinW * 0.45f, 4.0f, alpha);
+            float rotDeg = slotRot[k];
+            if (k == 3 && std::fabs(scrollOffset) > 0.01f)
+            {
+                rotDeg = -scrollOffset * 22.0f;
+            }
 
-            // Draw front preview
-            drawFrontPreview(skin, skinX, skinY, skinW, skinH, alpha);
+            // Soft shadow under character feet
+            drawFeetShadow(slotCenterX, slotGroundY, 14.0f * (scale / baseScale), 3.5f * guiScale, alpha);
+
+            float zOffset = (3.5f - absT) * 15.0f;
+
+            int texId = -1;
+            if (!skin->modelPath.empty())
+                texId = mc->renderEngine->getTexture(skin->modelPath);
+            if (texId < 0 && !skin->skinPath.empty())
+                texId = mc->renderEngine->getTexture(skin->skinPath);
+
+            if (texId >= 0 && previewModel != nullptr)
+            {
+                mc->renderEngine->bindTexture(texId);
+                renderColor4f(alpha, alpha, alpha, alpha);
+
+                renderPushMatrix();
+                renderTranslate(slotCenterX, slotGroundY - 1.5f * scale, 50.0f + zOffset);
+                renderScale(-scale, scale, scale);
+                renderRotate(180.0f, 0.0f, 0.0f, 1.0f);
+                renderRotate(rotDeg, 0.0f, 1.0f, 0.0f);
+
+                RenderHelper::enableStandardItemLighting();
+
+                const bool isCenter = (k == 3);
+                if (isCenter && currentPose == 1) // Sneak
+                {
+                    previewModel->isSneak = true;
+                    previewModel->onGround = -9999.0f;
+                    previewModel->render(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0625f);
+                }
+                else if (isCenter && currentPose == 2) // Attack
+                {
+                    previewModel->isSneak = false;
+                    previewModel->onGround = attackSwing;
+                    previewModel->render(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0625f);
+                }
+                else // Walk / Idle
+                {
+                    previewModel->isSneak = false;
+                    previewModel->onGround = -9999.0f;
+                    float s = isCenter ? walkSpeed : walkSpeed * 0.5f;
+                    float p = isCenter ? walkPos : walkPos * 0.5f;
+                    previewModel->render(p, s, 0.0f, 0.0f, 0.0f, 0.0625f);
+                }
+
+                RenderHelper::disableStandardItemLighting();
+                renderPopMatrix();
+                renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+            }
+            else
+            {
+                // Fallback 2D front preview
+                float fw = 16.0f * (scale / 18.0f);
+                float fh = 32.0f * (scale / 18.0f);
+                drawSkinFrontPreview(mc, zLevel + zOffset * 0.01f, skin, slotCenterX - fw * 0.5f, slotGroundY - fh, fw, fh, alpha);
+            }
         }
+
+        renderDisable(RenderCapability::DepthTest);
+        renderDisable(RenderCapability::Lighting);
+        renderDisable(RenderCapability::RescaleNormal);
     }
 
-    // 5. Nameplate banner
-    const int_t npPadding = 8;
-    const int_t npW = rightPanelWidth - npPadding * 2;
-    const int_t npX = rightX1 + npPadding;
-    const int_t npY = nameplateY;
-    drawInsetPanel(npX, npY, npX + npW, npY + nameplateHeight, 0xFF181818);
-
-    const SkinEntry *selectedSkin = SkinManager::getSkin(currentPackIndex, currentSkinIndex);
-    if (selectedSkin != nullptr)
+    // 5. Center "Selected" Badge (when center skin matches active player skin)
+    const SkinEntry *centerSkin = SkinManager::getSkin(currentPackIndex, currentSkinIndex);
+    const std::string activeSkinId = isPlayer2Skin ? SkinManager::getSelectedSkinIdP2() : SkinManager::getSelectedSkinId();
+    if (centerSkin != nullptr && centerSkin->id == activeSkinId)
     {
-        std::string displayName = toUpperString(selectedSkin->name);
-        if (isPlayer2Skin)
-            displayName += " [P2]";
-        drawCenteredString(fontRenderer, displayName, npX + npW / 2, npY + 6, isPlayer2Skin ? 0xAAFFFF : 0xFFFFAA);
+        const int badgeW = 96;
+        const int badgeH = 13;
+        const int badgeX = carouselCenterX - badgeW / 2;
+        const int badgeY = nameplateY - badgeH - 3;
+        drawBeveledPanel(badgeX, badgeY, badgeX + badgeW, badgeY + badgeH, 0xD01C461C);
+        drawCenteredString(fontRenderer, isEs ? "[ SELECCIONADO ]" : "[ SELECTED ]", carouselCenterX, badgeY + 3, 0x55FF55);
     }
 
-    // Keep the upstream skin actions while sharing the platform icon/fallback renderer.
+    // 6. Recessed Nameplate Box
+    drawInsetPanel(nameplateX, nameplateY, nameplateX + nameplateWidth, nameplateY + nameplateHeight, 0xD0121212);
+    if (centerSkin != nullptr)
+    {
+        std::string displayName = toUpperString(centerSkin->name);
+        if (isPlayer2Skin) displayName += " [P2]";
+        drawCenteredString(fontRenderer, displayName, carouselCenterX, nameplateY + (isLowRes ? 4 : 5), isPlayer2Skin ? 0x88FFFF : 0xFFFFFF);
+
+        std::string origin = SkinManager::getPackName(currentPackIndex);
+        if (centerSkin->isCustom)
+        {
+            origin = isEs ? "Skin Personalizada" : "Custom Skin";
+        }
+        drawCenteredString(fontRenderer, origin, carouselCenterX, nameplateY + (isLowRes ? 15 : 17), 0xAAAAAA);
+    }
+    else
+    {
+        std::string noSkins = isEs ? "Sin skins" : "No skins";
+        drawCenteredString(fontRenderer, noSkins, carouselCenterX, nameplateY + (isLowRes ? 8 : 10), 0x888888);
+    }
+
+    // 7. Controller HUD hints
     const int_t footerY = height - (isLowRes ? 11 : 13);
 #if PLATFORM_PS2
-    const std::string buttons[] = {"Cross", "Circle", "Triangle", "Square"};
-    const std::string actions[] = {uiText("Select"), uiText("Back"), uiText("Load"), uiText("Delete")};
-    drawControlHintRow(mc, width, footerY - 14, buttons, actions, currentPackIndex == 1 ? 4 : 3);
+    const std::string buttons[] = {"Cross", "Circle", "Square", "Triangle", "Select"};
+    const std::string actions[] = {uiText("Select"), uiText("Back"), "Pose", uiText("Load"), "P1/P2"};
+    drawControlHintRow(mc, width, footerY - 14, buttons, actions, 5);
     const std::string navigation[] = {"L1/R1", "L2/R2"};
     const std::string navigationActions[] = {uiText("Skin"), uiText("Tab")};
     drawControlHintRow(mc, width, footerY, navigation, navigationActions, 2);
 #elif PLATFORM_WII
-    const std::string buttons[] = {"A", "B", "L/R", "ZL/ZR"};
-    const std::string actions[] = {uiText("Select"), uiText("Back"), uiText("Skin"), uiText("Tab")};
-    drawControlHintRow(mc, width, footerY, buttons, actions, 4);
-#elif PLATFORM_3DS
-    // The pad mapping DsInput installs on this port: A confirms (RETURN
-    // twin), B backs out (ESC twin), the D-Pad cycles the carousel and the
-    // shoulders switch pack -- the actions keyTyped reads above.
-    const std::string buttons[] = {"A", "B", "D-Pad", "L/R"};
-    const std::string actions[] = {uiText("Select"), uiText("Back"), uiText("Skin"), uiText("Tab")};
+    const std::string buttons[] = {"A", "B", "1", "2"};
+    const std::string actions[] = {uiText("Select"), uiText("Back"), "Pose", uiText("Tab")};
     drawControlHintRow(mc, width, footerY, buttons, actions, 4);
 #else
-    const std::string buttons[] = {"Enter", "Esc", "Left/Right", "Tab"};
-    const std::string actions[] = {uiText("Select"), uiText("Back"), uiText("Skin"), uiText("Tab")};
-    drawControlHintRow(mc, width, footerY, buttons, actions, 4);
+    const std::string buttons[] = {"Enter", "Esc", "Space", "Left/Right", "Tab"};
+    const std::string actions[] = {uiText("Select"), uiText("Back"), "Pose", uiText("Skin"), uiText("Tab")};
+    drawControlHintRow(mc, width, footerY, buttons, actions, 5);
 #endif
 
-    // 7. Draw standard GUI controls (buttons, tabs, arrows) AND the software cursor
+    // 8. Draw standard GUI controls (buttons, tabs, cursor)
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }

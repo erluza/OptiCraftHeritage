@@ -14,6 +14,7 @@
 #include "legacy/LegacySceneState.h"
 #include "legacy/LegacyUiAssets.h"
 #include "GuiMainMenu.h"
+#include "skin/GuiSkinSelector.h"
 #include "GuiAchievements.h"
 #include "GuiStats.h"
 #include "StatCollector.h"
@@ -78,6 +79,7 @@ void GuiIngameMenu::initGui()
 		addLegacyButton(7, uiText("Host Options"));
 #endif
 		addLegacyButton(0, uiText("Help & Options"));
+		addLegacyButton(8, uiText("Change Skin"));
 		addLegacyButton(5, uiText("Achievements"));
 		addLegacyButton(6, uiText("Statistics"));
 		addLegacyButton(1, mc->isMultiplayerWorld() ? uiText("Disconnect") : uiText("Save & Quit"));
@@ -92,6 +94,11 @@ void GuiIngameMenu::initGui()
 		controlList[0]->displayString = StatCollector::translateToLocal("menu.disconnect");
 	controlList.push_back(new GuiButton(4, width / 2 - 100, height / 4 + 24 + off, StatCollector::translateToLocal("menu.returnToGame")));
 	controlList.push_back(new GuiButton(0, width / 2 - 100, height / 4 + 96 + off, StatCollector::translateToLocal("menu.options")));
+#if defined(CTR_PLATFORM)
+	controlList.push_back(new GuiButton(8, width / 2 + 2,   height / 4 + 72 + off, 98, 20, uiText("Change Skin")));
+#else
+	controlList.push_back(new GuiButton(8, width / 2 - 100, height / 4 + 72 + off, uiText("Change Skin")));
+#endif
 	controlList.push_back(new GuiButton(5, width / 2 - 100, height / 4 + 48 + off, 98, 20, StatCollector::translateToLocal("gui.achievements")));
 	controlList.push_back(new GuiButton(6, width / 2 + 2,   height / 4 + 48 + off, 98, 20, StatCollector::translateToLocal("gui.stats")));
 #if defined(CTR_PLATFORM)
@@ -195,6 +202,10 @@ void GuiIngameMenu::actionPerformed(GuiButton *button)
 	if (button->id == 7)
 	{
 		mc->displayGuiScreen(new LegacyDebugOptions(this, mc->gameSettings, LegacyOptionsBackgroundMode::PausedWorld));
+	}
+	if (button->id == 8)
+	{
+		mc->displayGuiScreen(new GuiSkinSelector(this));
 	}
 }
 
