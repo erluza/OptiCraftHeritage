@@ -302,6 +302,52 @@ void GuiIngame::renderFpsOverlay(FontRenderer *fontRenderer)
 #endif
 }
 
+
+void GuiIngame::renderCoordinatesOverlay(FontRenderer *fontRenderer)
+{
+	if (fontRenderer == nullptr || mc == nullptr || mc->thePlayer == nullptr)
+		return;
+
+	// Title Safe Area margin for TV displays.
+#if defined(WII_PLATFORM) || defined(PS2_PLATFORM)
+	constexpr int_t safeX = 12;
+	constexpr int_t safeY = 12;
+#else
+	constexpr int_t safeX = 2;
+	constexpr int_t safeY = 2;
+#endif
+
+	constexpr int_t fontHeight = 9;
+
+	int_t startY = safeY;
+	if (mc->gameSettings != nullptr && mc->gameSettings->showFps)
+		startY += fontHeight + 3;
+
+	const int_t posX = MathHelper::floor_double(mc->thePlayer->posX);
+	const int_t posY = MathHelper::floor_double(mc->thePlayer->posY);
+	const int_t posZ = MathHelper::floor_double(mc->thePlayer->posZ);
+
+	const std::string posStr = "Position: " + std::to_string(posX) + ", "
+		+ std::to_string(posY) + ", "
+		+ std::to_string(posZ);
+
+	constexpr int_t padX = 4;
+	constexpr int_t padY = 2;
+	const int_t textWidth = fontRenderer->getStringWidth(posStr);
+	const int_t boxW = textWidth + padX * 2;
+	const int_t boxH = fontHeight + padY * 2;
+
+	drawRect(safeX, startY, safeX + boxW, startY + boxH, 0x70101010);
+
+#ifdef PS2_PLATFORM
+	fontRenderer->drawString(posStr, safeX + padX, startY + padY, 0xffffff);
+#else
+	fontRenderer->beginTextBatch();
+	fontRenderer->drawStringWithShadow(posStr, safeX + padX, startY + padY, 0xffffff);
+	fontRenderer->endTextBatch();
+#endif
+}
+
 void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth)
 {
 	renderPushMatrix();
@@ -1073,6 +1119,8 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 
 	if (mc->gameSettings->showFps && !mc->gameSettings->showDebugInfo)
 		renderFpsOverlay(fr);
+	if (mc->gameSettings->showCoordinates && !mc->gameSettings->showDebugInfo)
+		renderCoordinatesOverlay(fr);
 	if (mc->gameSettings->showDebugInfo)
 		renderDebugOverlay(fr, sw);
 

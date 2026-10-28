@@ -22,6 +22,7 @@ namespace
 enum LegacyDebugButtonId
 {
     BUTTON_SHOW_FPS = 700,
+    BUTTON_SHOW_COORDINATES = 707,
     BUTTON_EXTENDED_INFO = 701,
     BUTTON_AUTO_JUMP = 706,
     BUTTON_SET_DAY = 702,
@@ -38,14 +39,14 @@ constexpr long_t DAY_TIME = 1000LL;
 LegacyDebugOptions::LegacyDebugOptions(GuiScreen *parent, GameSettings *settingsValue,
     LegacyOptionsBackgroundMode backgroundModeValue)
     : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue),
-      showFpsCheckbox(nullptr), extendedInfoCheckbox(nullptr), autoJumpCheckbox(nullptr), keepInventoryCheckbox(nullptr),
+      showFpsCheckbox(nullptr), showCoordinatesCheckbox(nullptr), extendedInfoCheckbox(nullptr), autoJumpCheckbox(nullptr), keepInventoryCheckbox(nullptr),
       setDayButton(nullptr), gameModeButton(nullptr), killEntitiesButton(nullptr), multiplayer(false)
 {
 }
 
 void LegacyDebugOptions::initGui()
 {
-    configureLegacyLayout(8, true, LegacyOptionsLayoutPreset::Compact);
+    configureLegacyLayout(9, true, LegacyOptionsLayoutPreset::Compact);
     const int_t x = legacyLayout.contentX;
     const int_t w = legacyLayout.contentWidth;
     const int_t h = legacyLayout.rowHeight;
@@ -54,15 +55,17 @@ void LegacyDebugOptions::initGui()
 
     showFpsCheckbox = new LegacyOptionCheckbox(BUTTON_SHOW_FPS, x, legacyLayout.rowY(0), w, h,
         uiText("Show FPS"), settings->showFps);
-    extendedInfoCheckbox = new LegacyOptionCheckbox(BUTTON_EXTENDED_INFO, x, legacyLayout.rowY(1), w, h,
+    showCoordinatesCheckbox = new LegacyOptionCheckbox(BUTTON_SHOW_COORDINATES, x, legacyLayout.rowY(1), w, h,
+        uiText("Show Coordinates"), settings->showCoordinates);
+    extendedInfoCheckbox = new LegacyOptionCheckbox(BUTTON_EXTENDED_INFO, x, legacyLayout.rowY(2), w, h,
         uiText("F3 Extended Info"), settings->showDebugInfo);
-    autoJumpCheckbox = new LegacyOptionCheckbox(BUTTON_AUTO_JUMP, x, legacyLayout.rowY(2), w, h,
+    autoJumpCheckbox = new LegacyOptionCheckbox(BUTTON_AUTO_JUMP, x, legacyLayout.rowY(3), w, h,
         uiText("Auto-Jump"), settings->autoJump);
-    setDayButton = new LegacyGuiButton(BUTTON_SET_DAY, x, legacyLayout.rowY(3), w, h, uiText("Set Day"));
-    gameModeButton = new LegacyGuiButton(BUTTON_GAME_MODE, x, legacyLayout.rowY(4), w, h, "");
-    keepInventoryCheckbox = new LegacyOptionCheckbox(BUTTON_KEEP_INVENTORY, x, legacyLayout.rowY(5), w, h,
+    setDayButton = new LegacyGuiButton(BUTTON_SET_DAY, x, legacyLayout.rowY(4), w, h, uiText("Set Day"));
+    gameModeButton = new LegacyGuiButton(BUTTON_GAME_MODE, x, legacyLayout.rowY(5), w, h, "");
+    keepInventoryCheckbox = new LegacyOptionCheckbox(BUTTON_KEEP_INVENTORY, x, legacyLayout.rowY(6), w, h,
         uiText("Keep Inventory"), settings->debugKeepInventory);
-    killEntitiesButton = new LegacyGuiButton(BUTTON_KILL_ENTITIES, x, legacyLayout.rowY(6), w, h, uiText("Kill Entities"));
+    killEntitiesButton = new LegacyGuiButton(BUTTON_KILL_ENTITIES, x, legacyLayout.rowY(7), w, h, uiText("Kill Entities"));
 
     setDayButton->enabled = !multiplayer;
     gameModeButton->enabled = !multiplayer;
@@ -70,13 +73,14 @@ void LegacyDebugOptions::initGui()
     killEntitiesButton->enabled = !multiplayer;
 
     controlList.push_back(showFpsCheckbox);
+    controlList.push_back(showCoordinatesCheckbox);
     controlList.push_back(extendedInfoCheckbox);
     controlList.push_back(autoJumpCheckbox);
     controlList.push_back(setDayButton);
     controlList.push_back(gameModeButton);
     controlList.push_back(keepInventoryCheckbox);
     controlList.push_back(killEntitiesButton);
-    controlList.push_back(new LegacyGuiButton(BUTTON_DONE, x, legacyLayout.rowY(7), w, h, uiText("Done")));
+    controlList.push_back(new LegacyGuiButton(BUTTON_DONE, x, legacyLayout.rowY(8), w, h, uiText("Done")));
 
     syncControls();
 }
@@ -85,6 +89,8 @@ void LegacyDebugOptions::syncControls()
 {
     if (showFpsCheckbox != nullptr)
         showFpsCheckbox->setChecked(settings->showFps);
+    if (showCoordinatesCheckbox != nullptr)
+        showCoordinatesCheckbox->setChecked(settings->showCoordinates);
     if (extendedInfoCheckbox != nullptr)
         extendedInfoCheckbox->setChecked(settings->showDebugInfo);
     if (autoJumpCheckbox != nullptr)
@@ -163,6 +169,11 @@ void LegacyDebugOptions::actionPerformed(GuiButton *button)
     {
     case BUTTON_SHOW_FPS:
         settings->showFps = !settings->showFps;
+        syncControls();
+        return;
+    case BUTTON_SHOW_COORDINATES:
+        settings->showCoordinates = !settings->showCoordinates;
+        settings->saveOptions();
         syncControls();
         return;
     case BUTTON_EXTENDED_INFO:

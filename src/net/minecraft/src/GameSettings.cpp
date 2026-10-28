@@ -138,6 +138,7 @@ void GameSettings::setDefaults()
     thirdPersonView = 0;
     showDebugInfo = false;
     showFps = false;
+    showCoordinates = false;
     debugKeepInventory = false;
     lastServer = "";
     language = "en_US";

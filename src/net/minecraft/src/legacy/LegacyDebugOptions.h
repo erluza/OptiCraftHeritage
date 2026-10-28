@@ -26,6 +26,7 @@ private:
     void killEntities();
 
     LegacyOptionCheckbox *showFpsCheckbox;
+    LegacyOptionCheckbox *showCoordinatesCheckbox;
     LegacyOptionCheckbox *extendedInfoCheckbox;
     LegacyOptionCheckbox *autoJumpCheckbox;
     LegacyOptionCheckbox *keepInventoryCheckbox;

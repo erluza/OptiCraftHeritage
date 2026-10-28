@@ -109,6 +109,7 @@ private:
 	int_t thirdPersonView;
 	bool showDebugInfo;
 	bool showFps;
+	bool showCoordinates;
 	bool debugKeepInventory;
 	std::string lastServer;
 	std::string language;
