@@ -292,19 +292,30 @@ void tick(Minecraft *mc)
     mc->thePlayer = p2;
     mc->objectMouseOver = mc->objectMouseOver2;
 
-    if (pad2.held & PS2_PAD_R2)
+    if (p2->isUsingItem())
     {
-        mc->clickMouse(0, true);
+        if (!(pad2.held & PS2_PAD_L2))
+        {
+            if (mc->playerController != nullptr)
+                mc->playerController->onStoppedUsingItem(p2);
+        }
     }
-    else if (pad2Released & PS2_PAD_R2)
+    else
     {
-        if (mc->playerController != nullptr)
-            mc->playerController->resetBlockRemoving();
-    }
+        if (pad2.held & PS2_PAD_R2)
+        {
+            mc->clickMouse(0, true);
+        }
+        else if (pad2Released & PS2_PAD_R2)
+        {
+            if (mc->playerController != nullptr)
+                mc->playerController->resetBlockRemoving();
+        }
 
-    if (tickPressed & PS2_PAD_L2)
-    {
-        mc->clickMouse(1);
+        if (tickPressed & PS2_PAD_L2)
+        {
+            mc->clickMouse(1);
+        }
     }
 
     if (mc->currentScreen != nullptr)
