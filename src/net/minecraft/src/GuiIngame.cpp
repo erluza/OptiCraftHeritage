@@ -273,12 +273,16 @@ void GuiIngame::renderFpsOverlay(FontRenderer *fontRenderer)
 	if (fontRenderer == nullptr || mc == nullptr)
 		return;
 
-	std::string fpsLine = mc->debug;
-	const std::size_t comma = fpsLine.find(',');
+	std::string fpsValue = mc->debug;
+	const std::size_t comma = fpsValue.find(',');
 	if (comma != std::string::npos)
-		fpsLine.resize(comma);
-	if (fpsLine.empty())
-		fpsLine = "0 fps";
+		fpsValue.resize(comma);
+	const std::size_t suffix = fpsValue.find(" fps");
+	if (suffix != std::string::npos)
+		fpsValue.resize(suffix);
+	if (fpsValue.empty())
+		fpsValue = "0";
+	const std::string fpsLine = "FPS: " + fpsValue;
 
 	// [FIX WII / ISSUE #9] Margen de seguridad para televisores (Title Safe Area).
 	// En televisores analógicos, CRT o convertidores HDMI que aplican overscan, las coordenadas (2, 2)
@@ -290,14 +294,21 @@ void GuiIngame::renderFpsOverlay(FontRenderer *fontRenderer)
 	constexpr int_t safeX = 2;
 	constexpr int_t safeY = 2;
 	#endif
+	constexpr int_t fontHeight = 9;
+	constexpr int_t padX = 4;
+	constexpr int_t padY = 2;
+	const int_t boxW = fontRenderer->getStringWidth(fpsLine) + padX * 2;
+	const int_t boxH = fontHeight + padY * 2;
+
+	drawRect(safeX, safeY, safeX + boxW, safeY + boxH, 0x70101010);
 
 	#ifdef PS2_PLATFORM
-	fontRenderer->drawString(fpsLine, safeX, safeY, 0xe0e0e0);
+	fontRenderer->drawString(fpsLine, safeX + padX, safeY + padY, 0xffffff);
 	#else
 	// One batch for shadow+glyphs (a no-op on display-list backends):
 	// drawStringWithShadow submits two draws per line otherwise.
 	fontRenderer->beginTextBatch();
-	fontRenderer->drawStringWithShadow(fpsLine, safeX, safeY, 0xffffff);
+	fontRenderer->drawStringWithShadow(fpsLine, safeX + padX, safeY + padY, 0xffffff);
 	fontRenderer->endTextBatch();
 	#endif
 }
