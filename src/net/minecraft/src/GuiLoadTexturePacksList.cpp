@@ -9,6 +9,14 @@
 #include "mods/OchPackReader.h"
 #include "platform/Storage.h"
 #include "unzip.h"
+#include "platform/PlatformConfig.h"
+
+#if PLATFORM_PC
+#include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_init.h>
+#endif
 
 #ifdef PS2_PLATFORM
 #include "ps2/storage/assets/Ps2Assets.h"
@@ -19,6 +27,44 @@
 #endif
 
 #include <algorithm>
+#include <memory>
+#include <mutex>
+
+#if PLATFORM_PC
+struct GuiTexturePackDialogState
+{
+    std::mutex mutex;
+    bool complete = false;
+    std::string filePath;
+    std::string error;
+};
+#endif
+
+namespace
+{
+#if PLATFORM_PC
+bool s_texturePackDialogEventsInitialized = false;
+
+void SDLCALL texturePackDialogCallback(void *userdata, const char *const *fileList, int)
+{
+    std::unique_ptr<std::shared_ptr<GuiTexturePackDialogState>> holder(
+        static_cast<std::shared_ptr<GuiTexturePackDialogState> *>(userdata));
+    const std::shared_ptr<GuiTexturePackDialogState> state = *holder;
+    std::lock_guard<std::mutex> lock(state->mutex);
+    state->complete = true;
+    if (fileList == nullptr)
+        state->error = SDL_GetError();
+    else if (fileList[0] != nullptr)
+        state->filePath = fileList[0];
+}
+
+std::string texturePackFileName(const std::string &path)
+{
+    const std::size_t separator = path.find_last_of("/\\");
+    return separator == std::string::npos ? path : path.substr(separator + 1);
+}
+#endif
+}
 
 class GuiSlotLoadTexturePacks : public GuiSlot
 {
@@ -131,6 +177,9 @@ GuiLoadTexturePacksList::GuiLoadTexturePacksList(GuiScreen *parent, Source sourc
         emptyMessage1 = "No texture packs found on USB storage.";
         emptyMessage2 = "Checked: mass:/ and mass:/texturepacks/. Ensure USB is connected.";
     }
+#if PLATFORM_PC
+    screenTitle = "Load Texture Pack";
+#endif
 }
 
 GuiLoadTexturePacksList::~GuiLoadTexturePacksList()
@@ -278,6 +327,13 @@ void GuiLoadTexturePacksList::setSelectedPackIndex(int_t index)
 
 void GuiLoadTexturePacksList::initGui()
 {
+#if PLATFORM_PC
+    delete slotList;
+    slotList = nullptr;
+    controlList.clear();
+    controlList.push_back(new GuiButton(3, width / 2 - 155, height - 32, 150, 20, "Choose File..."));
+    controlList.push_back(new GuiButton(2, width / 2 + 5, height - 32, 150, 20, "Back"));
+#else
     if (!scanned_)
     {
         scanPacks();
@@ -302,12 +358,21 @@ void GuiLoadTexturePacksList::initGui()
     {
         controlList.push_back(new GuiButton(2, width / 2 - 75, height - 36, 150, 20, "Back"));
     }
+#endif
 }
 
 void GuiLoadTexturePacksList::actionPerformed(GuiButton *button)
 {
     if (!button->enabled)
         return;
+
+#if PLATFORM_PC
+    if (button->id == 3)
+    {
+        choosePackFile();
+        return;
+    }
+#endif
 
     if (button->id == 1) // Install Selected
     {
@@ -339,6 +404,9 @@ void GuiLoadTexturePacksList::keyTyped(char_t c, int_t key)
 void GuiLoadTexturePacksList::updateScreen()
 {
     GuiScreen::updateScreen();
+#if PLATFORM_PC
+    pollPackFileDialog();
+#endif
     if (pendingConfirmIndex >= 0 && pendingConfirmIndex < static_cast<int_t>(availablePacks.size()))
     {
         int_t idx = pendingConfirmIndex;
@@ -346,6 +414,107 @@ void GuiLoadTexturePacksList::updateScreen()
         mc->displayGuiScreen(new GuiConfirmTexturePackInstall(this, availablePacks[idx]));
     }
 }
+
+#if PLATFORM_PC
+void GuiLoadTexturePacksList::choosePackFile()
+{
+    if (fileDialogState_ != nullptr)
+        return;
+
+    if (!s_texturePackDialogEventsInitialized)
+    {
+        if (!SDL_InitSubSystem(SDL_INIT_EVENTS))
+        {
+            fileDialogMessage_ = "File picker failed: " + std::string(SDL_GetError());
+            return;
+        }
+        s_texturePackDialogEventsInitialized = true;
+    }
+
+    fileDialogMessage_.clear();
+    fileDialogState_ = std::make_shared<GuiTexturePackDialogState>();
+    auto *callbackState = new std::shared_ptr<GuiTexturePackDialogState>(fileDialogState_);
+    static const SDL_DialogFileFilter filters[] = {
+        {"Texture pack archives", "ochpack;zip"}
+    };
+    const std::string startLocation = mc != nullptr && mc->texturePackList != nullptr
+        ? mc->texturePackList->getTexturePackDir() : std::string();
+    SDL_ShowOpenFileDialog(texturePackDialogCallback, callbackState, nullptr, filters, 1,
+        startLocation.empty() ? nullptr : startLocation.c_str(), false);
+
+    for (GuiButton *control : controlList)
+        if (control->id == 3)
+            control->enabled = false;
+}
+
+void GuiLoadTexturePacksList::pollPackFileDialog()
+{
+    if (fileDialogState_ == nullptr)
+        return;
+
+    SDL_PumpEvents();
+
+    std::string filePath;
+    std::string error;
+    {
+        std::lock_guard<std::mutex> lock(fileDialogState_->mutex);
+        if (!fileDialogState_->complete)
+            return;
+        filePath = fileDialogState_->filePath;
+        error = fileDialogState_->error;
+    }
+    fileDialogState_.reset();
+    for (GuiButton *control : controlList)
+        if (control->id == 3)
+            control->enabled = true;
+
+    if (filePath.empty())
+    {
+        if (!error.empty())
+            fileDialogMessage_ = "File picker failed: " + error;
+        return;
+    }
+
+    TexturePackCandidate candidate;
+    candidate.filePath = filePath;
+    candidate.fileName = texturePackFileName(filePath);
+    std::string lowerName = candidate.fileName;
+    std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
+        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    const bool isOch = lowerName.size() >= 8 && lowerName.substr(lowerName.size() - 8) == ".ochpack";
+    if (isOch)
+    {
+        OchPackInfo info;
+        if (OchPackReader::readInfo(filePath, info))
+        {
+            candidate.name = info.name;
+            candidate.version = info.version;
+            candidate.author = info.author;
+            candidate.description = info.description;
+            candidate.type = info.type;
+        }
+        else
+        {
+            candidate.name = candidate.fileName;
+            candidate.version = "1.0";
+            candidate.description = "Texture Pack (.ochpack)";
+            candidate.type = "texturepack";
+        }
+    }
+    else
+    {
+        candidate.name = candidate.fileName;
+        candidate.version = "1.0";
+        candidate.description = "Texture Pack (.zip)";
+        candidate.type = "texturepack";
+    }
+    candidate.isInstalled = mc != nullptr && mc->texturePackList != nullptr &&
+        mc->texturePackList->isPackInstalled(candidate.fileName);
+
+    fileDialogMessage_.clear();
+    mc->displayGuiScreen(new GuiConfirmTexturePackInstall(this, candidate));
+}
+#endif
 
 void GuiLoadTexturePacksList::handleSpecializedMenuInput()
 {
@@ -368,6 +537,13 @@ void GuiLoadTexturePacksList::drawScreen(int_t mouseX, int_t mouseY, float_t par
     else
     {
         drawDefaultBackground();
+#if PLATFORM_PC
+        drawCenteredString(fontRenderer, "Choose an .ochpack or .zip texture pack to install.",
+            width / 2, 48, 0xAAAAAA);
+        if (!fileDialogMessage_.empty())
+            drawCenteredString(fontRenderer,
+                fontRenderer->trimStringToWidth(fileDialogMessage_, width - 24), width / 2, 66, 0xFF7777);
+#else
         drawCenteredString(fontRenderer, emptyMessage1, width / 2, 45, 0xAAAAAA);
         drawCenteredString(fontRenderer, emptyMessage2, width / 2, 58, 0x777777);
 
@@ -380,10 +556,15 @@ void GuiLoadTexturePacksList::drawScreen(int_t mouseX, int_t mouseY, float_t par
             drawString(fontRenderer, std::string("\xc2\xa7") + "7" + debugLogs[i], 15, logY, 0x888888);
             logY += 10;
         }
+#endif
     }
 
     drawCenteredString(fontRenderer, screenTitle, width / 2, 10, 0xFFFFFF);
+#if PLATFORM_PC
+    drawCenteredString(fontRenderer, std::string("\xc2\xa7") + "7Select a texture pack file from your computer", width / 2, 23, 0x888888);
+#else
     drawCenteredString(fontRenderer, std::string("\xc2\xa7") + "7Select a texture pack to view details and install", width / 2, 23, 0x888888);
+#endif
 
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }

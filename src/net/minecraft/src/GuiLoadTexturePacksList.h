@@ -1,11 +1,13 @@
 #pragma once
 
 #include "GuiScreen.h"
+#include <memory>
 #include <string>
 #include <vector>
 
 class GuiSlotLoadTexturePacks;
 class GuiButton;
+struct GuiTexturePackDialogState;
 
 struct TexturePackCandidate
 {
@@ -48,6 +50,8 @@ public:
 
 private:
     void scanPacks();
+    void choosePackFile();
+    void pollPackFileDialog();
 
     GuiScreen *parentScreen;
     Source loadSource;
@@ -59,6 +63,8 @@ private:
     std::vector<std::string> debugLogs;
     int_t selectedIndex = -1;
     int_t pendingConfirmIndex = -1;
+    std::shared_ptr<GuiTexturePackDialogState> fileDialogState_;
+    std::string fileDialogMessage_;
     bool scanned_ = false;
 
     friend class GuiSlotLoadTexturePacks;
