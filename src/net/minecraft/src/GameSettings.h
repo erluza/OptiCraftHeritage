@@ -68,7 +68,7 @@ private:
 	void syncKeyBindingsToPlatform();
 	int_t legacyGuiScaleRestore;
 
-	public:
+public:
 	static const char *RENDER_DISTANCES[4];
 	static const char *DIFFICULTIES[4];
 	static const char *GUISCALES[4];

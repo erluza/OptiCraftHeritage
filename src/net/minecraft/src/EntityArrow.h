@@ -7,6 +7,7 @@ class World;
 class EntityLiving;
 class EntityPlayer;
 class NBTTagCompound;
+class Vec3D;
 
 // net.minecraft.src.EntityArrow
 class EntityArrow : public Entity
@@ -16,6 +17,7 @@ public:
 	EntityArrow(World *world, double x, double y, double z);
 	EntityArrow(World *world, EntityLiving *shooter);
 	EntityArrow(World *world, EntityLiving *shooter, float velocity);
+	EntityArrow(World *world, EntityLiving *shooter, float velocity, const Vec3D *aimTarget);
 	EntityArrow(World *world, EntityLiving *shooter, EntityLiving *target, float speed, float spread);
 
 	static constexpr int_t CLASS_ID = 8;
@@ -54,6 +56,8 @@ public:
 	EntityLiving *owner;
 
 private:
+	bool setArrowHeadingToTarget(double x, double y, double z, float velocity);
+
 	int_t ticksInGround;
 	int_t ticksInAir;
 	double damage;

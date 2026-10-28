@@ -2,11 +2,13 @@
 
 #include "GuiScreen.h"
 #include "OchPackReader.h"
+#include <memory>
 #include <vector>
 #include <string>
 
 class GuiSlotLoadMods;
 class GuiButton;
+struct GuiLoadModsDialogState;
 
 class GuiLoadModsList : public GuiScreen
 {
@@ -36,6 +38,8 @@ public:
 
 private:
     void scanPacks();
+    void choosePackFile();
+    void pollPackFileDialog();
 
     GuiScreen *parentScreen;
     Source loadSource;
@@ -43,6 +47,8 @@ private:
     std::vector<OchPackInfo> availablePacks;
     int_t selectedIndex = -1;
     int_t pendingConfirmIndex = -1;
+    std::shared_ptr<GuiLoadModsDialogState> fileDialogState_;
+    std::string fileDialogMessage_;
     bool scanned_ = false;
     std::string screenTitle;
     std::string emptyMessage1;

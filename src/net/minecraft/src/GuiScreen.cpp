@@ -265,6 +265,20 @@ bool GuiScreen::isCtrlKeyDown()
 	       lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_RCONTROL);
 }
 
+bool GuiScreen::isTextShortcutKeyDown()
+{
+	#if !defined(PS2_PLATFORM) && !defined(WII_PLATFORM) && !defined(CTR_PLATFORM) && !defined(PLATFORM_PSP) && !PLATFORM_PSP
+	const int modifiers = lwjgl::Keyboard::getEventModifiers();
+	if ((modifiers & lwjgl::Keyboard::EVENT_MOD_CONTROL) != 0)
+		return true;
+#if defined(__APPLE__)
+	if ((modifiers & lwjgl::Keyboard::EVENT_MOD_SUPER) != 0)
+		return true;
+#endif
+	#endif
+	return isCtrlKeyDown();
+}
+
 bool GuiScreen::isShiftKeyDown()
 {
 	return lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_LSHIFT) ||
@@ -437,6 +451,8 @@ void GuiScreen::handleMouseInput()
 	{
 		int_t x = (lwjgl::Mouse::getEventX() * width) / mc->displayWidth;
 		int_t y = height - (lwjgl::Mouse::getEventY() * height) / mc->displayHeight - 1;
+		if (focusedTextField != nullptr)
+			focusedTextField->mouseDragged(x, lwjgl::Mouse::getEventButton());
 		mouseMovedOrUp(x, y, lwjgl::Mouse::getEventButton());
 	}
 }

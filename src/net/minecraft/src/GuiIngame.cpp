@@ -73,24 +73,24 @@
 namespace
 {
 	void appendTexturedModalRect(Tessellator &tessellator, float_t zLevel,
-		int_t x, int_t y, int_t texX, int_t texY, int_t w, int_t h)
+								 int_t x, int_t y, int_t texX, int_t texY, int_t w, int_t h)
 	{
 		constexpr float_t textureScale = 1.0f / 256.0f;
 		tessellator.addVertexWithUV(x, y + h, zLevel,
-			static_cast<float_t>(texX) * textureScale,
-			static_cast<float_t>(texY + h) * textureScale);
+									static_cast<float_t>(texX) * textureScale,
+									static_cast<float_t>(texY + h) * textureScale);
 		tessellator.addVertexWithUV(x + w, y + h, zLevel,
-			static_cast<float_t>(texX + w) * textureScale,
-			static_cast<float_t>(texY + h) * textureScale);
+									static_cast<float_t>(texX + w) * textureScale,
+									static_cast<float_t>(texY + h) * textureScale);
 		tessellator.addVertexWithUV(x + w, y, zLevel,
-			static_cast<float_t>(texX + w) * textureScale,
-			static_cast<float_t>(texY) * textureScale);
+									static_cast<float_t>(texX + w) * textureScale,
+									static_cast<float_t>(texY) * textureScale);
 		tessellator.addVertexWithUV(x, y, zLevel,
-			static_cast<float_t>(texX) * textureScale,
-			static_cast<float_t>(texY) * textureScale);
+									static_cast<float_t>(texX) * textureScale,
+									static_cast<float_t>(texY) * textureScale);
 	}
 
-#if PLATFORM_PC_LEGACY || defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
+	#if PLATFORM_PC_LEGACY || defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
 	PcLegacyHudStatusState makeHudStatusState(Minecraft *mc)
 	{
 		PcLegacyHudStatusState state{};
@@ -105,14 +105,14 @@ namespace
 		state.poisoned = mc->thePlayer->isPotionActive(Potion::poison);
 		state.hungry = mc->thePlayer->isPotionActive(Potion::hunger);
 		state.hardcore = mc->theWorld != nullptr && mc->theWorld->getWorldInfo() != nullptr &&
-			mc->theWorld->getWorldInfo()->isHardcoreModeEnabled();
+		mc->theWorld->getWorldInfo()->isHardcoreModeEnabled();
 		state.flashHearts = (mc->thePlayer->heartsLife / 3) % 2 == 1 && mc->thePlayer->heartsLife >= 10;
 		state.regeneration = mc->thePlayer->isPotionActive(Potion::regeneration);
 		state.xpCap = mc->thePlayer->xpBarCap();
 		state.xpFilled = state.xpCap > 0 ? static_cast<int_t>(mc->thePlayer->experience * 183.0f) : 0;
 		return state;
 	}
-#endif
+	#endif
 
 	void resetOverlayGLState()
 	{
@@ -137,9 +137,9 @@ namespace
 
 	void finishOverlayGLState()
 	{
-#if defined(PS2_PLATFORM)
+		#if defined(PS2_PLATFORM)
 		ps2_draw_2d_flush_pending();
-#endif
+		#endif
 		renderMatrixMode(RenderMatrixMode::Texture);
 		renderLoadIdentity();
 		renderMatrixMode(RenderMatrixMode::ModelView);
@@ -168,12 +168,12 @@ static int_t hsbToRgb(float_t hue, float_t sat, float_t bri)
 		float_t t = bri * (1.0f - (sat * (1.0f - f)));
 		switch ((int)h)
 		{
-		case 0: r = bri; g = t;   b = p;   break;
-		case 1: r = q;   g = bri; b = p;   break;
-		case 2: r = p;   g = bri; b = t;   break;
-		case 3: r = p;   g = q;   b = bri; break;
-		case 4: r = t;   g = p;   b = bri; break;
-		case 5: r = bri; g = p;   b = q;   break;
+			case 0: r = bri; g = t;   b = p;   break;
+			case 1: r = q;   g = bri; b = p;   break;
+			case 2: r = p;   g = bri; b = t;   break;
+			case 3: r = p;   g = q;   b = bri; break;
+			case 4: r = t;   g = p;   b = bri; break;
+			case 5: r = bri; g = p;   b = q;   break;
 		}
 	}
 	int_t ri = (int_t)(r * 255.0f + 0.5f);
@@ -205,48 +205,48 @@ struct Ps2HudCache
 RenderItem *GuiIngame::itemRenderer = new RenderItem();
 
 GuiIngame::GuiIngame(Minecraft *minecraft)
-	: mc(minecraft)
-	, rand(new Random())
-	, field_933_a("")
-	, updateCounter(0)
-	, recordPlaying("")
-	, recordPlayingUpFor(0)
-	, field_22065_l(false)
-	, chatScroll(0)
-	, isScrolled(false)
+: mc(minecraft)
+, rand(new Random())
+, field_933_a("")
+, updateCounter(0)
+, recordPlaying("")
+, recordPlayingUpFor(0)
+, field_22065_l(false)
+, chatScroll(0)
+, isScrolled(false)
 #if PLATFORM_PC_LEGACY
-	, pcLegacyHudDisplayLists(0)
-	, pcLegacyHudWidth(-1)
-	, pcLegacyHudHeight(-1)
-	, pcLegacyHotbarItem(-1)
-	, pcLegacyHotbarValid(false)
-	, pcLegacyCrosshairValid(false)
-	, pcLegacyStatusValid(false)
-	, pcLegacyStatusSignature(0)
+, pcLegacyHudDisplayLists(0)
+, pcLegacyHudWidth(-1)
+, pcLegacyHudHeight(-1)
+, pcLegacyHotbarItem(-1)
+, pcLegacyHotbarValid(false)
+, pcLegacyCrosshairValid(false)
+, pcLegacyStatusValid(false)
+, pcLegacyStatusSignature(0)
 #endif
 #if defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
-	, ps2HudCache(new Ps2HudCache())
+, ps2HudCache(new Ps2HudCache())
 #endif
-	, damageGuiPartialTime(0.0f)
-	, prevVignetteBrightness(1.0f)
+, damageGuiPartialTime(0.0f)
+, prevVignetteBrightness(1.0f)
 {
-#if defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
+	#if defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
 	renderStaticMeshCreate(ps2HudCache->hotbar);
 	renderStaticMeshCreate(ps2HudCache->crosshair);
 	renderStaticMeshCreate(ps2HudCache->status);
-#endif
+	#endif
 }
 
 GuiIngame::~GuiIngame()
 {
-#if PLATFORM_PC_LEGACY
+	#if PLATFORM_PC_LEGACY
 	if (pcLegacyHudDisplayLists != 0)
 	{
 		GLAllocation::deleteDisplayLists(pcLegacyHudDisplayLists);
 		pcLegacyHudDisplayLists = 0;
 	}
-#endif
-#if defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
+	#endif
+	#if defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
 	if (ps2HudCache != nullptr)
 	{
 		renderStaticMeshDestroy(ps2HudCache->hotbar);
@@ -255,14 +255,14 @@ GuiIngame::~GuiIngame()
 		delete ps2HudCache;
 		ps2HudCache = nullptr;
 	}
-#endif
-#if defined(CTR_PLATFORM)
+	#endif
+	#if defined(CTR_PLATFORM)
 	if (ctrHotbarListBase != 0)
 	{
 		renderDeleteDisplayLists(ctrHotbarListBase, 9);
 		ctrHotbarListBase = 0;
 	}
-#endif
+	#endif
 	clearChatMessages();
 	delete rand;
 	rand = nullptr;
@@ -283,23 +283,23 @@ void GuiIngame::renderFpsOverlay(FontRenderer *fontRenderer)
 	// [FIX WII / ISSUE #9] Margen de seguridad para televisores (Title Safe Area).
 	// En televisores analógicos, CRT o convertidores HDMI que aplican overscan, las coordenadas (2, 2)
 	// quedan tapadas por el borde físico de la pantalla. Añadimos un margen seguro de 12px en consolas.
-#if defined(WII_PLATFORM) || defined(PS2_PLATFORM)
+	#if defined(WII_PLATFORM) || defined(PS2_PLATFORM)
 	constexpr int_t safeX = 12;
 	constexpr int_t safeY = 12;
-#else
+	#else
 	constexpr int_t safeX = 2;
 	constexpr int_t safeY = 2;
-#endif
+	#endif
 
-#ifdef PS2_PLATFORM
+	#ifdef PS2_PLATFORM
 	fontRenderer->drawString(fpsLine, safeX, safeY, 0xe0e0e0);
-#else
+	#else
 	// One batch for shadow+glyphs (a no-op on display-list backends):
 	// drawStringWithShadow submits two draws per line otherwise.
 	fontRenderer->beginTextBatch();
 	fontRenderer->drawStringWithShadow(fpsLine, safeX, safeY, 0xffffff);
 	fontRenderer->endTextBatch();
-#endif
+	#endif
 }
 
 
@@ -309,13 +309,13 @@ void GuiIngame::renderCoordinatesOverlay(FontRenderer *fontRenderer)
 		return;
 
 	// Title Safe Area margin for TV displays.
-#if defined(WII_PLATFORM) || defined(PS2_PLATFORM)
+	#if defined(WII_PLATFORM) || defined(PS2_PLATFORM)
 	constexpr int_t safeX = 12;
 	constexpr int_t safeY = 12;
-#else
+	#else
 	constexpr int_t safeX = 2;
 	constexpr int_t safeY = 2;
-#endif
+	#endif
 
 	constexpr int_t fontHeight = 9;
 
@@ -328,8 +328,8 @@ void GuiIngame::renderCoordinatesOverlay(FontRenderer *fontRenderer)
 	const int_t posZ = MathHelper::floor_double(mc->thePlayer->posZ);
 
 	const std::string posStr = "Position: " + std::to_string(posX) + ", "
-		+ std::to_string(posY) + ", "
-		+ std::to_string(posZ);
+	+ std::to_string(posY) + ", "
+	+ std::to_string(posZ);
 
 	constexpr int_t padX = 4;
 	constexpr int_t padY = 2;
@@ -339,13 +339,13 @@ void GuiIngame::renderCoordinatesOverlay(FontRenderer *fontRenderer)
 
 	drawRect(safeX, startY, safeX + boxW, startY + boxH, 0x70101010);
 
-#ifdef PS2_PLATFORM
+	#ifdef PS2_PLATFORM
 	fontRenderer->drawString(posStr, safeX + padX, startY + padY, 0xffffff);
-#else
+	#else
 	fontRenderer->beginTextBatch();
 	fontRenderer->drawStringWithShadow(posStr, safeX + padX, startY + padY, 0xffffff);
 	fontRenderer->endTextBatch();
-#endif
+	#endif
 }
 
 void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth)
@@ -354,7 +354,7 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 	if (Minecraft::hasPaidCheckTime > 0LL)
 		renderTranslate(0.0f, 32.0f, 0.0f);
 
-#ifdef PS2_PLATFORM
+	#ifdef PS2_PLATFORM
 	(void)screenWidth;
 	const int_t color = 0xe0e0e0;
 	fontRenderer->beginTextBatch();
@@ -368,32 +368,32 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 	const long_t usedMemory = runtime.totalMemory() - runtime.freeMemory();
 	char performanceLine[80];
 	std::snprintf(performanceLine, sizeof(performanceLine),
-		"CPU:%d%% GPU:%d%% MEM:%lld/%lldMB",
-		(int_t)(mc->cpuUsagePercent + 0.5f),
-		(int_t)(mc->gpuUsagePercent + 0.5f),
-		(long long)(usedMemory / 1024LL / 1024LL),
-		(long long)(maxMemory / 1024LL / 1024LL));
+				  "CPU:%d%% GPU:%d%% MEM:%lld/%lldMB",
+			   (int_t)(mc->cpuUsagePercent + 0.5f),
+				  (int_t)(mc->gpuUsagePercent + 0.5f),
+				  (long long)(usedMemory / 1024LL / 1024LL),
+				  (long long)(maxMemory / 1024LL / 1024LL));
 	fontRenderer->drawString(performanceLine, 2, 42, color);
 
 	char positionLine[80];
 	std::snprintf(positionLine, sizeof(positionLine), "XYZ: %d %d %d",
-		MathHelper::floor_double(mc->thePlayer->posX),
-		MathHelper::floor_double(mc->thePlayer->posY),
-		MathHelper::floor_double(mc->thePlayer->posZ));
+				  MathHelper::floor_double(mc->thePlayer->posX),
+				  MathHelper::floor_double(mc->thePlayer->posY),
+				  MathHelper::floor_double(mc->thePlayer->posZ));
 	fontRenderer->drawString(positionLine, 2, 52, color);
 	fontRenderer->endTextBatch();
-#else
+	#else
 	// [FIX WII / ISSUE #9] Margen de seguridad contra Overscan en el menú F3 para Nintendo Wii.
 	// Se desplaza la columna izquierda a 12px y el margen derecho a 12px para evitar recortes en la TV.
-#if defined(WII_PLATFORM)
+	#if defined(WII_PLATFORM)
 	constexpr int_t safeLeft = 12;
 	constexpr int_t safeTop = 10;
 	constexpr int_t safeRightMargin = 12;
-#else
+	#else
 	constexpr int_t safeLeft = 2;
 	constexpr int_t safeTop = 2;
 	constexpr int_t safeRightMargin = 2;
-#endif
+	#endif
 
 	// The whole overlay is text-only, so one shared batch covers every line
 	// (no-op on display-list backends; on FONT_IMMEDIATE targets it turns
@@ -405,7 +405,7 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 	fontRenderer->drawStringWithShadow(mc->getDebugLine3(), safeLeft, safeTop + 30, 0xffffff);
 	fontRenderer->drawStringWithShadow(mc->getDebugLine4(), safeLeft, safeTop + 40, 0xffffff);
 	std::string cpuGpuLine = uiText("CPU: ") + std::to_string((int_t)(mc->cpuUsagePercent + 0.5f)) + "% GPU: "
-	    + std::to_string((int_t)(mc->gpuUsagePercent + 0.5f)) + "%";
+	+ std::to_string((int_t)(mc->gpuUsagePercent + 0.5f)) + "%";
 	fontRenderer->drawStringWithShadow(cpuGpuLine, safeLeft, safeTop + 50, 0xffffff);
 	Runtime &runtime = Runtime::getRuntime();
 	long_t maxMemory = runtime.maxMemory();
@@ -413,17 +413,17 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 	long_t freeMemory = runtime.freeMemory();
 	long_t usedMemory = totalMemory - freeMemory;
 	std::string memoryUsed = uiText("Used memory: ") + std::to_string((usedMemory * 100LL) / maxMemory) + "% ("
-	    + std::to_string(usedMemory / 1024LL / 1024LL) + uiText("MB) of ")
-	    + std::to_string(maxMemory / 1024LL / 1024LL) + "MB";
+	+ std::to_string(usedMemory / 1024LL / 1024LL) + uiText("MB) of ")
+	+ std::to_string(maxMemory / 1024LL / 1024LL) + "MB";
 	drawString(fontRenderer, memoryUsed, screenWidth - fontRenderer->getStringWidth(memoryUsed) - safeRightMargin, safeTop, 0xe0e0e0);
 	std::string memoryAllocated = uiText("Allocated memory: ") + std::to_string((totalMemory * 100LL) / maxMemory) + "% ("
-	    + std::to_string(totalMemory / 1024LL / 1024LL) + "MB)";
+	+ std::to_string(totalMemory / 1024LL / 1024LL) + "MB)";
 	drawString(fontRenderer, memoryAllocated, screenWidth - fontRenderer->getStringWidth(memoryAllocated) - safeRightMargin, safeTop + 10, 0xe0e0e0);
 	drawString(fontRenderer, "x: " + std::to_string(mc->thePlayer->posX), safeLeft, safeTop + 62, 0xe0e0e0);
 	drawString(fontRenderer, "y: " + std::to_string(mc->thePlayer->posY), safeLeft, safeTop + 70, 0xe0e0e0);
 	drawString(fontRenderer, "z: " + std::to_string(mc->thePlayer->posZ), safeLeft, safeTop + 78, 0xe0e0e0);
 	drawString(fontRenderer, "f: " + std::to_string(MathHelper::floor_float((mc->thePlayer->rotationYaw * 4.0f) / 360.0f + 0.5f) & 3), safeLeft, safeTop + 86, 0xe0e0e0);
-#if defined(WII_PLATFORM) || defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
+	#if defined(WII_PLATFORM) || defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
 	drawString(fontRenderer, platformInputDebugLine(), safeLeft, safeTop + 94, 0xe0e0e0);
 	// The NET/TCP readout is the 3DS multiplayer's first diagnostic: rd/wr
 	// must both stay 1 (a 0 is a dead network thread -- see NetworkManager's
@@ -435,16 +435,16 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 	{
 		char multiplayerLine[160];
 		std::snprintf(multiplayerLine, sizeof(multiplayerLine),
-			"MP cache:%zu %zuKB ev:%lu pr:%lu pend:%zu E:%zu/%zu/%zu ep:%lu",
-			multiplayerWorld->getDeferredChunkCount(),
-			multiplayerWorld->getDeferredChunkBytes() / 1024u,
-			(unsigned long)multiplayerWorld->getDeferredChunkEvictions(),
-			(unsigned long)multiplayerWorld->getDeferredChunkPromotions(),
-			multiplayerWorld->getDeferredPromotionPendingCount(),
-			multiplayerWorld->getPendingEntitySpawnCount(),
-			multiplayerWorld->getKnownEntityCount(),
-			multiplayerWorld->getLoadedEntityList().size(),
-			(unsigned long)multiplayerWorld->getDeferredEntityChunkPromotions());
+					  "MP cache:%zu %zuKB ev:%lu pr:%lu pend:%zu E:%zu/%zu/%zu ep:%lu",
+				multiplayerWorld->getDeferredChunkCount(),
+					  multiplayerWorld->getDeferredChunkBytes() / 1024u,
+					  (unsigned long)multiplayerWorld->getDeferredChunkEvictions(),
+					  (unsigned long)multiplayerWorld->getDeferredChunkPromotions(),
+					  multiplayerWorld->getDeferredPromotionPendingCount(),
+					  multiplayerWorld->getPendingEntitySpawnCount(),
+					  multiplayerWorld->getKnownEntityCount(),
+					  multiplayerWorld->getLoadedEntityList().size(),
+					  (unsigned long)multiplayerWorld->getDeferredEntityChunkPromotions());
 		drawString(fontRenderer, multiplayerLine, safeLeft, safeTop + 104, 0xe0e0e0);
 
 		EntityClientPlayerMP *multiplayerPlayer = dynamic_cast<EntityClientPlayerMP *>(mc->thePlayer);
@@ -454,28 +454,28 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 		{
 			char packetLine[112];
 			std::snprintf(packetLine, sizeof(packetLine),
-				"NET 50+:%lu 50-:%lu 51:%lu q:%zu/%zuKB rxE:%u",
-				handler->getPreChunkLoadCount(),
-				handler->getPreChunkUnloadCount(),
-				handler->getMapChunkCount(),
-				networkManager->getReadQueuePacketCount(),
-				networkManager->getReadQueueByteLength() / 1024u,
-				networkManager->getReceivedEntityPacketCount());
+						  "NET 50+:%lu 50-:%lu 51:%lu q:%zu/%zuKB rxE:%u",
+				 handler->getPreChunkLoadCount(),
+						  handler->getPreChunkUnloadCount(),
+						  handler->getMapChunkCount(),
+						  networkManager->getReadQueuePacketCount(),
+						  networkManager->getReadQueueByteLength() / 1024u,
+						  networkManager->getReceivedEntityPacketCount());
 			drawString(fontRenderer, packetLine, safeLeft, safeTop + 114, 0xe0e0e0);
 
 			char socketLine[112];
 			std::snprintf(socketLine, sizeof(socketLine),
-				"TCP rx:%zuKB tx:%zuKB rd:%d wr:%d",
-				networkManager->getSocketReceivedByteCount() / 1024u,
-				networkManager->getSocketSentByteCount() / 1024u,
-				networkManager->isReadThreadActive() ? 1 : 0,
-				networkManager->isWriteThreadActive() ? 1 : 0);
+						  "TCP rx:%zuKB tx:%zuKB rd:%d wr:%d",
+				 networkManager->getSocketReceivedByteCount() / 1024u,
+						  networkManager->getSocketSentByteCount() / 1024u,
+						  networkManager->isReadThreadActive() ? 1 : 0,
+						  networkManager->isWriteThreadActive() ? 1 : 0);
 			drawString(fontRenderer, socketLine, safeLeft, safeTop + 124, 0xe0e0e0);
 		}
 	}
-#endif
+	#endif
 	fontRenderer->endTextBatch();
-#endif
+	#endif
 	renderPopMatrix();
 }
 
@@ -493,8 +493,8 @@ void GuiIngame::renderBossHealth()
 	const int_t x = screenWidth / 2 - barWidth / 2;
 	const int_t maxHealth = dragon->getMaxHealth();
 	const int_t filled = maxHealth > 0
-		? static_cast<int_t>(static_cast<float>(dragon->func_41010_ax()) / static_cast<float>(maxHealth) * static_cast<float>(barWidth + 1))
-		: 0;
+	? static_cast<int_t>(static_cast<float>(dragon->func_41010_ax()) / static_cast<float>(maxHealth) * static_cast<float>(barWidth + 1))
+	: 0;
 	constexpr int_t y = 12;
 
 	drawTexturedModalRect(x, y, 0, 74, barWidth, 5);
@@ -510,7 +510,7 @@ void GuiIngame::renderBossHealth()
 
 void GuiIngame::renderPlayerStatusHudGeometry(int_t sw, int_t sh, Tessellator *captureTessellator)
 {
-#if defined(CTR_PLATFORM)
+	#if defined(CTR_PLATFORM)
 	// The whole status cluster emits into ONE batch on this platform: the
 	// old code did startDrawingQuads()/draw() around every single icon,
 	// which is ~60 individual backend submits per frame on the uncached
@@ -522,7 +522,7 @@ void GuiIngame::renderPlayerStatusHudGeometry(int_t sw, int_t sh, Tessellator *c
 	const bool ctrOwnsBatch = captureTessellator == nullptr;
 	if (ctrOwnsBatch)
 		ctrStatusBatch->startDrawingQuads();
-#endif
+	#endif
 	auto emitRect = [&](int_t x, int_t y, int_t texX, int_t texY, int_t w, int_t h)
 	{
 		if (captureTessellator != nullptr)
@@ -533,7 +533,7 @@ void GuiIngame::renderPlayerStatusHudGeometry(int_t sw, int_t sh, Tessellator *c
 		drawTexturedModalRect(x, y, texX, texY, w, h);
 	};
 
-#if defined(CTR_PLATFORM)
+	#if defined(CTR_PLATFORM)
 	// The status glyphs draw larger on this platform: the 9 px icons scaled
 	// to 14 px with the vanilla UVs, appended to the batch above (the
 	// uncached path has icons.png bound by the caller).
@@ -551,13 +551,13 @@ void GuiIngame::renderPlayerStatusHudGeometry(int_t sw, int_t sh, Tessellator *c
 		ctrStatusBatch->addVertexWithUV(x, y, zLevel, u0, v0);
 	};
 	constexpr int_t ICON_PITCH = 14;
-#else
+	#else
 	auto emitIcon = [&](int_t x, int_t y, int_t texX, int_t texY)
 	{
 		emitRect(x, y, texX, texY, 9, 9);
 	};
 	constexpr int_t ICON_PITCH = 8;
-#endif
+	#endif
 
 	bool flashHearts = (mc->thePlayer->heartsLife / 3) % 2 == 1;
 	if (mc->thePlayer->heartsLife < 10)
@@ -568,7 +568,7 @@ void GuiIngame::renderPlayerStatusHudGeometry(int_t sw, int_t sh, Tessellator *c
 	rand->setSeed(static_cast<long_t>(seed));
 	const int_t left = sw / 2 - 91;
 	const int_t right = sw / 2 + 91;
-#if defined(CTR_PLATFORM)
+	#if defined(CTR_PLATFORM)
 	// Dual-screen gameplay, take three (owner calls): the XP strip runs
 	// across the very top of the panel at full width; the hearts sit just
 	// under it on the LEFT and the food bar just under it on the RIGHT,
@@ -587,7 +587,7 @@ void GuiIngame::renderPlayerStatusHudGeometry(int_t sw, int_t sh, Tessellator *c
 	const int_t airY = foodY + 16;
 	(void)left;
 	(void)right;
-#else
+	#else
 	const int_t heartsLeft = left;
 	const int_t foodRight = right;
 	const int_t armorLeft = left;
@@ -597,11 +597,11 @@ void GuiIngame::renderPlayerStatusHudGeometry(int_t sw, int_t sh, Tessellator *c
 	const int_t foodY = healthY;
 	const int_t armorY = healthY - 10;
 	const int_t airY = armorY;
-#endif
+	#endif
 	const int_t xpCap = mc->thePlayer->xpBarCap();
 	if (xpCap > 0)
 	{
-#if defined(CTR_PLATFORM)
+		#if defined(CTR_PLATFORM)
 		// Full-width strip: the 182 px bar texture stretched across the
 		// whole top edge and thickened to 8 px; the fill keeps its
 		// proportional UVs. Appended to the shared status batch.
@@ -620,18 +620,18 @@ void GuiIngame::renderPlayerStatusHudGeometry(int_t sw, int_t sh, Tessellator *c
 			ctrStatusBatch->addVertexWithUV(fillW, xpY, zLevel, fillU, 69.0f * INV);
 			ctrStatusBatch->addVertexWithUV(0, xpY, zLevel, 0.0f, 69.0f * INV);
 		}
-#else
+		#else
 		constexpr int_t XP_BAR_WIDTH = 182;
 		const int_t filled = static_cast<int_t>(mc->thePlayer->experience * static_cast<float_t>(XP_BAR_WIDTH + 1));
 		emitRect(left, xpY, 0, 64, XP_BAR_WIDTH, 5);
 		if (filled > 0)
 			emitRect(left, xpY, 0, 69, filled, 5);
-#endif
+		#endif
 	}
 	const int_t armor = mc->thePlayer->getPlayerArmorValue();
 	const int_t regenerationHeart = mc->thePlayer->isPotionActive(Potion::regeneration) ? updateCounter % 25 : -1;
 	const bool hardcore = mc->theWorld != nullptr && mc->theWorld->getWorldInfo() != nullptr
-		&& mc->theWorld->getWorldInfo()->isHardcoreModeEnabled();
+	&& mc->theWorld->getWorldInfo()->isHardcoreModeEnabled();
 
 	for (int_t index = 0; index < 10; ++index)
 	{
@@ -700,10 +700,10 @@ void GuiIngame::renderPlayerStatusHudGeometry(int_t sw, int_t sh, Tessellator *c
 				emitIcon(ax, airY, 25, 18);
 		}
 	}
-#if defined(CTR_PLATFORM)
+	#if defined(CTR_PLATFORM)
 	if (ctrOwnsBatch)
 		ctrStatusBatch->draw();
-#endif
+	#endif
 }
 
 void GuiIngame::renderPlayerStatusHudUncached(int_t sw, int_t sh)
@@ -729,7 +729,7 @@ void GuiIngame::renderPlayerStatusHudUncached(int_t sw, int_t sh)
 #if PLATFORM_PC_LEGACY
 void GuiIngame::pcLegacyEnsureHudCacheLists(int_t sw, int_t sh)
 {
-#if PC_LEGACY_HUD_DISPLAY_LIST_CACHE
+	#if PC_LEGACY_HUD_DISPLAY_LIST_CACHE
 	if (pcLegacyHudDisplayLists == 0)
 		pcLegacyHudDisplayLists = GLAllocation::generateDisplayLists(3);
 
@@ -741,15 +741,15 @@ void GuiIngame::pcLegacyEnsureHudCacheLists(int_t sw, int_t sh)
 		pcLegacyCrosshairValid = false;
 		pcLegacyStatusValid = false;
 	}
-#else
+	#else
 	(void)sw;
 	(void)sh;
-#endif
+	#endif
 }
 
 void GuiIngame::pcLegacyRenderHotbarFrame(int_t sw, int_t sh, int_t currentItem)
 {
-#if PC_LEGACY_HUD_DISPLAY_LIST_CACHE
+	#if PC_LEGACY_HUD_DISPLAY_LIST_CACHE
 	pcLegacyEnsureHudCacheLists(sw, sh);
 	if (pcLegacyHudDisplayLists != 0)
 	{
@@ -766,7 +766,7 @@ void GuiIngame::pcLegacyRenderHotbarFrame(int_t sw, int_t sh, int_t currentItem)
 		renderCallDisplayList(pcLegacyHudDisplayLists);
 		return;
 	}
-#endif
+	#endif
 	zLevel = -90.0f;
 	drawTexturedModalRect(sw / 2 - 91, sh - 22, 0, 0, 182, 22);
 	drawTexturedModalRect((sw / 2 - 91 - 1) + currentItem * 20, sh - 23, 0, 22, 24, 22);
@@ -774,7 +774,7 @@ void GuiIngame::pcLegacyRenderHotbarFrame(int_t sw, int_t sh, int_t currentItem)
 
 void GuiIngame::pcLegacyRenderCrosshair(int_t sw, int_t sh)
 {
-#if PC_LEGACY_HUD_DISPLAY_LIST_CACHE
+	#if PC_LEGACY_HUD_DISPLAY_LIST_CACHE
 	pcLegacyEnsureHudCacheLists(sw, sh);
 	if (pcLegacyHudDisplayLists != 0)
 	{
@@ -788,13 +788,13 @@ void GuiIngame::pcLegacyRenderCrosshair(int_t sw, int_t sh)
 		renderCallDisplayList(pcLegacyHudDisplayLists + 1);
 		return;
 	}
-#endif
+	#endif
 	drawTexturedModalRect(sw / 2 - 7, sh / 2 - 7, 0, 0, 16, 16);
 }
 
 void GuiIngame::pcLegacyRenderPlayerStatusHud(int_t sw, int_t sh)
 {
-#if PC_LEGACY_HUD_DISPLAY_LIST_CACHE
+	#if PC_LEGACY_HUD_DISPLAY_LIST_CACHE
 	const PcLegacyHudStatusState state = makeHudStatusState(mc);
 
 	if (pcLegacyCanCacheHudStatus(state))
@@ -819,7 +819,7 @@ void GuiIngame::pcLegacyRenderPlayerStatusHud(int_t sw, int_t sh)
 	{
 		pcLegacyStatusValid = false;
 	}
-#endif
+	#endif
 	renderPlayerStatusHudUncached(sw, sh);
 }
 #endif
@@ -837,7 +837,7 @@ void GuiIngame::ps2RenderHotbarFrame(int_t sw, int_t sh, int_t currentItem)
 
 	Ps2HudCache &cache = *ps2HudCache;
 	const bool needsCompile = !cache.hotbarValid || cache.hotbarWidth != sw ||
-		cache.hotbarHeight != sh || cache.hotbarItem != currentItem;
+	cache.hotbarHeight != sh || cache.hotbarItem != currentItem;
 	if (needsCompile)
 	{
 		Tessellator &tessellator = Tessellator::instance;
@@ -845,7 +845,7 @@ void GuiIngame::ps2RenderHotbarFrame(int_t sw, int_t sh, int_t currentItem)
 		tessellator.startDrawingQuads();
 		appendTexturedModalRect(tessellator, zLevel, sw / 2 - 91, sh - 22, 0, 0, 182, 22);
 		appendTexturedModalRect(tessellator, zLevel,
-			(sw / 2 - 91 - 1) + currentItem * 20, sh - 23, 0, 22, 24, 22);
+								(sw / 2 - 91 - 1) + currentItem * 20, sh - 23, 0, 22, 24, 22);
 		cache.hotbarValid = tessellator.finishStaticMesh(cache.hotbar);
 		if (cache.hotbarValid)
 		{
@@ -916,7 +916,7 @@ void GuiIngame::ps2RenderPlayerStatusHud(int_t sw, int_t sh)
 
 	const unsigned long long signature = static_cast<unsigned long long>(pcLegacyHudStatusSignature(state));
 	const bool needsCompile = !cache.statusValid || cache.statusWidth != sw || cache.statusHeight != sh ||
-		cache.statusSignature != signature;
+	cache.statusSignature != signature;
 	if (needsCompile)
 	{
 		Tessellator &tessellator = Tessellator::instance;
@@ -954,7 +954,7 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 	mc->entityRenderer->setupOverlayRendering();
 	resetOverlayGLState();
 
-#if defined(CTR_PLATFORM)
+	#if defined(CTR_PLATFORM)
 	// Dual-screen gameplay: the bottom panel carries the touch layer --
 	// hotbar, coordinates and the inventory/crafting/pause buttons. Only
 	// while no GuiScreen is open: any screen (pause, inventory, chat) owns
@@ -976,7 +976,7 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 		// like the entity-state reset further down does.
 		resetOverlayGLState();
 	}
-#endif
+	#endif
 
 	if (Minecraft::isFancyGraphicsEnabled())
 		renderVignette(mc->thePlayer->getEntityBrightness(partialTick), sw, sh);
@@ -986,7 +986,7 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 		renderPumpkinBlur(sw, sh);
 
 	float_t portalIntensity = mc->thePlayer->prevTimeInPortal
-	    + (mc->thePlayer->timeInPortal - mc->thePlayer->prevTimeInPortal) * partialTick;
+	+ (mc->thePlayer->timeInPortal - mc->thePlayer->prevTimeInPortal) * partialTick;
 	if (!mc->thePlayer->isPotionActive(Potion::confusion) && portalIntensity > 0.0f)
 		renderPortalOverlay(portalIntensity, sw, sh);
 
@@ -1000,12 +1000,12 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 	const bool isSplit = mc->isSplitScreenActive();
 	const int_t hudBottomInset = mc->gameSettings->legacyUI ? legacyHudBottomInset(isSplit) : 0;
 	const int_t hudHeight = sh - hudBottomInset;
-#if PLATFORM_PC_LEGACY
+	#if PLATFORM_PC_LEGACY
 	pcLegacyRenderHotbarFrame(sw, hudHeight, inv->currentItem);
-#elif defined(PS2_PLATFORM)
+	#elif defined(PS2_PLATFORM)
 	ps2RenderHotbarFrame(sw, hudHeight, inv->currentItem);
-#else
-#if !defined(CTR_PLATFORM)
+	#else
+	#if !defined(CTR_PLATFORM)
 	// Dual-screen: the hotbar lives on the touch panel (see
 	// renderGameplayBottomPanel); the top screen keeps only the crosshair
 	// and the status cluster.
@@ -1013,21 +1013,21 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 	drawTexturedModalRect(sw / 2 - 91, hudHeight - 22, 0,  0, 182, 22);
 	drawTexturedModalRect((sw / 2 - 91 - 1) + inv->currentItem * 20, hudHeight - 22 - 1, 0, 22, 24, 22);
 	zLevel = 0.0f;
-#endif
-#endif
+	#endif
+	#endif
 
 	if (!showDebug)
 	{
 		renderBindTexture(mc->renderEngine->getTexture("/gui/icons.png"));
 		renderEnable(RenderCapability::Blend);
 		renderBlendFunc(RenderBlendFactor::OneMinusDstColor, RenderBlendFactor::OneMinusSrcColor);
-#if PLATFORM_PC_LEGACY
+		#if PLATFORM_PC_LEGACY
 		pcLegacyRenderCrosshair(sw, sh);
-#elif defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
+		#elif defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
 		ps2RenderCrosshair(sw, sh);
-#else
+		#else
 		drawTexturedModalRect(sw / 2 - 7, sh / 2 - 7, 0, 0, 16, 16);
-#endif
+		#endif
 		renderEnable(RenderCapability::Blend);
 		renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
 		renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
@@ -1040,35 +1040,35 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 	{
 		renderEnable(RenderCapability::Blend);
 		renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
-#if PLATFORM_PSP
+		#if PLATFORM_PSP
 		renderPlayerStatusHudUncached(sw, hudHeight);
-#elif PLATFORM_PC_LEGACY
+		#elif PLATFORM_PC_LEGACY
 		pcLegacyRenderPlayerStatusHud(sw, hudHeight);
-#elif defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
+		#elif defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
 		ps2RenderPlayerStatusHud(sw, hudHeight);
-#else
+		#else
 		renderPlayerStatusHudUncached(sw, hudHeight);
-#endif
+		#endif
 	}
 
 	renderDisable(RenderCapability::Blend);
 	renderEnable(RenderCapability::RescaleNormal);
-#if PLATFORM_PROFILE_RENDER_PHASES
+	#if PLATFORM_PROFILE_RENDER_PHASES
 	const std::uint32_t cycHudItems = platformProfileRenderPhaseBegin();
-#endif
+	#endif
 	RenderHelper::enableGUIStandardItemLighting();
-#if !defined(CTR_PLATFORM)
+	#if !defined(CTR_PLATFORM)
 	for (int_t l1 = 0; l1 < 9; l1++)
 	{
 		int_t ix = (sw / 2 - 90) + l1 * 20 + 2;
 		int_t iy = hudHeight - 16 - 3;
 		renderInventorySlot(l1, ix, iy, partialTick);
 	}
-#endif
+	#endif
 	RenderHelper::disableStandardItemLighting();
-#if PLATFORM_PROFILE_RENDER_PHASES
+	#if PLATFORM_PROFILE_RENDER_PHASES
 	platformProfileRenderPhaseEnd(cycHudItems, PlatformRenderPhase::HudItems);
-#endif
+	#endif
 	renderDisable(RenderCapability::RescaleNormal);
 	renderDisable(RenderCapability::DepthTest);
 	renderDepthMask(false);
@@ -1092,7 +1092,7 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 	{
 		const std::string level = std::to_string(mc->thePlayer->experienceLevel);
 		const int_t color = 0x80ff20;
-#if defined(CTR_PLATFORM)
+		#if defined(CTR_PLATFORM)
 		// The level number rides the icon row at 2x the font -- the same
 		// size class as the coordinates strip -- keeping vanilla's outline
 		// (the +/-1 local units scale to +/-2 world pixels).
@@ -1106,7 +1106,7 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 		fr->drawString(level, lx, 6 - 1, 0);
 		fr->drawString(level, lx, 6, color);
 		renderPopMatrix();
-#else
+		#else
 		const int_t x = (sw - fr->getStringWidth(level)) / 2;
 		const int_t y = hudHeight - 35;
 		fr->drawString(level, x + 1, y, 0);
@@ -1114,7 +1114,7 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 		fr->drawString(level, x, y + 1, 0);
 		fr->drawString(level, x, y - 1, 0);
 		fr->drawString(level, x, y, color);
-#endif
+		#endif
 	}
 
 	if (mc->gameSettings->showFps && !mc->gameSettings->showDebugInfo)
@@ -1152,9 +1152,9 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 		chatOpen = true;
 	}
 
-#if PLATFORM_PROFILE_RENDER_PHASES
+	#if PLATFORM_PROFILE_RENDER_PHASES
 	const std::uint32_t cycHudText = platformProfileRenderPhaseBegin();
-#endif
+	#endif
 	renderEnable(RenderCapability::Blend);
 	renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
 	renderDisable(RenderCapability::AlphaTest);
@@ -1195,14 +1195,14 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 		if (lineAlpha[i5] <= 0)
 			continue;
 		fr->drawStringWithShadow(chatMessageList[i5 + chatScroll]->message, 2, -i5 * 9,
-			JavaArithmetic::intAdd(0xffffff, JavaArithmetic::intShl(lineAlpha[i5], 24)));
+								 JavaArithmetic::intAdd(0xffffff, JavaArithmetic::intShl(lineAlpha[i5], 24)));
 	}
 	fr->endTextBatch();
 	renderPopMatrix();
 
 	EntityClientPlayerMP *clientPlayer = dynamic_cast<EntityClientPlayerMP *>(mc->thePlayer);
 	if (clientPlayer != nullptr && mc->gameSettings->keyBindPlayerList != nullptr &&
-	    mc->gameSettings->keyBindPlayerList->pressed && clientPlayer->sendQueue != nullptr)
+		mc->gameSettings->keyBindPlayerList->pressed && clientPlayer->sendQueue != nullptr)
 	{
 		NetClientHandler *handler = clientPlayer->sendQueue;
 		const std::vector<GuiPlayerInfo *> &players = handler->getPlayerNames();
@@ -1240,8 +1240,8 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 			if (players[index] == nullptr)
 				continue;
 			fr->drawStringWithShadow(players[index]->name,
-				left + (index % columns) * columnWidth,
-				top + (index / columns) * 9, 0xffffff);
+									 left + (index % columns) * columnWidth,
+									 top + (index / columns) * 9, 0xffffff);
 		}
 		fr->endTextBatch();
 
@@ -1261,15 +1261,15 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 
 			zLevel += 100.0f;
 			drawTexturedModalRect(left + (index % columns) * columnWidth + columnWidth - 12,
-				top + (index / columns) * 9, 0, 176 + pingIcon * 8, 10, 8);
+								  top + (index / columns) * 9, 0, 176 + pingIcon * 8, 10, 8);
 			zLevel -= 100.0f;
 		}
 	}
 
-#if PLATFORM_PROFILE_RENDER_PHASES
+	#if PLATFORM_PROFILE_RENDER_PHASES
 	platformProfileRenderPhaseEnd(cycHudText, PlatformRenderPhase::HudText);
 	const std::uint32_t cycHudHints = platformProfileRenderPhaseBegin();
-#endif
+	#endif
 	zLevel = 0.0f;
 	renderDisable(RenderCapability::DepthTest);
 	renderDepthMask(false);
@@ -1280,9 +1280,9 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 	LegacyControlTooltipHud::render(mc, sw, sh);
 	if (!mc->isSplitScreenActive())
 		LegacyTipHud::render(mc, sw, sh);
-#if PLATFORM_PROFILE_RENDER_PHASES
+	#if PLATFORM_PROFILE_RENDER_PHASES
 	platformProfileRenderPhaseEnd(cycHudHints, PlatformRenderPhase::HudHints);
-#endif
+	#endif
 	ModManager::getInstance().onRenderGameOverlay(this, sw, sh, partialTick);
 	finishOverlayGLState();
 }
@@ -1296,11 +1296,11 @@ void GuiIngame::renderGameplayBottomPanel(float_t partialTick)
 	// screen directly, in its 2x2 inventory mode, under exactly the
 	// conditions Minecraft's own key handler uses.
 	if (platformConsumeTouchCraftRequest() && mc->gameSettings != nullptr &&
-	    mc->gameSettings->legacyCrafting && mc->gameSettings->legacyUI &&
-	    mc->playerController != nullptr && !mc->playerController->isInCreativeMode())
+		mc->gameSettings->legacyCrafting && mc->gameSettings->legacyUI &&
+		mc->playerController != nullptr && !mc->playerController->isInCreativeMode())
 	{
 		mc->displayGuiScreen(new LegacyCraftingScreen(mc->thePlayer->inventory,
-			mc->theWorld, 0, 0, 0, true, mc->thePlayer));
+													  mc->theWorld, 0, 0, 0, true, mc->thePlayer));
 		return;
 	}
 
@@ -1329,7 +1329,7 @@ void GuiIngame::renderGameplayBottomPanel(float_t partialTick)
 	if (platformConsumeTouchPadTap())
 	{
 		const bool targetsBlock = mc->objectMouseOver != nullptr &&
-			mc->objectMouseOver->entityHit == nullptr;
+		mc->objectMouseOver->entityHit == nullptr;
 		const int_t tapButton = targetsBlock ? 1 : 0;
 		lwjgl::Mouse::detail::pushButton(tapButton, true, 0, 0);
 		lwjgl::Mouse::detail::pushButton(tapButton, false, 0, 0);
@@ -1353,13 +1353,13 @@ void GuiIngame::renderGameplayBottomPanel(float_t partialTick)
 		bgTess->startDrawingQuads();
 		bgTess->setColorOpaque_I(0x404040);
 		bgTess->addVertexWithUV(0, static_cast<float_t>(touchHud::PANEL_HEIGHT), 0.0f, 0.0f,
-			static_cast<float_t>(touchHud::PANEL_HEIGHT) / BG_TILE);
+								static_cast<float_t>(touchHud::PANEL_HEIGHT) / BG_TILE);
 		bgTess->addVertexWithUV(static_cast<float_t>(touchHud::PANEL_WIDTH),
-			static_cast<float_t>(touchHud::PANEL_HEIGHT), 0.0f,
-			static_cast<float_t>(touchHud::PANEL_WIDTH) / BG_TILE,
-			static_cast<float_t>(touchHud::PANEL_HEIGHT) / BG_TILE);
+								static_cast<float_t>(touchHud::PANEL_HEIGHT), 0.0f,
+								static_cast<float_t>(touchHud::PANEL_WIDTH) / BG_TILE,
+								static_cast<float_t>(touchHud::PANEL_HEIGHT) / BG_TILE);
 		bgTess->addVertexWithUV(static_cast<float_t>(touchHud::PANEL_WIDTH), 0.0f, 0.0f,
-			static_cast<float_t>(touchHud::PANEL_WIDTH) / BG_TILE, 0.0f);
+								static_cast<float_t>(touchHud::PANEL_WIDTH) / BG_TILE, 0.0f);
 		bgTess->addVertexWithUV(0, 0.0f, 0.0f, 0.0f, 0.0f);
 		bgTess->draw();
 	}
@@ -1397,11 +1397,11 @@ void GuiIngame::renderGameplayBottomPanel(float_t partialTick)
 	if (mc->gameSettings == nullptr || mc->gameSettings->touchCoords)
 	{
 		const std::string coords = "X:"
-			+ std::to_string(MathHelper::floor_double(mc->thePlayer->posX)) + " Y:"
-			+ std::to_string(MathHelper::floor_double(mc->thePlayer->posY)) + " Z:"
-			+ std::to_string(MathHelper::floor_double(mc->thePlayer->posZ));
+		+ std::to_string(MathHelper::floor_double(mc->thePlayer->posX)) + " Y:"
+		+ std::to_string(MathHelper::floor_double(mc->thePlayer->posY)) + " Z:"
+		+ std::to_string(MathHelper::floor_double(mc->thePlayer->posZ));
 		drawRect(0, touchHud::COORDS_BAR_TOP, touchHud::PANEL_WIDTH, touchHud::COORDS_BAR_BOTTOM,
-			static_cast<int_t>(0x88000000u));
+				 static_cast<int_t>(0x88000000u));
 		const int_t textX = (touchHud::PANEL_WIDTH - mc->fontRenderer->getStringWidth(coords) * 2) / 2;
 		renderPushMatrix();
 		renderTranslate(static_cast<float_t>(textX), static_cast<float_t>(touchHud::COORDS_TEXT_Y), 0.0f);
@@ -1427,7 +1427,7 @@ void GuiIngame::renderGameplayBottomPanel(float_t partialTick)
 		const float_t mapScale = static_cast<float_t>(touchHud::MINIMAP_SIZE) / 64.0f;
 		renderPushMatrix();
 		renderTranslate(static_cast<float_t>(touchHud::minimapX()),
-			static_cast<float_t>(touchHud::MINIMAP_Y) - 6.0f * mapScale, 0.0f);
+						static_cast<float_t>(touchHud::MINIMAP_Y) - 6.0f * mapScale, 0.0f);
 		renderScale(mapScale, mapScale, 1.0f);
 		minimap.render(this, 70, touchHud::PANEL_HEIGHT, partialTick);
 		renderPopMatrix();
@@ -1440,7 +1440,7 @@ void GuiIngame::renderGameplayBottomPanel(float_t partialTick)
 	{
 		const int_t slotW = touchHud::HOTBAR_W / touchHud::HOTBAR_SLOTS;
 		renderTouchHotbarSlot(slot, touchHud::HOTBAR_X + slot * slotW + (slotW - 16) / 2,
-			touchHud::HOTBAR_Y + (touchHud::HOTBAR_H - 16) / 2, partialTick);
+							  touchHud::HOTBAR_Y + (touchHud::HOTBAR_H - 16) / 2, partialTick);
 	}
 	RenderHelper::disableStandardItemLighting();
 
@@ -1511,10 +1511,10 @@ void GuiIngame::drawTouchHudButton(int_t y, const char *iconTexture, int_t iconT
 	// columns move together.
 	const int_t bx = touchHud::buttonX();
 	drawRect(bx, y, bx + touchHud::BUTTON_W, y + touchHud::BUTTON_H,
-		static_cast<int_t>(0xB0000000u));
+			 static_cast<int_t>(0xB0000000u));
 	drawRect(bx, y, bx + touchHud::BUTTON_W, y + 1, 0x80ffffff);
 	drawRect(bx, y + touchHud::BUTTON_H - 1,
-		bx + touchHud::BUTTON_W, y + touchHud::BUTTON_H, 0x80000000);
+			 bx + touchHud::BUTTON_W, y + touchHud::BUTTON_H, 0x80000000);
 
 	const int_t iconX = bx + (touchHud::BUTTON_W - 24) / 2;
 	const int_t iconY = y + (touchHud::BUTTON_H - 24) / 2;
@@ -1545,7 +1545,7 @@ void GuiIngame::drawTouchHudButton(int_t y, const char *iconTexture, int_t iconT
 	// from /item/chest.png instead: pack-proof (the sheet always exists,
 	// incl. the vanilla fallback) and no tile-entity render on the HUD pass.
 	if (iconTile == 27 && iconTexture != nullptr &&
-	    std::strcmp(iconTexture, "/terrain.png") == 0)
+		std::strcmp(iconTexture, "/terrain.png") == 0)
 	{
 		renderTouchChestIcon(iconX, iconY);
 		return;
@@ -1651,7 +1651,7 @@ void GuiIngame::renderTouchHotbarSlot(int_t slot, int_t x, int_t y, float_t part
 	// (RenderItem::renderGuiItemGlint) -- both must draw every frame, so
 	// they bypass the list cache entirely.
 	const bool dynamic = stack != nullptr &&
-		((static_cast<float_t>(stack->animationsToGo) - partialTick) > 0.0f || stack->hasEffect());
+	((static_cast<float_t>(stack->animationsToGo) - partialTick) > 0.0f || stack->hasEffect());
 
 	if (ctrHotbarListBase == 0)
 		ctrHotbarListBase = renderGenerateDisplayLists(9);
@@ -1755,7 +1755,7 @@ void GuiIngame::addChatMessage(const std::string &msg)
 		int_t split = 1;
 		const int_t length = String::utf16Length(remaining);
 		while (split < length &&
-		       mc->fontRenderer->getStringWidth(String::substringUtf16(remaining, 0, split + 1)) <= 320)
+			mc->fontRenderer->getStringWidth(String::substringUtf16(remaining, 0, split + 1)) <= 320)
 			++split;
 
 		jstring line = String::substringUtf16(remaining, 0, split);

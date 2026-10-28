@@ -33,6 +33,7 @@ public:
 	static jstring getClipboardString();
 	static void setClipboardString(const std::string &text);
 	static bool isCtrlKeyDown();
+	static bool isTextShortcutKeyDown();
 	static bool isShiftKeyDown();
 	static bool func_50051_l() { return isCtrlKeyDown(); }
 	static bool func_50049_m() { return isShiftKeyDown(); }

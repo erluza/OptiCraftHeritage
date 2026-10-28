@@ -3,11 +3,13 @@
 #include "GuiScreen.h"
 #include "WorldPackReader.h"
 
+#include <memory>
 #include <string>
 #include <vector>
 
 class GuiSlotImportWorlds;
 class GuiButton;
+struct GuiImportWorldDialogState;
 
 class GuiImportWorldList : public GuiScreen
 {
@@ -32,6 +34,8 @@ public:
 
 private:
     void scanWorlds();
+    void chooseWorldFile();
+    void pollWorldFileDialog();
 
     GuiScreen *parentScreen;
     GuiSlotImportWorlds *slotList = nullptr;
@@ -42,6 +46,8 @@ private:
     std::string emptyMessage2;
     int_t selectedIndex = -1;
     int_t pendingConfirmIndex = -1;
+    std::shared_ptr<GuiImportWorldDialogState> fileDialogState;
+    std::string fileDialogMessage;
     bool scanned = false;
 
     friend class GuiSlotImportWorlds;

@@ -3,6 +3,7 @@
 #include "Minecraft.h"
 #include "FontRenderer.h"
 #include "GuiLoadModsList.h"
+#include "platform/PlatformConfig.h"
 
 #if PLATFORM_PS2 || PLATFORM_WII
 #include "platform/Input.h"
@@ -25,9 +26,13 @@ void GuiLoadModsMenu::initGui()
     // A y-cursor keeps the layout identical on the platforms that keep the
     // USB entry (28 px rows, then the 14 px breathing gap before Back).
     int_t nextY = startY;
+#if PLATFORM_PC
+    controlList.push_back(new GuiButton(1, centerX, nextY, btnW, btnH, "Load from File..."));
+#else
     controlList.push_back(new GuiButton(1, centerX, nextY, btnW, btnH, "Load from Device (Recommended)"));
+#endif
     nextY += 28;
-#if !defined(CTR_PLATFORM)
+#if !defined(CTR_PLATFORM) && !PLATFORM_PC
     // PS2/Wii mount USB mass storage; the 3DS has none, so the entry would
     // only open an empty (or failing) scan here.
     controlList.push_back(new GuiButton(2, centerX, nextY, btnW, btnH, "Load from USB Storage"));
@@ -82,7 +87,11 @@ void GuiLoadModsMenu::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
     drawDefaultBackground();
 
     drawCenteredString(fontRenderer, "Load Mods (.ochpack)", width / 2, 25, 0xFFFFFF);
+#if PLATFORM_PC
+    drawCenteredString(fontRenderer, std::string("\xc2\xa7") + "7Choose an .ochpack file from your computer", width / 2, 40, 0x888888);
+#else
     drawCenteredString(fontRenderer, std::string("\xc2\xa7") + "7Select the storage location to scan for mods", width / 2, 40, 0x888888);
+#endif
 
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }

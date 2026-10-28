@@ -33,6 +33,7 @@ GuiTextField::GuiTextField(GuiScreen *parent, FontRenderer *fontrenderer,
     , cursorCounter(0)
     , enableBackgroundDrawing(true)
     , canLoseFocus(true)
+    , mouseSelecting(false)
     , lineScrollOffset(0)
     , cursorPosition(0)
     , selectionEnd(0)
@@ -209,6 +210,29 @@ bool GuiTextField::textboxKeyTyped(char_t c, int_t key)
     if (!isEnabled || !isFocused)
         return false;
 
+    if (GuiScreen::isTextShortcutKeyDown())
+    {
+        switch (key)
+        {
+            case lwjgl::Keyboard::KEY_A:
+                setCursorPositionEnd();
+                setSelectionPos(0);
+                return true;
+            case lwjgl::Keyboard::KEY_C:
+                GuiScreen::setClipboardString(getSelectedText());
+                return true;
+            case lwjgl::Keyboard::KEY_V:
+                writeText(GuiScreen::getClipboardString());
+                return true;
+            case lwjgl::Keyboard::KEY_X:
+                GuiScreen::setClipboardString(getSelectedText());
+                writeText("");
+                return true;
+            default:
+                break;
+        }
+    }
+
     switch (c)
     {
         case 1: // Ctrl+A
@@ -303,16 +327,39 @@ void GuiTextField::mouseClicked(int_t x, int_t y, int_t button)
         setFocused(isEnabled && inside);
 #endif
 
+    if (button == 0)
+        mouseSelecting = inside && isFocused;
     if (isFocused && button == 0)
+        updateCursorFromMouse(x);
+}
+
+void GuiTextField::mouseDragged(int_t x, int_t button)
+{
+    if (!mouseSelecting)
+        return;
+    updateCursorFromMouse(x);
+    if (button == 0)
+        mouseSelecting = false;
+}
+
+void GuiTextField::updateCursorFromMouse(int_t x)
+{
+    const int_t contentLeft = xPos + (enableBackgroundDrawing ? 4 : 0);
+    if (x <= contentLeft)
     {
-        int_t localX = x - xPos;
-        if (enableBackgroundDrawing)
-            localX -= 4;
-        jstring visible = fontRenderer->trimStringToWidth(
-            String::substringUtf16(text, lineScrollOffset, textLength()), getWidth());
-        jstring beforeCursor = fontRenderer->trimStringToWidth(visible, std::max(0, localX));
-        setCursorPosition(lineScrollOffset + String::utf16Length(beforeCursor));
+        setSelectionPos(0);
+        return;
     }
+    if (x >= contentLeft + getWidth())
+    {
+        setSelectionPos(textLength());
+        return;
+    }
+    const int_t localX = x - contentLeft;
+    jstring visible = fontRenderer->trimStringToWidth(
+        String::substringUtf16(text, lineScrollOffset, textLength()), getWidth());
+    jstring beforeCursor = fontRenderer->trimStringToWidth(visible, std::max(0, localX));
+    setSelectionPos(lineScrollOffset + String::utf16Length(beforeCursor));
 }
 
 void GuiTextField::drawTextBox()
@@ -414,6 +461,8 @@ void GuiTextField::setFocused(bool focused)
 {
     if (focused && !isFocused)
         cursorCounter = 0;
+    if (!focused)
+        mouseSelecting = false;
     isFocused = focused;
     if (parentGuiScreen != nullptr)
         parentGuiScreen->notifyTextFieldFocus(this, focused);

@@ -34,73 +34,73 @@
 #ifdef PS2_PLATFORM
 namespace
 {
-bool nextOptionLine(const std::string& text, std::size_t& position, std::string& line)
-{
-	if (position >= text.size())
-		return false;
+	bool nextOptionLine(const std::string& text, std::size_t& position, std::string& line)
+	{
+		if (position >= text.size())
+			return false;
 
-	const std::size_t end = text.find('\n', position);
-	if (end == std::string::npos)
-	{
-		line = text.substr(position);
-		position = text.size();
+		const std::size_t end = text.find('\n', position);
+		if (end == std::string::npos)
+		{
+			line = text.substr(position);
+			position = text.size();
+		}
+		else
+		{
+			line = text.substr(position, end - position);
+			position = end + 1;
+		}
+		return true;
 	}
-	else
-	{
-		line = text.substr(position, end - position);
-		position = end + 1;
-	}
-	return true;
-}
 
-class Ps2OptionWriter
-{
-public:
-	Ps2OptionWriter& operator<<(const char* value)
+	class Ps2OptionWriter
 	{
-		if (value != nullptr)
+	public:
+		Ps2OptionWriter& operator<<(const char* value)
+		{
+			if (value != nullptr)
+				text += value;
+			return *this;
+		}
+
+		Ps2OptionWriter& operator<<(const std::string& value)
+		{
 			text += value;
-		return *this;
-	}
+			return *this;
+		}
 
-	Ps2OptionWriter& operator<<(const std::string& value)
-	{
-		text += value;
-		return *this;
-	}
+		Ps2OptionWriter& operator<<(int value)
+		{
+			text += CompactNumberFormat::integer(value);
+			return *this;
+		}
 
-	Ps2OptionWriter& operator<<(int value)
-	{
-		text += CompactNumberFormat::integer(value);
-		return *this;
-	}
+		Ps2OptionWriter& operator<<(unsigned int value)
+		{
+			text += CompactNumberFormat::integer(value);
+			return *this;
+		}
 
-	Ps2OptionWriter& operator<<(unsigned int value)
-	{
-		text += CompactNumberFormat::integer(value);
-		return *this;
-	}
+		Ps2OptionWriter& operator<<(float value)
+		{
+			text += CompactNumberFormat::javaFloat(value);
+			return *this;
+		}
 
-	Ps2OptionWriter& operator<<(float value)
-	{
-		text += CompactNumberFormat::javaFloat(value);
-		return *this;
-	}
+		Ps2OptionWriter& operator<<(double value)
+		{
+			text += CompactNumberFormat::javaDouble(value);
+			return *this;
+		}
 
-	Ps2OptionWriter& operator<<(double value)
-	{
-		text += CompactNumberFormat::javaDouble(value);
-		return *this;
-	}
+		const std::string& str() const
+		{
+			return text;
+		}
 
-	const std::string& str() const
-	{
-		return text;
-	}
-
-private:
-	std::string text;
-};
+	private:
+		std::string text;
+	};
 }
 #endif
 
@@ -120,13 +120,13 @@ void GameSettings::loadOptions()
 	{
 		const std::string optionText(optionBytes.begin(), optionBytes.end());
 		std::string s;
-#ifdef PS2_PLATFORM
+		#ifdef PS2_PLATFORM
 		std::size_t optionPosition = 0;
 		while (nextOptionLine(optionText, optionPosition, s))
-#else
-		std::istringstream bufferedreader(optionText);
+			#else
+			std::istringstream bufferedreader(optionText);
 		while (std::getline(bufferedreader, s))
-#endif
+			#endif
 		{
 			try
 			{
@@ -231,11 +231,11 @@ void GameSettings::loadOptions()
 				if (key == "controllerDeadzone" || key == "wiiStickDeadzone")
 					controllerDeadzone = Config::limit(parseFloat(value), 0.05f, 0.35f);
 				platformGameSettingsLoadOption(*this, key, value);
-#if PLATFORM_HAS_ASPECT_RATIO_OPTION
+				#if PLATFORM_HAS_ASPECT_RATIO_OPTION
 				if (key == "widescreen" || key == "aspectRatio" ||
 					key == "options.aspectRatio" || key == "options.aspectratio")
 					widescreen = value == "true";
-#endif
+				#endif
 				if (key == "splitscreenVertical")
 					splitscreenVertical = (value == "true");
 				if (key == "originalTitleLogo")
@@ -388,7 +388,7 @@ void GameSettings::loadOptions()
 		legacyUI, guiScale, loadedLegacyGuiScaleRestore, legacyGuiScaleRestore);
 	guiScale = legacyUiEffectiveGuiScale(legacyUI, legacyGuiScaleRestore);
 
-#if defined(CTR_PLATFORM)
+	#if defined(CTR_PLATFORM)
 	// The input layer polls before any screen exists; the loaded toggle has
 	// to reach it immediately so the first frame of gameplay already honours
 	// it.
@@ -397,7 +397,7 @@ void GameSettings::loadOptions()
 	// contact, so the loaded value has to be in the input layer before the
 	// first touch of the session.
 	dsInputSetPocketTouch(pocketTouch);
-#endif
+	#endif
 
 	if (particleSetting < 0 || particleSetting > 2)
 		particleSetting = 0;
@@ -431,16 +431,16 @@ float GameSettings::parseFloat(const std::string &s)
 	if (value.empty())
 		throw std::invalid_argument("empty float");
 	float result = 0.0f;
-#ifdef PS2_PLATFORM
+	#ifdef PS2_PLATFORM
 	if (!CompactNumberFormat::parseFloatExact(value, result))
 		throw std::invalid_argument("invalid float");
-#else
+	#else
 	std::istringstream in(value);
 	in.imbue(std::locale::classic());
 	in >> std::noskipws >> result;
 	if (!in || in.peek() != std::char_traits<char>::eof())
 		throw std::invalid_argument("invalid float");
-#endif
+	#endif
 	return result;
 }
 
@@ -452,9 +452,9 @@ void GameSettings::saveOptions()
 		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI",
 		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
 		"alternativeControllerLayout", "wiiAlternativeControls", "controllerDeadzone", "wiiStickDeadzone",
-#if defined(CTR_PLATFORM)
+		#if defined(CTR_PLATFORM)
 		"faceButtonCamera", "touchMap", "touchCoords", "touchHudSwap", "pocketTouch",
-#endif
+		#endif
 		"ofFogFancy", "ofFogOff", "ofFogStart", "ofLoadFar", "ofPreloadedChunks", "ofOcclusionFancy",
 		"ofSmoothFps", "ofSmoothInput", "ofBrightness", "ofAoLevel", "ofClouds",
 		"ofCloudsHeight", "ofTrees", "ofGrass", "ofRain", "ofWater",
@@ -468,12 +468,12 @@ void GameSettings::saveOptions()
 		"ofVoidParticles", "ofWaterParticles", "ofRainSplash", "ofPortalParticles",
 		"ofDrippingWaterLava", "ofAnimatedTerrain", "ofAnimatedItems", "ofAnimatedTextures"
 	};
-#if PLATFORM_HAS_ASPECT_RATIO_OPTION
+	#if PLATFORM_HAS_ASPECT_RATIO_OPTION
 	knownKeys.insert("widescreen");
 	knownKeys.insert("aspectRatio");
 	knownKeys.insert("options.aspectRatio");
 	knownKeys.insert("options.aspectratio");
-#endif
+	#endif
 	knownKeys.insert("splitscreenVertical");
 	platformGameSettingsAddKnownKeys(knownKeys);
 	for (KeyBinding *binding : keyBindings)
@@ -485,13 +485,13 @@ void GameSettings::saveOptions()
 	{
 		const std::string existingText(existingBytes.begin(), existingBytes.end());
 		std::string line;
-#ifdef PS2_PLATFORM
+		#ifdef PS2_PLATFORM
 		std::size_t existingPosition = 0;
 		while (nextOptionLine(existingText, existingPosition, line))
-#else
-		std::istringstream existing(existingText);
+			#else
+			std::istringstream existing(existingText);
 		while (std::getline(existing, line))
-#endif
+			#endif
 		{
 			const std::size_t pos = line.find(':');
 			if (pos == std::string::npos || knownKeys.find(line.substr(0, pos)) == knownKeys.end())
@@ -499,12 +499,12 @@ void GameSettings::saveOptions()
 		}
 	}
 
-#ifdef PS2_PLATFORM
+	#ifdef PS2_PLATFORM
 	Ps2OptionWriter printwriter;
-#else
+	#else
 	std::ostringstream printwriter;
 	printwriter.imbue(std::locale::classic());
-#endif
+	#endif
 	for (const std::string &line : preservedLines)
 		printwriter << line << "\n";
 
@@ -541,19 +541,19 @@ void GameSettings::saveOptions()
 	printwriter << "controllerDeadzone:" << controllerDeadzone << "\n";
 	printwriter << "originalTitleLogo:" << (originalTitleLogo ? "true" : "false") << "\n";
 	printwriter << "toggleShift:" << (toggleShift ? "true" : "false") << "\n";
-#if defined(CTR_PLATFORM)
+	#if defined(CTR_PLATFORM)
 	printwriter << "faceButtonCamera:" << (faceButtonCamera ? "true" : "false") << "\n";
 	printwriter << "touchMap:" << (touchMap ? "true" : "false") << "\n";
 	printwriter << "touchCoords:" << (touchCoords ? "true" : "false") << "\n";
 	printwriter << "touchHudSwap:" << (touchHudSwap ? "true" : "false") << "\n";
 	printwriter << "pocketTouch:" << (pocketTouch ? "true" : "false") << "\n";
-#endif
-#ifndef PS2_PLATFORM
+	#endif
+	#ifndef PS2_PLATFORM
 	platformGameSettingsWriteOptions(*this, printwriter);
-#endif
-#if PLATFORM_HAS_ASPECT_RATIO_OPTION
+	#endif
+	#if PLATFORM_HAS_ASPECT_RATIO_OPTION
 	printwriter << "widescreen:" << (widescreen ? "true" : "false") << "\n";
-#endif
+	#endif
 	printwriter << "splitscreenVertical:" << (splitscreenVertical ? "true" : "false") << "\n";
 	for (int_t i = 0; i < (int_t)keyBindings.size(); i++)
 		printwriter << "key_" << keyBindings[i]->keyDescription << ":" << keyBindings[i]->keyCode << "\n";

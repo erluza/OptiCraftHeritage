@@ -7,6 +7,14 @@
 #include "ModManager.h"
 #include "GuiConfirmModInstall.h"
 #include "platform/Storage.h"
+#include "platform/PlatformConfig.h"
+
+#if PLATFORM_PC
+#include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_init.h>
+#endif
 
 #ifdef PS2_PLATFORM
 #include "ps2/storage/assets/Ps2Assets.h"
@@ -15,6 +23,39 @@
 #if PLATFORM_PS2 || PLATFORM_WII
 #include "platform/Input.h"
 #endif
+
+#include <memory>
+#include <mutex>
+
+#if PLATFORM_PC
+struct GuiLoadModsDialogState
+{
+    std::mutex mutex;
+    bool complete = false;
+    std::string filePath;
+    std::string error;
+};
+#endif
+
+namespace
+{
+#if PLATFORM_PC
+bool s_modFileDialogEventsInitialized = false;
+
+void SDLCALL modFileDialogCallback(void *userdata, const char *const *fileList, int)
+{
+    std::unique_ptr<std::shared_ptr<GuiLoadModsDialogState>> holder(
+        static_cast<std::shared_ptr<GuiLoadModsDialogState> *>(userdata));
+    const std::shared_ptr<GuiLoadModsDialogState> state = *holder;
+    std::lock_guard<std::mutex> lock(state->mutex);
+    state->complete = true;
+    if (fileList == nullptr)
+        state->error = SDL_GetError();
+    else if (fileList[0] != nullptr)
+        state->filePath = fileList[0];
+}
+#endif
+}
 
 class GuiSlotLoadMods : public GuiSlot
 {
@@ -135,6 +176,9 @@ GuiLoadModsList::GuiLoadModsList(GuiScreen *parent, Source source)
         emptyMessage1 = "No .ochpack packages found on USB storage.";
         emptyMessage2 = "Checked: mass:/ and mass:/mods/. Ensure USB is connected.";
     }
+#if PLATFORM_PC
+    screenTitle = "Load Mod Package";
+#endif
 }
 
 GuiLoadModsList::~GuiLoadModsList()
@@ -227,6 +271,13 @@ void GuiLoadModsList::setSelectedPackIndex(int_t index)
 
 void GuiLoadModsList::initGui()
 {
+#if PLATFORM_PC
+    delete slotList;
+    slotList = nullptr;
+    controlList.clear();
+    controlList.push_back(new GuiButton(3, width / 2 - 155, height - 32, 150, 20, "Choose File..."));
+    controlList.push_back(new GuiButton(2, width / 2 + 5, height - 32, 150, 20, "Back"));
+#else
     if (!scanned_)
     {
         scanPacks();
@@ -251,12 +302,21 @@ void GuiLoadModsList::initGui()
     {
         controlList.push_back(new GuiButton(2, width / 2 - 75, height - 36, 150, 20, "Back"));
     }
+#endif
 }
 
 void GuiLoadModsList::actionPerformed(GuiButton *button)
 {
     if (!button->enabled)
         return;
+
+#if PLATFORM_PC
+    if (button->id == 3)
+    {
+        choosePackFile();
+        return;
+    }
+#endif
 
     if (button->id == 1) // Install Selected
     {
@@ -288,6 +348,9 @@ void GuiLoadModsList::keyTyped(char_t c, int_t key)
 void GuiLoadModsList::updateScreen()
 {
     GuiScreen::updateScreen();
+#if PLATFORM_PC
+    pollPackFileDialog();
+#endif
     if (pendingConfirmIndex >= 0 && pendingConfirmIndex < static_cast<int_t>(availablePacks.size()))
     {
         int_t idx = pendingConfirmIndex;
@@ -295,6 +358,75 @@ void GuiLoadModsList::updateScreen()
         mc->displayGuiScreen(new GuiConfirmModInstall(this, availablePacks[idx]));
     }
 }
+
+#if PLATFORM_PC
+void GuiLoadModsList::choosePackFile()
+{
+    if (fileDialogState_ != nullptr)
+        return;
+
+    if (!s_modFileDialogEventsInitialized)
+    {
+        if (!SDL_InitSubSystem(SDL_INIT_EVENTS))
+        {
+            fileDialogMessage_ = "File picker failed: " + std::string(SDL_GetError());
+            return;
+        }
+        s_modFileDialogEventsInitialized = true;
+    }
+
+    fileDialogMessage_.clear();
+    fileDialogState_ = std::make_shared<GuiLoadModsDialogState>();
+    auto *callbackState = new std::shared_ptr<GuiLoadModsDialogState>(fileDialogState_);
+    static const SDL_DialogFileFilter filters[] = {
+        {"OptiCraft mod packages", "ochpack;zip"}
+    };
+    SDL_ShowOpenFileDialog(modFileDialogCallback, callbackState, nullptr, filters, 1, nullptr, false);
+
+    for (GuiButton *control : controlList)
+        if (control->id == 3)
+            control->enabled = false;
+}
+
+void GuiLoadModsList::pollPackFileDialog()
+{
+    if (fileDialogState_ == nullptr)
+        return;
+
+    SDL_PumpEvents();
+
+    std::string filePath;
+    std::string error;
+    {
+        std::lock_guard<std::mutex> lock(fileDialogState_->mutex);
+        if (!fileDialogState_->complete)
+            return;
+        filePath = fileDialogState_->filePath;
+        error = fileDialogState_->error;
+    }
+    fileDialogState_.reset();
+    for (GuiButton *control : controlList)
+        if (control->id == 3)
+            control->enabled = true;
+
+    if (filePath.empty())
+    {
+        if (!error.empty())
+            fileDialogMessage_ = "File picker failed: " + error;
+        return;
+    }
+
+    OchPackInfo pack;
+    if (!OchPackReader::readInfo(filePath, pack))
+    {
+        fileDialogMessage_ = "Selected file is not a valid .ochpack package.";
+        return;
+    }
+
+    fileDialogMessage_.clear();
+    mc->displayGuiScreen(new GuiConfirmModInstall(this, pack));
+}
+#endif
 
 void GuiLoadModsList::handleSpecializedMenuInput()
 {
@@ -317,6 +449,12 @@ void GuiLoadModsList::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
     else
     {
         drawDefaultBackground();
+#if PLATFORM_PC
+        drawCenteredString(fontRenderer, "Choose an .ochpack mod package to load.", width / 2, 48, 0xAAAAAA);
+        if (!fileDialogMessage_.empty())
+            drawCenteredString(fontRenderer,
+                fontRenderer->trimStringToWidth(fileDialogMessage_, width - 24), width / 2, 66, 0xFF7777);
+#else
         drawCenteredString(fontRenderer, emptyMessage1, width / 2, 45, 0xAAAAAA);
         drawCenteredString(fontRenderer, emptyMessage2, width / 2, 58, 0x777777);
 
@@ -329,10 +467,15 @@ void GuiLoadModsList::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
             drawString(fontRenderer, std::string("\xc2\xa7") + "7" + debugLogs[i], 15, logY, 0x888888);
             logY += 10;
         }
+#endif
     }
 
     drawCenteredString(fontRenderer, screenTitle, width / 2, 10, 0xFFFFFF);
+#if PLATFORM_PC
+    drawCenteredString(fontRenderer, std::string("\xc2\xa7") + "7Select a mod package from your computer", width / 2, 23, 0x888888);
+#else
     drawCenteredString(fontRenderer, std::string("\xc2\xa7") + "7Select an .ochpack mod to view details and install", width / 2, 23, 0x888888);
+#endif
 
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }

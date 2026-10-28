@@ -19,28 +19,28 @@
 
 namespace
 {
-enum LegacyDebugButtonId
-{
-    BUTTON_SHOW_FPS = 700,
-    BUTTON_SHOW_COORDINATES = 707,
-    BUTTON_EXTENDED_INFO = 701,
-    BUTTON_AUTO_JUMP = 706,
-    BUTTON_SET_DAY = 702,
-    BUTTON_GAME_MODE = 703,
-    BUTTON_KEEP_INVENTORY = 704,
-    BUTTON_KILL_ENTITIES = 705,
-    BUTTON_DONE = 799
-};
+    enum LegacyDebugButtonId
+    {
+        BUTTON_SHOW_FPS = 700,
+        BUTTON_SHOW_COORDINATES = 707,
+        BUTTON_EXTENDED_INFO = 701,
+        BUTTON_AUTO_JUMP = 706,
+        BUTTON_SET_DAY = 702,
+        BUTTON_GAME_MODE = 703,
+        BUTTON_KEEP_INVENTORY = 704,
+        BUTTON_KILL_ENTITIES = 705,
+        BUTTON_DONE = 799
+    };
 
-constexpr long_t TICKS_PER_DAY = 24000LL;
-constexpr long_t DAY_TIME = 1000LL;
+    constexpr long_t TICKS_PER_DAY = 24000LL;
+    constexpr long_t DAY_TIME = 1000LL;
 }
 
 LegacyDebugOptions::LegacyDebugOptions(GuiScreen *parent, GameSettings *settingsValue,
-    LegacyOptionsBackgroundMode backgroundModeValue)
-    : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue),
-      showFpsCheckbox(nullptr), showCoordinatesCheckbox(nullptr), extendedInfoCheckbox(nullptr), autoJumpCheckbox(nullptr), keepInventoryCheckbox(nullptr),
-      setDayButton(nullptr), gameModeButton(nullptr), killEntitiesButton(nullptr), multiplayer(false)
+                                       LegacyOptionsBackgroundMode backgroundModeValue)
+: LegacyOptionsScreen(parent, settingsValue, backgroundModeValue),
+showFpsCheckbox(nullptr), showCoordinatesCheckbox(nullptr), extendedInfoCheckbox(nullptr), autoJumpCheckbox(nullptr), keepInventoryCheckbox(nullptr),
+setDayButton(nullptr), gameModeButton(nullptr), killEntitiesButton(nullptr), multiplayer(false)
 {
 }
 
@@ -54,17 +54,17 @@ void LegacyDebugOptions::initGui()
     multiplayer = mc != nullptr && mc->isMultiplayerWorld();
 
     showFpsCheckbox = new LegacyOptionCheckbox(BUTTON_SHOW_FPS, x, legacyLayout.rowY(0), w, h,
-        uiText("Show FPS"), settings->showFps);
+                                               uiText("Show FPS"), settings->showFps);
     showCoordinatesCheckbox = new LegacyOptionCheckbox(BUTTON_SHOW_COORDINATES, x, legacyLayout.rowY(1), w, h,
-        uiText("Show Coordinates"), settings->showCoordinates);
+                                                       uiText("Show Coordinates"), settings->showCoordinates);
     extendedInfoCheckbox = new LegacyOptionCheckbox(BUTTON_EXTENDED_INFO, x, legacyLayout.rowY(2), w, h,
-        uiText("F3 Extended Info"), settings->showDebugInfo);
+                                                    uiText("F3 Extended Info"), settings->showDebugInfo);
     autoJumpCheckbox = new LegacyOptionCheckbox(BUTTON_AUTO_JUMP, x, legacyLayout.rowY(3), w, h,
-        uiText("Auto-Jump"), settings->autoJump);
+                                                uiText("Auto-Jump"), settings->autoJump);
     setDayButton = new LegacyGuiButton(BUTTON_SET_DAY, x, legacyLayout.rowY(4), w, h, uiText("Set Day"));
     gameModeButton = new LegacyGuiButton(BUTTON_GAME_MODE, x, legacyLayout.rowY(5), w, h, "");
     keepInventoryCheckbox = new LegacyOptionCheckbox(BUTTON_KEEP_INVENTORY, x, legacyLayout.rowY(6), w, h,
-        uiText("Keep Inventory"), settings->debugKeepInventory);
+                                                     uiText("Keep Inventory"), settings->debugKeepInventory);
     killEntitiesButton = new LegacyGuiButton(BUTTON_KILL_ENTITIES, x, legacyLayout.rowY(7), w, h, uiText("Kill Entities"));
 
     setDayButton->enabled = !multiplayer;
@@ -100,7 +100,7 @@ void LegacyDebugOptions::syncControls()
     if (gameModeButton != nullptr)
     {
         const bool creative = mc != nullptr && mc->playerController != nullptr &&
-            mc->playerController->isInCreativeMode();
+        mc->playerController->isInCreativeMode();
         gameModeButton->displayString = std::string(uiText("Game Mode: ")) + (creative ? uiText("Creative") : uiText("Survival"));
     }
 }
@@ -148,8 +148,8 @@ void LegacyDebugOptions::setCreativeMode(bool creative)
 
     PlayerController *oldController = mc->playerController;
     mc->playerController = creative
-        ? static_cast<PlayerController *>(new PlayerControllerCreative(mc))
-        : static_cast<PlayerController *>(new PlayerControllerSP(mc));
+    ? static_cast<PlayerController *>(new PlayerControllerCreative(mc))
+    : static_cast<PlayerController *>(new PlayerControllerSP(mc));
     delete oldController;
 
     mc->playerController->onWorldChanged(mc->theWorld);
@@ -167,44 +167,44 @@ void LegacyDebugOptions::actionPerformed(GuiButton *button)
 
     switch (button->id)
     {
-    case BUTTON_SHOW_FPS:
-        settings->showFps = !settings->showFps;
-        syncControls();
-        return;
-    case BUTTON_SHOW_COORDINATES:
-        settings->showCoordinates = !settings->showCoordinates;
-        settings->saveOptions();
-        syncControls();
-        return;
-    case BUTTON_EXTENDED_INFO:
-        settings->showDebugInfo = !settings->showDebugInfo;
-        syncControls();
-        return;
-    case BUTTON_AUTO_JUMP:
-        settings->autoJump = !settings->autoJump;
-        settings->saveOptions();
-        syncControls();
-        return;
-    case BUTTON_SET_DAY:
-        setDay();
-        return;
-    case BUTTON_GAME_MODE:
-        setCreativeMode(mc != nullptr && mc->playerController != nullptr &&
+        case BUTTON_SHOW_FPS:
+            settings->showFps = !settings->showFps;
+            syncControls();
+            return;
+        case BUTTON_SHOW_COORDINATES:
+            settings->showCoordinates = !settings->showCoordinates;
+            settings->saveOptions();
+            syncControls();
+            return;
+        case BUTTON_EXTENDED_INFO:
+            settings->showDebugInfo = !settings->showDebugInfo;
+            syncControls();
+            return;
+        case BUTTON_AUTO_JUMP:
+            settings->autoJump = !settings->autoJump;
+            settings->saveOptions();
+            syncControls();
+            return;
+        case BUTTON_SET_DAY:
+            setDay();
+            return;
+        case BUTTON_GAME_MODE:
+            setCreativeMode(mc != nullptr && mc->playerController != nullptr &&
             !mc->playerController->isInCreativeMode());
-        syncControls();
-        return;
-    case BUTTON_KEEP_INVENTORY:
-        settings->debugKeepInventory = !settings->debugKeepInventory;
-        syncControls();
-        return;
-    case BUTTON_KILL_ENTITIES:
-        killEntities();
-        return;
-    case BUTTON_DONE:
-        returnToParent();
-        return;
-    default:
-        return;
+            syncControls();
+            return;
+        case BUTTON_KEEP_INVENTORY:
+            settings->debugKeepInventory = !settings->debugKeepInventory;
+            syncControls();
+            return;
+        case BUTTON_KILL_ENTITIES:
+            killEntities();
+            return;
+        case BUTTON_DONE:
+            returnToParent();
+            return;
+        default:
+            return;
     }
 }
 

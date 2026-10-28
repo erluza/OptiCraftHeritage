@@ -166,13 +166,13 @@ void GameSettings::setDefaults()
     // Every platform; off by default (unlike MCPE's auto-jump, which
     // defaults on).
     autoJump = false;
-#if defined(PS2_PLATFORM)
+    #if defined(PS2_PLATFORM)
     // On PS2, toggle sneak via L3 is enabled by default to prevent stick strain
     toggleShift = true;
-#else
+    #else
     // Hold-to-sneak stays the default on other platforms.
     toggleShift = false;
-#endif
+    #endif
     controllerDeadzone = 0.20f;
     wiiDeflicker = true;
     widescreen = ConsoleAspectRatio::getDefaultWidescreen();
@@ -293,7 +293,7 @@ void GameSettings::setDefaults()
         ofAnimatedExplosion = false;
         ofAnimatedFlame = false;
         ofAnimatedSmoke = false;
-#if PLATFORM_PC_LEGACY
+        #if PLATFORM_PC_LEGACY
         ofSmoothBiomes = false;
         ofRandomMobs = false;
         ofCustomColors = false;
@@ -302,7 +302,7 @@ void GameSettings::setDefaults()
         ofRainSplash = false;
         ofPortalParticles = false;
         ofDrippingWaterLava = false;
-#endif
+        #endif
     }
 
     KeyBinding::resetKeyBindingArrayAndHash();
@@ -506,7 +506,7 @@ void GameSettings::setOptionFloatValue(const EnumOptions *enumoptions, float f)
         const int_t minRenderDistance = platformViewDistanceMinFineBlocks();
         const int_t maxRenderDistance = Config::getMaxRenderDistanceFine();
         const int_t step = platformViewDistanceFineStepBlocks();
-#if PLATFORM_PS2
+        #if PLATFORM_PS2
         // The PS2 ladder is a row of rungs (Ps2CoreTuning.h). Quantize the
         // knob position by rung so each slice of the track owns one --
         // truncating the knob position onto the 16-block grid would leave the
@@ -514,11 +514,11 @@ void GameSettings::setOptionFloatValue(const EnumOptions *enumoptions, float f)
         const int_t stops = (maxRenderDistance - minRenderDistance) / step;
         const int_t stop = Config::limit((int_t)(f * (float)stops + 0.5f), 0, stops);
         const int_t newDistance = minRenderDistance + stop * step;
-#else
+        #else
         int_t newDistance = minRenderDistance + (int_t)(f * (float)(maxRenderDistance - minRenderDistance));
         newDistance = (newDistance / step) * step;
         newDistance = Config::limit(newDistance, minRenderDistance, maxRenderDistance);
-#endif
+        #endif
         if (newDistance != ofRenderDistanceFine)
         {
             ofRenderDistanceFine = newDistance;
@@ -554,9 +554,9 @@ void GameSettings::setFaceButtonCamera(bool enabled)
     if (enabled == faceButtonCamera)
         return;
     faceButtonCamera = enabled;
-#if defined(CTR_PLATFORM)
+    #if defined(CTR_PLATFORM)
     dsInputSetFaceButtonCamera(faceButtonCamera);
-#endif
+    #endif
     saveOptions();
 }
 
@@ -565,11 +565,11 @@ void GameSettings::setPocketTouch(bool enabled)
     if (enabled == pocketTouch)
         return;
     pocketTouch = enabled;
-#if defined(CTR_PLATFORM)
+    #if defined(CTR_PLATFORM)
     // The input layer reads this per contact, so it must be pushed the moment
     // the toggle flips rather than only on the next load.
     dsInputSetPocketTouch(pocketTouch);
-#endif
+    #endif
     saveOptions();
 }
 
@@ -579,7 +579,7 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
         invertMouse = !invertMouse;
     if (enumoptions == EnumOptions::RENDER_DISTANCE)
     {
-#if PLATFORM_PS2
+        #if PLATFORM_PS2
         // The PS2 ladder has six rungs over the four vanilla tiers, so a tier
         // cannot carry the selection back (two rungs share most tiers): step
         // the fine distance itself, exactly like the Video Settings slider,
@@ -594,11 +594,11 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
             reloadChunkRenderers();
             platformViewDistanceApplyToWorld(mc);
         }
-#else
+        #else
         renderDistance = platformGameSettingsCycleRenderDistance(renderDistance, i);
         ofRenderDistanceFine = JavaArithmetic::intShl(32, JavaArithmetic::intSub(3, renderDistance));
         ofRenderDistanceFine = platformGameSettingsClampFineRenderDistance(ofRenderDistanceFine);
-#endif
+        #endif
     }
     if (enumoptions == EnumOptions::GUI_SCALE)
     {
@@ -658,18 +658,18 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
     if (enumoptions == EnumOptions::AMBIENT_OCCLUSION)
     {
         ambientOcclusion = !ambientOcclusion;
-#if PLATFORM_PS2
+        #if PLATFORM_PS2
         ofAoLevel = ambientOcclusion ? 0.25f : 0.0f;
-#else
+        #else
         ofAoLevel = ambientOcclusion ? 1.0f : 0.0f;
-#endif
+        #endif
         if (Minecraft::isAmbientOcclusionEnabled())
             invalidateChunkMeshes();
     }
-#if PLATFORM_HAS_ASPECT_RATIO_OPTION
+    #if PLATFORM_HAS_ASPECT_RATIO_OPTION
     if (enumoptions == EnumOptions::ASPECT_RATIO)
         widescreen = !widescreen;
-#endif
+    #endif
     if (enumoptions == EnumOptions::SPLITSCREEN_LAYOUT)
         splitscreenVertical = !splitscreenVertical;
     if (enumoptions == EnumOptions::FOG_FANCY)
@@ -711,17 +711,17 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
             ofPreloadedChunks = 0;
         reloadChunkRenderers();
     }
-#if PLATFORM_PC_LEGACY && defined(MC_WIN32)
+    #if PLATFORM_PC_LEGACY && defined(MC_WIN32)
     if (enumoptions == EnumOptions::RENDER_BACKEND)
     {
         renderBackend = renderBackend == static_cast<int_t>(PcRenderBackendType::Direct3D9)
-            ? static_cast<int_t>(PcRenderBackendType::OpenGL)
-            : static_cast<int_t>(PcRenderBackendType::Direct3D9);
+        ? static_cast<int_t>(PcRenderBackendType::OpenGL)
+        : static_cast<int_t>(PcRenderBackendType::Direct3D9);
         pcRenderBackendSetRequested(renderBackend == static_cast<int_t>(PcRenderBackendType::Direct3D9)
-            ? PcRenderBackendType::Direct3D9
-            : PcRenderBackendType::OpenGL);
+        ? PcRenderBackendType::Direct3D9
+        : PcRenderBackendType::OpenGL);
     }
-#endif
+    #endif
     if (enumoptions == EnumOptions::SMOOTH_FPS)
         ofSmoothFps = !ofSmoothFps;
     if (enumoptions == EnumOptions::SMOOTH_INPUT)
@@ -972,16 +972,16 @@ bool GameSettings::getOptionOrdinalValue(const EnumOptions *enumoptions)
 {
     switch (EnumOptionsMappingHelper::enumOptionsMappingHelperArray[enumoptions->returnEnumOrdinal()])
     {
-    case 1:
-        return invertMouse;
-    case 2:
-        return viewBobbing;
-    case 3:
-        return anaglyph;
-    case 4:
-        return advancedOpengl;
-    case 5:
-        return ambientOcclusion;
+        case 1:
+            return invertMouse;
+        case 2:
+            return viewBobbing;
+        case 3:
+            return anaglyph;
+        case 4:
+            return advancedOpengl;
+        case 5:
+            return ambientOcclusion;
     }
     return false;
 }
@@ -989,10 +989,10 @@ bool GameSettings::getOptionOrdinalValue(const EnumOptions *enumoptions)
 std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
 {
     std::string s = enumoptions == EnumOptions::ASPECT_RATIO
-        ? uiText("Aspect Ratio") + ": "
-        : (enumoptions == EnumOptions::SPLITSCREEN_LAYOUT
-            ? uiText("Split Screen") + ": "
-            : uiText(translateKey(enumoptions->getEnumString())) + ": ");
+    ? uiText("Aspect Ratio") + ": "
+    : (enumoptions == EnumOptions::SPLITSCREEN_LAYOUT
+    ? uiText("Split Screen") + ": "
+    : uiText(translateKey(enumoptions->getEnumString())) + ": ");
     if (enumoptions->getEnumFloat())
     {
         float f = getOptionFloatValue(enumoptions);
@@ -1026,7 +1026,7 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
             // The PS2 ladder adds one rung below the desktop table (16 blocks),
             // so the offset can be negative there.
             return s + label + (difference > 0 ? " +" : " -")
-                + std::to_string(difference > 0 ? difference : -difference);
+            + std::to_string(difference > 0 ? difference : -difference);
         }
         if (f == 0.0f)
             return s + translateKey("options.off");
@@ -1081,18 +1081,18 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
         return s + (ofLoadFar ? uiText("ON") : uiText("OFF"));
     if (enumoptions == EnumOptions::PRELOADED_CHUNKS)
         return s + (ofPreloadedChunks == 0 ? std::string(uiText("OFF")) : std::to_string(ofPreloadedChunks));
-#if PLATFORM_PC_LEGACY && defined(MC_WIN32)
+    #if PLATFORM_PC_LEGACY && defined(MC_WIN32)
     if (enumoptions == EnumOptions::RENDER_BACKEND)
     {
         const PcRenderBackendType backend = renderBackend == static_cast<int_t>(PcRenderBackendType::Direct3D9)
-            ? PcRenderBackendType::Direct3D9
-            : PcRenderBackendType::OpenGL;
+        ? PcRenderBackendType::Direct3D9
+        : PcRenderBackendType::OpenGL;
         std::string label = s + pcRenderBackendDisplayName(backend);
         if (backend != pcRenderBackendGetActive())
             label += " (restart)";
         return label;
     }
-#endif
+    #endif
     if (enumoptions == EnumOptions::SMOOTH_FPS)
         return s + (ofSmoothFps ? uiText("ON") : uiText("OFF"));
     if (enumoptions == EnumOptions::SMOOTH_INPUT)
@@ -1101,9 +1101,9 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
     {
         switch (ofClouds)
         {
-        case 1: return s + uiText("Fast");
-        case 2: return s + uiText("Fancy");
-        case 3: return s + uiText("OFF");
+            case 1: return s + uiText("Fast");
+            case 2: return s + uiText("Fancy");
+            case 3: return s + uiText("OFF");
         }
         return s + uiText("Default");
     }
@@ -1111,8 +1111,8 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
     {
         switch (ofTrees)
         {
-        case 1: return s + uiText("Fast");
-        case 2: return s + uiText("Fancy");
+            case 1: return s + uiText("Fast");
+            case 2: return s + uiText("Fancy");
         }
         return s + uiText("Default");
     }
@@ -1120,8 +1120,8 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
     {
         switch (ofGrass)
         {
-        case 1: return s + uiText("Fast");
-        case 2: return s + uiText("Fancy");
+            case 1: return s + uiText("Fast");
+            case 2: return s + uiText("Fancy");
         }
         return s + uiText("Default");
     }
@@ -1129,9 +1129,9 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
     {
         switch (ofRain)
         {
-        case 1: return s + uiText("Fast");
-        case 2: return s + uiText("Fancy");
-        case 3: return s + uiText("OFF");
+            case 1: return s + uiText("Fast");
+            case 2: return s + uiText("Fancy");
+            case 3: return s + uiText("OFF");
         }
         return s + uiText("Default");
     }
@@ -1139,9 +1139,9 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
     {
         switch (ofWater)
         {
-        case 1: return s + uiText("Fast");
-        case 2: return s + uiText("Fancy");
-        case 3: return s + uiText("OFF");
+            case 1: return s + uiText("Fast");
+            case 2: return s + uiText("Fancy");
+            case 3: return s + uiText("OFF");
         }
         return s + uiText("Default");
     }
@@ -1149,8 +1149,8 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
     {
         switch (ofAnimatedWater)
         {
-        case 1: return s + "Dynamic";
-        case 2: return s + uiText("OFF");
+            case 1: return s + "Dynamic";
+            case 2: return s + uiText("OFF");
         }
         return s + uiText("ON");
     }
@@ -1158,8 +1158,8 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
     {
         switch (ofAnimatedLava)
         {
-        case 1: return s + "Dynamic";
-        case 2: return s + uiText("OFF");
+            case 1: return s + "Dynamic";
+            case 2: return s + uiText("OFF");
         }
         return s + uiText("ON");
     }
@@ -1191,8 +1191,8 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
     {
         switch (ofBetterGrass)
         {
-        case 1: return s + uiText("Fast");
-        case 2: return s + uiText("Fancy");
+            case 1: return s + uiText("Fast");
+            case 2: return s + uiText("Fancy");
         }
         return s + uiText("OFF");
     }

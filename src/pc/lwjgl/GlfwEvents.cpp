@@ -73,7 +73,7 @@ void installGlfwEventCallbacks(GLFWwindow *window)
 		glfwSetWindowShouldClose(w, GLFW_FALSE);
 	});
 
-	glfwSetKeyCallback(window, [](GLFWwindow *, int key, int, int action, int)
+	glfwSetKeyCallback(window, [](GLFWwindow *, int key, int, int action, int mods)
 	{
 		if (key < 0 || key > GLFW_KEY_LAST)
 			return;
@@ -84,7 +84,12 @@ void installGlfwEventCallbacks(GLFWwindow *window)
 		const bool down = action != GLFW_RELEASE;
 		const bool repeat = action == GLFW_REPEAT;
 		keys_down[key] = down;
-		Keyboard::detail::pushKey(lwjgl_key, down, repeat);
+		int modifiers = 0;
+		if (mods & GLFW_MOD_CONTROL) modifiers |= Keyboard::EVENT_MOD_CONTROL;
+		if (mods & GLFW_MOD_SHIFT) modifiers |= Keyboard::EVENT_MOD_SHIFT;
+		if (mods & GLFW_MOD_ALT) modifiers |= Keyboard::EVENT_MOD_ALT;
+		if (mods & GLFW_MOD_SUPER) modifiers |= Keyboard::EVENT_MOD_SUPER;
+		Keyboard::detail::pushKey(lwjgl_key, down, repeat, modifiers);
 	});
 
 	glfwSetCharCallback(window, [](GLFWwindow *, unsigned int codepoint)

@@ -20,6 +20,7 @@ struct Event
 {
 	int_t key;
 	int_t character;
+	int modifiers;
 	bool repeat;
 	bool down;
 };
@@ -46,6 +47,7 @@ static void handleKey(int_t key, bool repeat, bool down)
 
 	event_retained.key = key;
 	event_retained.character = 0;
+	event_retained.modifiers = 0;
 	event_retained.repeat = repeat;
 	event_retained.down = down;
 }
@@ -55,14 +57,15 @@ static void handleCharacter(int_t character)
 	if (has_retained_event && event_retained.character != 0)
 		flushRetained();
 	if (!has_retained_event)
-		event_queue.push({KEY_NONE, character, false, true});
+		event_queue.push({KEY_NONE, character, 0, false, true});
 	else
 		event_retained.character = character;
 }
 
-void pushKey(int lwjglKey, bool down, bool repeat)
+void pushKey(int lwjglKey, bool down, bool repeat, int modifiers)
 {
 	handleKey(lwjglKey, repeat, down);
+	event_retained.modifiers = modifiers;
 }
 
 void pushChar(int character)
@@ -148,6 +151,11 @@ int_t getEventKey()
 bool getEventKeyState()
 {
 	return detail::event_current.down;
+}
+
+int getEventModifiers()
+{
+	return detail::event_current.modifiers;
 }
 
 // Polling

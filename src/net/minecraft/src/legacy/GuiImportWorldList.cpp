@@ -10,17 +10,53 @@
 #include "platform/PlatformConfig.h"
 #include "platform/Storage.h"
 
+#if PLATFORM_PC
+#include <SDL3/SDL_dialog.h>
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_init.h>
+#endif
+
 #if PLATFORM_PS2 || PLATFORM_WII
 #include "platform/Input.h"
 #endif
 
 #include <algorithm>
 #include <cstdio>
+#include <memory>
+#include <mutex>
 #include <string>
+
+#if PLATFORM_PC
+struct GuiImportWorldDialogState
+{
+    std::mutex mutex;
+    bool complete = false;
+    std::string filePath;
+    std::string error;
+};
+#endif
 
 namespace
 {
 const std::string SECTION = "\xc2\xa7";
+
+#if PLATFORM_PC
+bool s_fileDialogEventsInitialized = false;
+
+void SDLCALL worldFileDialogCallback(void *userdata, const char *const *fileList, int)
+{
+    std::unique_ptr<std::shared_ptr<GuiImportWorldDialogState>> holder(
+        static_cast<std::shared_ptr<GuiImportWorldDialogState> *>(userdata));
+    const std::shared_ptr<GuiImportWorldDialogState> state = *holder;
+    std::lock_guard<std::mutex> lock(state->mutex);
+    state->complete = true;
+    if (fileList == nullptr)
+        state->error = SDL_GetError();
+    else if (fileList[0] != nullptr)
+        state->filePath = fileList[0];
+}
+#endif
 
 std::string formatWorldSize(std::int64_t bytes)
 {
@@ -187,6 +223,13 @@ void GuiImportWorldList::setSelectedWorldIndex(int_t index)
 
 void GuiImportWorldList::initGui()
 {
+#if PLATFORM_PC
+    delete slotList;
+    slotList = nullptr;
+    clearControlList();
+    controlList.push_back(new GuiButton(3, width / 2 - 155, height - 32, 150, 20, "Choose File..."));
+    controlList.push_back(new GuiButton(2, width / 2 + 5, height - 32, 150, 20, "Back"));
+#else
     if (!scanned)
     {
         scanWorlds();
@@ -211,12 +254,21 @@ void GuiImportWorldList::initGui()
     {
         controlList.push_back(new GuiButton(2, width / 2 - 75, height - 36, 150, 20, "Back"));
     }
+#endif
 }
 
 void GuiImportWorldList::actionPerformed(GuiButton *button)
 {
     if (button == nullptr || !button->enabled)
         return;
+
+#if PLATFORM_PC
+    if (button->id == 3)
+    {
+        chooseWorldFile();
+        return;
+    }
+#endif
 
     if (button->id == 1)
     {
@@ -249,6 +301,9 @@ void GuiImportWorldList::keyTyped(char_t c, int_t key)
 void GuiImportWorldList::updateScreen()
 {
     GuiScreen::updateScreen();
+#if PLATFORM_PC
+    pollWorldFileDialog();
+#endif
     if (pendingConfirmIndex >= 0 &&
         pendingConfirmIndex < static_cast<int_t>(availableWorlds.size()) &&
         availableWorlds[pendingConfirmIndex].valid)
@@ -258,6 +313,80 @@ void GuiImportWorldList::updateScreen()
         mc->displayGuiScreen(new GuiConfirmWorldImport(this, availableWorlds[index]));
     }
 }
+
+#if PLATFORM_PC
+void GuiImportWorldList::chooseWorldFile()
+{
+    if (fileDialogState != nullptr)
+        return;
+
+    if (!s_fileDialogEventsInitialized)
+    {
+        if (!SDL_InitSubSystem(SDL_INIT_EVENTS))
+        {
+            fileDialogMessage = "File picker failed: " + std::string(SDL_GetError());
+            return;
+        }
+        s_fileDialogEventsInitialized = true;
+    }
+
+    fileDialogMessage.clear();
+    fileDialogState = std::make_shared<GuiImportWorldDialogState>();
+    auto *callbackState = new std::shared_ptr<GuiImportWorldDialogState>(fileDialogState);
+    static const SDL_DialogFileFilter filters[] = {
+        {"OptiCraft world packages", "ochworld;zip"}
+    };
+
+    std::string startLocation;
+    if (Minecraft::getMinecraftDir() != nullptr)
+        startLocation = Minecraft::getMinecraftDir()->toString();
+    SDL_ShowOpenFileDialog(worldFileDialogCallback, callbackState, nullptr, filters, 1,
+        startLocation.empty() ? nullptr : startLocation.c_str(), false);
+
+    for (GuiButton *control : controlList)
+        if (control->id == 3)
+            control->enabled = false;
+}
+
+void GuiImportWorldList::pollWorldFileDialog()
+{
+    if (fileDialogState == nullptr)
+        return;
+
+    SDL_PumpEvents();
+
+    std::string filePath;
+    std::string error;
+    {
+        std::lock_guard<std::mutex> lock(fileDialogState->mutex);
+        if (!fileDialogState->complete)
+            return;
+        filePath = fileDialogState->filePath;
+        error = fileDialogState->error;
+    }
+    fileDialogState.reset();
+    for (GuiButton *control : controlList)
+        if (control->id == 3)
+            control->enabled = true;
+
+    if (filePath.empty())
+    {
+        if (!error.empty())
+            fileDialogMessage = "File picker failed: " + error;
+        return;
+    }
+
+    WorldPackInfo world;
+    if (!WorldPackReader::readInfo(filePath, world))
+    {
+        fileDialogMessage = world.error.empty() ? "Selected file is not a valid world package." : world.error;
+        return;
+    }
+
+    fileDialogMessage.clear();
+    mc->displayGuiScreen(new GuiConfirmWorldImport(this, world));
+}
+#endif
 
 void GuiImportWorldList::handleSpecializedMenuInput()
 {
@@ -280,6 +409,13 @@ void GuiImportWorldList::drawScreen(int_t mouseX, int_t mouseY, float_t partialT
     else
     {
         drawDefaultBackground();
+#if PLATFORM_PC
+        drawCenteredString(fontRenderer, "Choose a .ochworld or .zip world package to import.",
+            width / 2, 58, 0xAAAAAA);
+        if (!fileDialogMessage.empty())
+            drawCenteredString(fontRenderer, fontRenderer->trimStringToWidth(fileDialogMessage, width - 24),
+                width / 2, 76, 0xFF7777);
+#else
         drawCenteredString(fontRenderer, emptyMessage1, width / 2, 45, 0xAAAAAA);
         drawCenteredString(fontRenderer,
             fontRenderer->trimStringToWidth(emptyMessage2, width - 24),
@@ -294,12 +430,18 @@ void GuiImportWorldList::drawScreen(int_t mouseX, int_t mouseY, float_t partialT
                 15, logY, 0x888888);
             logY += 10;
         }
+#endif
     }
 
     drawCenteredString(fontRenderer, screenTitle, width / 2, 10, 0xFFFFFF);
+#if PLATFORM_PC
+    drawCenteredString(fontRenderer, "Select a world package from your computer",
+        width / 2, 23, 0x888888);
+#else
     drawCenteredString(fontRenderer,
         SECTION + "7Select a world package to install into your save storage",
         width / 2, 23, 0x888888);
+#endif
 
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }

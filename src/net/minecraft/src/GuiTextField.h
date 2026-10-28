@@ -30,6 +30,7 @@ public:
 	void setCursorPositionEnd();
 	bool textboxKeyTyped(char_t c, int_t key);
 	void mouseClicked(int_t x, int_t y, int_t button);
+	void mouseDragged(int_t x, int_t button);
 	void drawTextBox();
 	void setMaxStringLength(int_t maxLen);
 	int_t getMaxStringLength() const;
@@ -73,6 +74,7 @@ public:
 
 private:
 	void drawSelectionBox(int_t x1, int_t y1, int_t x2, int_t y2);
+	void updateCursorFromMouse(int_t x);
 	int_t textLength() const;
 
 	FontRenderer *fontRenderer;
@@ -85,6 +87,7 @@ private:
 	int_t cursorCounter;
 	bool enableBackgroundDrawing;
 	bool canLoseFocus;
+	bool mouseSelecting;
 	int_t lineScrollOffset;
 	int_t cursorPosition;
 	int_t selectionEnd;

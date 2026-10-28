@@ -27,7 +27,7 @@ void pushChar(int character);
 // repeat flag carries GLFW_REPEAT through so enableRepeatEvents() filtering
 // keeps working; consoles synthesize their own repeats and keep the
 // two-argument form.
-void pushKey(int lwjglKey, bool down, bool repeat = false);
+void pushKey(int lwjglKey, bool down, bool repeat = false, int modifiers = 0);
 void pushChar(int character);
 #endif
 
@@ -184,6 +184,14 @@ enum Key
 	KEY_MAX,
 };
 
+enum EventModifier
+{
+	EVENT_MOD_CONTROL = 1,
+	EVENT_MOD_SHIFT = 2,
+	EVENT_MOD_ALT = 4,
+	EVENT_MOD_SUPER = 8,
+};
+
 // Keyboard functions
 jstring getKeyName(int_t key);
 
@@ -196,6 +204,9 @@ bool areRepeatEventsEnabled();
 char_t getEventCharacter();
 int_t getEventKey();
 bool getEventKeyState();
+#if !defined(PS2_PLATFORM) && !defined(WII_PLATFORM) && !defined(CTR_PLATFORM) && !defined(PLATFORM_PSP) && !PLATFORM_PSP
+int getEventModifiers();
+#endif
 
 // Polling
 void poll();

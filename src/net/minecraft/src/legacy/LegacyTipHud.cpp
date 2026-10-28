@@ -190,6 +190,8 @@ void LegacyTipHud::render(Minecraft *mc, int_t screenWidth, int_t screenHeight)
         renderDisable(RenderCapability::Blend);
     }
 
+    renderEnable(RenderCapability::Blend);
+    renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
     renderPushMatrix();
     renderTranslate(static_cast<float_t>(x + TIP_TEXT_INSET), static_cast<float_t>(y + TIP_TEXT_INSET), 0.0f);
     renderScale(TIP_TEXT_SCALE, TIP_TEXT_SCALE, 1.0f);
@@ -200,4 +202,5 @@ void LegacyTipHud::render(Minecraft *mc, int_t screenWidth, int_t screenHeight)
         lineY += static_cast<int_t>(TIP_LINE_SPACING / TIP_TEXT_SCALE);
     }
     renderPopMatrix();
+    renderDisable(RenderCapability::Blend);
 }
