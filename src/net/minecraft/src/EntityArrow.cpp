@@ -44,6 +44,11 @@ EntityArrow::EntityArrow(World *world, EntityLiving *shooter)
 }
 
 EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity)
+	: EntityArrow(world, shooter, velocity, nullptr)
+{
+}
+
+EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity, const Vec3D *aimTarget)
 	: EntityArrow(world)
 {
 	if (shooter == nullptr)
@@ -58,6 +63,80 @@ EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity)
 	posZ -= (double)(MathHelper::sin(rotationYaw / 180.0f * (float)M_PI) * 0.16f);
 	setPosition(posX, posY, posZ);
 	yOffset = 0.0f;
+
+	if (aimTarget != nullptr)
+	{
+		setArrowHeadingToTarget(aimTarget->xCoord, aimTarget->yCoord, aimTarget->zCoord, velocity);
+		return;
+	}
+
+	if (shooter->isPlayer() && worldObj != nullptr)
+	{
+		const double eyeX = shooter->posX;
+		const double eyeY = shooter->posY + (double)shooter->getEyeHeight();
+		const double eyeZ = shooter->posZ;
+
+		const double lookX = (double)(-MathHelper::sin(shooter->rotationYaw / 180.0f * (float)M_PI) * MathHelper::cos(shooter->rotationPitch / 180.0f * (float)M_PI));
+		const double lookY = (double)(-MathHelper::sin(shooter->rotationPitch / 180.0f * (float)M_PI));
+		const double lookZ = (double)(MathHelper::cos(shooter->rotationYaw / 180.0f * (float)M_PI) * MathHelper::cos(shooter->rotationPitch / 180.0f * (float)M_PI));
+
+		constexpr double maxRayDist = 128.0;
+		Vec3D *startVec = Vec3D::createVector(eyeX, eyeY, eyeZ);
+		Vec3D *endVec = Vec3D::createVector(eyeX + lookX * maxRayDist, eyeY + lookY * maxRayDist, eyeZ + lookZ * maxRayDist);
+
+		double targetDist = maxRayDist;
+		double targetX = eyeX + lookX * maxRayDist;
+		double targetY = eyeY + lookY * maxRayDist;
+		double targetZ = eyeZ + lookZ * maxRayDist;
+
+		MovingObjectPosition *blockHit = worldObj->rayTraceBlocks(startVec, endVec, false, true);
+		if (blockHit != nullptr)
+		{
+			targetDist = startVec->distanceTo(blockHit->hitVec);
+			targetX = blockHit->hitVec->xCoord;
+			targetY = blockHit->hitVec->yCoord;
+			targetZ = blockHit->hitVec->zCoord;
+			delete blockHit;
+		}
+
+		AxisAlignedBB *sweepAABB = shooter->boundingBox->addCoord(lookX * targetDist, lookY * targetDist, lookZ * targetDist)->expand(1.0, 1.0, 1.0);
+		std::vector<Entity *> &candidates = worldObj->getEntitiesWithinAABBExcludingEntity(shooter, sweepAABB);
+		for (Entity *candidate : candidates)
+		{
+			if (candidate == nullptr || !candidate->canBeCollidedWith())
+				continue;
+
+			AxisAlignedBB *candBB = candidate->boundingBox->expand(static_cast<double>(0.3f), static_cast<double>(0.3f), static_cast<double>(0.3f));
+			MovingObjectPosition *intercept = candBB->calculateIntercept(startVec, endVec);
+			if (intercept != nullptr)
+			{
+				const double d = startVec->distanceTo(intercept->hitVec);
+				if (d < targetDist)
+				{
+					targetDist = d;
+					targetX = intercept->hitVec->xCoord;
+					targetY = intercept->hitVec->yCoord;
+					targetZ = intercept->hitVec->zCoord;
+				}
+				delete intercept;
+			}
+		}
+
+		if (targetDist < 2.0)
+		{
+			targetX = eyeX + lookX * 2.0;
+			targetY = eyeY + lookY * 2.0;
+			targetZ = eyeZ + lookZ * 2.0;
+		}
+
+		const double aimDx = targetX - posX;
+		const double aimDy = targetY - posY;
+		const double aimDz = targetZ - posZ;
+		const float inaccuracy = (velocity >= 2.0f) ? 0.0f : (2.0f - velocity) * 0.5f;
+		setArrowHeading(aimDx, aimDy, aimDz, velocity * 1.5f, inaccuracy);
+		return;
+	}
+
 	motionX = (double)(-MathHelper::sin(rotationYaw / 180.0f * (float)M_PI) * MathHelper::cos(rotationPitch / 180.0f * (float)M_PI));
 	motionZ = (double)(MathHelper::cos(rotationYaw / 180.0f * (float)M_PI) * MathHelper::cos(rotationPitch / 180.0f * (float)M_PI));
 	motionY = (double)(-MathHelper::sin(rotationPitch / 180.0f * (float)M_PI));
@@ -120,6 +199,15 @@ EntityLiving *EntityArrow::getShootingEntity()
 	Entity *entity = worldObj->getEntityByID(shootingEntityId);
 	owner = entity != nullptr && entity->isLiving() ? static_cast<EntityLiving *>(entity) : nullptr;
 	return owner;
+}
+
+bool EntityArrow::setArrowHeadingToTarget(double x, double y, double z, float velocity)
+{
+	const double dx = x - posX;
+	const double dy = y - posY;
+	const double dz = z - posZ;
+	setArrowHeading(dx, dy, dz, velocity * 1.5f, 0.0f);
+	return true;
 }
 
 void EntityArrow::setArrowHeading(double x, double y, double z, float velocity, float inaccuracy)

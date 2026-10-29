@@ -41,6 +41,7 @@ public:
 	void setKnockbackStrength(int_t strength);
 	EntityLiving *getShootingEntity();
 	void setShootingEntity(EntityLiving *shooter);
+	bool setArrowHeadingToTarget(double x, double y, double z, float velocity);
 
 public:
 	int_t xTile;
@@ -56,7 +57,6 @@ public:
 	EntityLiving *owner;
 
 private:
-	bool setArrowHeadingToTarget(double x, double y, double z, float velocity);
 
 	int_t ticksInGround;
 	int_t ticksInAir;
