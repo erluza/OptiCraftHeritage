@@ -13,8 +13,19 @@ void RenderArrow::renderArrow(EntityArrow* entityArrow, double d, double d1, dou
 
     renderPushMatrix();
     renderTranslate((float)d, (float)d1, (float)d2);
-    renderRotate((entityArrow->prevRotationYaw + (entityArrow->rotationYaw - entityArrow->prevRotationYaw) * f1) - 90.0f, 0.0f, 1.0f, 0.0f);
-    renderRotate(entityArrow->prevRotationPitch + (entityArrow->rotationPitch - entityArrow->prevRotationPitch) * f1, 0.0f, 0.0f, 1.0f);
+
+    float yawDiff = entityArrow->rotationYaw - entityArrow->prevRotationYaw;
+    while (yawDiff < -180.0f) yawDiff += 360.0f;
+    while (yawDiff >= 180.0f) yawDiff -= 360.0f;
+    const float interpYaw = entityArrow->prevRotationYaw + yawDiff * f1;
+
+    float pitchDiff = entityArrow->rotationPitch - entityArrow->prevRotationPitch;
+    while (pitchDiff < -180.0f) pitchDiff += 360.0f;
+    while (pitchDiff >= 180.0f) pitchDiff -= 360.0f;
+    const float interpPitch = entityArrow->prevRotationPitch + pitchDiff * f1;
+
+    renderRotate(interpYaw - 90.0f, 0.0f, 1.0f, 0.0f);
+    renderRotate(interpPitch, 0.0f, 0.0f, 1.0f);
 
     Tessellator* tessellator = &Tessellator::instance;
 
