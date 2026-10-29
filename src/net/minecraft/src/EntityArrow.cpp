@@ -63,11 +63,27 @@ EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity, co
 
 	if (shooter->isPlayer())
 	{
-		// Spawn directly on the player's view axis (crosshair line of sight)
-		// without lateral shoulder offset (no cos(yaw)*0.16f).
-		const double spawnX = shooter->posX + lookX * 0.16;
-		const double spawnY = shooter->posY + (double)shooter->getEyeHeight() + lookY * 0.16;
-		const double spawnZ = shooter->posZ + lookZ * 0.16;
+		// Arrow model in RenderArrow extends 0.675m backwards from its origin (shaft -8 to +8, translate -4).
+		// Forward offset ensures the tail (nock/feathers) is completely in front of the player's head and bow.
+		double forwardOffset = 0.80;
+		const double eyeY = shooter->posY + (double)shooter->getEyeHeight() - 0.1;
+
+		if (worldObj != nullptr)
+		{
+			Vec3D *startVec = Vec3D::createVector(shooter->posX, eyeY, shooter->posZ);
+			Vec3D *endVec = Vec3D::createVector(shooter->posX + lookX * forwardOffset, eyeY + lookY * forwardOffset, shooter->posZ + lookZ * forwardOffset);
+			MovingObjectPosition *blockHit = worldObj->rayTraceBlocks(startVec, endVec, false, true);
+			if (blockHit != nullptr)
+			{
+				const double hitDist = startVec->distanceTo(blockHit->hitVec);
+				forwardOffset = std::max(0.1, hitDist - 0.05);
+				delete blockHit;
+			}
+		}
+
+		const double spawnX = shooter->posX + lookX * forwardOffset;
+		const double spawnY = eyeY + lookY * forwardOffset;
+		const double spawnZ = shooter->posZ + lookZ * forwardOffset;
 
 		setLocationAndAngles(spawnX, spawnY, spawnZ, shooter->rotationYaw, shooter->rotationPitch);
 		yOffset = 0.0f;
