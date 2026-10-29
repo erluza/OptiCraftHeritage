@@ -23,33 +23,33 @@
 #include "platform/PlatformTuning.h"
 
 EntityArrow::EntityArrow(World *world)
-	: Entity(world), xTile(-1), yTile(-1), zTile(-1), inTile(0), inData(0), inGround(false),
-	  doesArrowBelongToPlayer(false), arrowShake(0), arrowCritical(false), owner(nullptr), ticksInGround(0),
-	  ticksInAir(0), damage(2.0), knockbackStrength(0), shootingEntityId(-1)
+: Entity(world), xTile(-1), yTile(-1), zTile(-1), inTile(0), inData(0), inGround(false),
+doesArrowBelongToPlayer(false), arrowShake(0), arrowCritical(false), owner(nullptr), ticksInGround(0),
+ticksInAir(0), damage(2.0), knockbackStrength(0), shootingEntityId(-1)
 {
 	ensureEntityInit();
 	setSize(0.5f, 0.5f);
 }
 
 EntityArrow::EntityArrow(World *world, double x, double y, double z)
-	: EntityArrow(world)
+: EntityArrow(world)
 {
 	setPosition(x, y, z);
 	yOffset = 0.0f;
 }
 
 EntityArrow::EntityArrow(World *world, EntityLiving *shooter)
-	: EntityArrow(world, shooter, 1.0f)
+: EntityArrow(world, shooter, 1.0f)
 {
 }
 
 EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity)
-	: EntityArrow(world, shooter, velocity, nullptr)
+: EntityArrow(world, shooter, velocity, nullptr)
 {
 }
 
 EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity, const Vec3D *aimTarget)
-	: EntityArrow(world)
+: EntityArrow(world)
 {
 	if (shooter == nullptr)
 		return;
@@ -120,7 +120,7 @@ EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity, co
 
 	// Fallback for non-player shooters (mobs/skeletons)
 	setLocationAndAngles(shooter->posX, shooter->posY + (double)shooter->getEyeHeight(), shooter->posZ,
-		shooter->rotationYaw, shooter->rotationPitch);
+						 shooter->rotationYaw, shooter->rotationPitch);
 	posX -= (double)(MathHelper::cos(rotationYaw / 180.0f * (float)M_PI) * 0.16f);
 	posY -= static_cast<double>(0.1f);
 	posZ -= (double)(MathHelper::sin(rotationYaw / 180.0f * (float)M_PI) * 0.16f);
@@ -137,7 +137,7 @@ EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity, co
 }
 
 EntityArrow::EntityArrow(World *world, EntityLiving *shooter, EntityLiving *target, float speed, float spread)
-	: EntityArrow(world)
+: EntityArrow(world)
 {
 	setSize(0.6f, 1.8f);
 	if (shooter == nullptr || target == nullptr)
@@ -153,13 +153,13 @@ EntityArrow::EntityArrow(World *world, EntityLiving *shooter, EntityLiving *targ
 	if (horizontal < 1.0e-7)
 		return;
 
-#if PLATFORM_FLOAT_ENTITY_CORE_MATH
+	#if PLATFORM_FLOAT_ENTITY_CORE_MATH
 	const float yaw = std::atan2(static_cast<float>(dz), static_cast<float>(dx)) * 180.0f / static_cast<float>(M_PI) - 90.0f;
 	const float pitch = -std::atan2(static_cast<float>(dy), static_cast<float>(horizontal)) * 180.0f / static_cast<float>(M_PI);
-#else
+	#else
 	const float yaw = (float)(JavaMath::atan2(dz, dx) * 180.0 / (double)(float)M_PI) - 90.0f;
 	const float pitch = (float)(-(JavaMath::atan2(dy, horizontal) * 180.0 / (double)(float)M_PI));
-#endif
+	#endif
 	const double normX = dx / horizontal;
 	const double normZ = dz / horizontal;
 	setLocationAndAngles(shooter->posX + normX, posY, shooter->posZ + normZ, yaw, pitch);
@@ -220,18 +220,18 @@ void EntityArrow::setArrowHeading(double x, double y, double z, float velocity, 
 	motionX = x;
 	motionY = y;
 	motionZ = z;
-#if PLATFORM_FLOAT_ENTITY_CORE_MATH
+	#if PLATFORM_FLOAT_ENTITY_CORE_MATH
 	const float fx = static_cast<float>(x);
 	const float fy = static_cast<float>(y);
 	const float fz = static_cast<float>(z);
 	const float horizontal = MathHelper::sqrt_float(fx * fx + fz * fz);
 	prevRotationYaw = rotationYaw = std::atan2(fx, fz) * 180.0f / static_cast<float>(M_PI);
 	prevRotationPitch = rotationPitch = std::atan2(fy, horizontal) * 180.0f / static_cast<float>(M_PI);
-#else
+	#else
 	const float horizontal = MathHelper::sqrt_double(x * x + z * z);
 	prevRotationYaw = rotationYaw = (float)(JavaMath::atan2(x, z) * 180.0 / (double)(float)M_PI);
 	prevRotationPitch = rotationPitch = (float)(JavaMath::atan2(y, (double)horizontal) * 180.0 / (double)(float)M_PI);
-#endif
+	#endif
 	ticksInGround = 0;
 }
 
@@ -242,18 +242,18 @@ void EntityArrow::setVelocity(double x, double y, double z)
 	motionZ = z;
 	if (prevRotationPitch == 0.0f && prevRotationYaw == 0.0f)
 	{
-#if PLATFORM_FLOAT_ENTITY_CORE_MATH
+		#if PLATFORM_FLOAT_ENTITY_CORE_MATH
 		const float fx = static_cast<float>(x);
 		const float fy = static_cast<float>(y);
 		const float fz = static_cast<float>(z);
 		const float horizontal = MathHelper::sqrt_float(fx * fx + fz * fz);
 		prevRotationYaw = rotationYaw = std::atan2(fx, fz) * 180.0f / static_cast<float>(M_PI);
 		prevRotationPitch = rotationPitch = std::atan2(fy, horizontal) * 180.0f / static_cast<float>(M_PI);
-#else
+		#else
 		const float horizontal = MathHelper::sqrt_double(x * x + z * z);
 		prevRotationYaw = rotationYaw = (float)(JavaMath::atan2(x, z) * 180.0 / (double)(float)M_PI);
 		prevRotationPitch = rotationPitch = (float)(JavaMath::atan2(y, (double)horizontal) * 180.0 / (double)(float)M_PI);
-#endif
+		#endif
 		setLocationAndAngles(posX, posY, posZ, rotationYaw, rotationPitch);
 		ticksInGround = 0;
 	}
@@ -266,18 +266,18 @@ void EntityArrow::onUpdate()
 
 	if (prevRotationPitch == 0.0f && prevRotationYaw == 0.0f)
 	{
-#if PLATFORM_FLOAT_ENTITY_CORE_MATH
+		#if PLATFORM_FLOAT_ENTITY_CORE_MATH
 		const float fx = static_cast<float>(motionX);
 		const float fy = static_cast<float>(motionY);
 		const float fz = static_cast<float>(motionZ);
 		const float horizontal = MathHelper::sqrt_float(fx * fx + fz * fz);
 		prevRotationYaw = rotationYaw = std::atan2(fx, fz) * 180.0f / static_cast<float>(M_PI);
 		prevRotationPitch = rotationPitch = std::atan2(fy, horizontal) * 180.0f / static_cast<float>(M_PI);
-#else
+		#else
 		const float horizontal = MathHelper::sqrt_double(motionX * motionX + motionZ * motionZ);
 		prevRotationYaw = rotationYaw = (float)(JavaMath::atan2(motionX, motionZ) * 180.0 / (double)(float)M_PI);
 		prevRotationPitch = rotationPitch = (float)(JavaMath::atan2(motionY, (double)horizontal) * 180.0 / (double)(float)M_PI);
-#endif
+		#endif
 	}
 
 	int_t blockId = worldObj->getBlockId(xTile, yTile, zTile);
@@ -375,7 +375,7 @@ void EntityArrow::onUpdate()
 						const float horizontal = MathHelper::sqrt_double(motionX * motionX + motionZ * motionZ);
 						if (horizontal > 0.0f)
 							hit->entityHit->addVelocity(motionX * (double)knockbackStrength * static_cast<double>(0.6f) / (double)horizontal, 0.1,
-								motionZ * (double)knockbackStrength * static_cast<double>(0.6f) / (double)horizontal);
+														motionZ * (double)knockbackStrength * static_cast<double>(0.6f) / (double)horizontal);
 					}
 				}
 				worldObj->playSoundAtEntity(this, "random.bowhit", 1.0f, 1.2f / (rand.nextFloat() * 0.2f + 0.9f));
@@ -420,29 +420,29 @@ void EntityArrow::onUpdate()
 	{
 		for (int_t i = 0; i < 4; ++i)
 			worldObj->spawnParticle("crit", posX + motionX * (double)i / 4.0, posY + motionY * (double)i / 4.0,
-				posZ + motionZ * (double)i / 4.0, -motionX, -motionY + 0.2, -motionZ);
+									posZ + motionZ * (double)i / 4.0, -motionX, -motionY + 0.2, -motionZ);
 	}
 
 	posX += motionX;
 	posY += motionY;
 	posZ += motionZ;
-#if PLATFORM_FLOAT_ENTITY_CORE_MATH
+	#if PLATFORM_FLOAT_ENTITY_CORE_MATH
 	const float motionXf = static_cast<float>(motionX);
 	const float motionYf = static_cast<float>(motionY);
 	const float motionZf = static_cast<float>(motionZ);
 	const float horizontalSpeed = MathHelper::sqrt_float(motionXf * motionXf + motionZf * motionZf);
 	rotationYaw = std::atan2(motionXf, motionZf) * 180.0f / static_cast<float>(M_PI);
 	for (rotationPitch = std::atan2(motionYf, horizontalSpeed) * 180.0f / static_cast<float>(M_PI);
-#else
-	const float horizontalSpeed = MathHelper::sqrt_double(motionX * motionX + motionZ * motionZ);
+		 #else
+		 const float horizontalSpeed = MathHelper::sqrt_double(motionX * motionX + motionZ * motionZ);
 	rotationYaw = (float)(JavaMath::atan2(motionX, motionZ) * 180.0 / (double)(float)M_PI);
 	for (rotationPitch = (float)(JavaMath::atan2(motionY, (double)horizontalSpeed) * 180.0 / (double)(float)M_PI);
-#endif
-		rotationPitch - prevRotationPitch < -180.0f; prevRotationPitch -= 360.0f) {}
-	while (rotationPitch - prevRotationPitch >= 180.0f) prevRotationPitch += 360.0f;
-	while (rotationYaw - prevRotationYaw < -180.0f) prevRotationYaw -= 360.0f;
-	while (rotationYaw - prevRotationYaw >= 180.0f) prevRotationYaw += 360.0f;
-	rotationPitch = prevRotationPitch + (rotationPitch - prevRotationPitch) * 0.2f;
+		 #endif
+		 rotationPitch - prevRotationPitch < -180.0f; prevRotationPitch -= 360.0f) {}
+		 while (rotationPitch - prevRotationPitch >= 180.0f) prevRotationPitch += 360.0f;
+		 while (rotationYaw - prevRotationYaw < -180.0f) prevRotationYaw -= 360.0f;
+		 while (rotationYaw - prevRotationYaw >= 180.0f) prevRotationYaw += 360.0f;
+		 rotationPitch = prevRotationPitch + (rotationPitch - prevRotationPitch) * 0.2f;
 	rotationYaw = prevRotationYaw + (rotationYaw - prevRotationYaw) * 0.2f;
 
 	float drag = 0.99f;
@@ -451,8 +451,8 @@ void EntityArrow::onUpdate()
 	{
 		for (int_t i = 0; i < 4; ++i)
 			worldObj->spawnParticle("bubble", posX - motionX * 0.25, posY - motionY * 0.25, posZ - motionZ * 0.25,
-				motionX, motionY, motionZ);
-		drag = 0.8f;
+									motionX, motionY, motionZ);
+			drag = 0.8f;
 	}
 	motionX *= (double)drag;
 	motionY *= (double)drag;
@@ -498,7 +498,7 @@ void EntityArrow::onCollideWithPlayer(EntityPlayer *player)
 		if (added)
 		{
 			worldObj->playSoundAtEntity(this, "random.pop", 0.2f,
-				((rand.nextFloatDifference()) * 0.7f + 1.0f) * 2.0f);
+										((rand.nextFloatDifference()) * 0.7f + 1.0f) * 2.0f);
 			player->onItemPickup(this, 1);
 			setEntityDead();
 		}

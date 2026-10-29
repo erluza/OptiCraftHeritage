@@ -22,6 +22,11 @@ std::string minecraftDirectory()
     return Ps2SaveStorage::root();
 }
 
+std::vector<std::string> storageRoots()
+{
+    return {Ps2SaveStorage::root(), "mass:/", "mass0:/", "cdrom0:/", "host:/"};
+}
+
 bool saveConverterUsesSavesSubdirectory()
 {
     return false;

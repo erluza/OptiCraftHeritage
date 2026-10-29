@@ -23,6 +23,11 @@ std::string minecraftDirectory()
     return "ms0:/PSP/GAME/OptiCraft";
 }
 
+std::vector<std::string> storageRoots()
+{
+    return {minecraftDirectory(), "ms0:/", "ef0:/"};
+}
+
 bool saveConverterUsesSavesSubdirectory()
 {
     return false;

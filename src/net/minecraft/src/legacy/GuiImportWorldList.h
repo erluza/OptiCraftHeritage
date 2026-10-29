@@ -30,6 +30,7 @@ public:
     int_t getSelectedWorldIndex() const { return selectedIndex; }
     void setSelectedWorldIndex(int_t index);
     void setPendingConfirmIndex(int_t index) { pendingConfirmIndex = index; }
+    void acceptBrowserFile(const std::string &path);
     GuiScreen *getParent() const { return parentScreen; }
 
 private:

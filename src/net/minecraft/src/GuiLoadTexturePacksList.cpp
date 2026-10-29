@@ -6,6 +6,8 @@
 #include "SoundManager.h"
 #include "TexturePackList.h"
 #include "GuiConfirmTexturePackInstall.h"
+#include "GuiFileBrowser.h"
+#include "FileBrowserPaths.h"
 #include "mods/OchPackReader.h"
 #include "platform/Storage.h"
 #include "unzip.h"
@@ -42,6 +44,11 @@ struct GuiTexturePackDialogState
 
 namespace
 {
+void texturePackBrowserSelection(void *userData, const std::string &path)
+{
+    static_cast<GuiLoadTexturePacksList *>(userData)->acceptBrowserFile(path);
+}
+
 #if PLATFORM_PC
 bool s_texturePackDialogEventsInitialized = false;
 
@@ -331,8 +338,9 @@ void GuiLoadTexturePacksList::initGui()
     delete slotList;
     slotList = nullptr;
     controlList.clear();
-    controlList.push_back(new GuiButton(3, width / 2 - 155, height - 32, 150, 20, "Choose File..."));
-    controlList.push_back(new GuiButton(2, width / 2 + 5, height - 32, 150, 20, "Back"));
+    controlList.push_back(new GuiButton(3, width / 2 - 155, height - 32, 100, 20, "Choose File..."));
+    controlList.push_back(new GuiButton(4, width / 2 - 50, height - 32, 100, 20, "Browse Files"));
+    controlList.push_back(new GuiButton(2, width / 2 + 55, height - 32, 100, 20, "Back"));
 #else
     if (!scanned_)
     {
@@ -350,13 +358,15 @@ void GuiLoadTexturePacksList::initGui()
         slotList = new GuiSlotLoadTexturePacks(this);
         slotList->registerScrollButtons(controlList, 7, 8);
 
-        controlList.push_back(new GuiButton(1, width / 2 - 155, height - 32, 150, 20, "Install Selected"));
-        controlList.push_back(new GuiButton(2, width / 2 + 5, height - 32, 150, 20, "Back"));
+        controlList.push_back(new GuiButton(1, width / 2 - 155, height - 32, 100, 20, "Install Selected"));
+        controlList.push_back(new GuiButton(4, width / 2 - 50, height - 32, 100, 20, "Browse Files"));
+        controlList.push_back(new GuiButton(2, width / 2 + 55, height - 32, 100, 20, "Back"));
         setSelectedPackIndex(selectedIndex);
     }
     else
     {
-        controlList.push_back(new GuiButton(2, width / 2 - 75, height - 36, 150, 20, "Back"));
+        controlList.push_back(new GuiButton(4, width / 2 - 105, height - 36, 100, 20, "Browse Files"));
+        controlList.push_back(new GuiButton(2, width / 2 + 5, height - 36, 100, 20, "Back"));
     }
 #endif
 }
@@ -365,6 +375,13 @@ void GuiLoadTexturePacksList::actionPerformed(GuiButton *button)
 {
     if (!button->enabled)
         return;
+
+    if (button->id == 4)
+    {
+        mc->displayGuiScreen(new GuiFileBrowser(this, texturePackBrowserSelection, this,
+            {".ochpack", ".zip"}, "Load Texture Pack"));
+        return;
+    }
 
 #if PLATFORM_PC
     if (button->id == 3)
@@ -413,6 +430,47 @@ void GuiLoadTexturePacksList::updateScreen()
         pendingConfirmIndex = -1;
         mc->displayGuiScreen(new GuiConfirmTexturePackInstall(this, availablePacks[idx]));
     }
+}
+
+void GuiLoadTexturePacksList::acceptBrowserFile(const std::string &path)
+{
+    if (path.empty())
+        return;
+
+    TexturePackCandidate candidate;
+    candidate.filePath = path;
+    candidate.fileName = FileBrowserPaths::baseName(path);
+    std::string lowerName = candidate.fileName;
+    std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(),
+        [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+    const bool isOch = lowerName.size() >= 8 && lowerName.substr(lowerName.size() - 8) == ".ochpack";
+    if (isOch)
+    {
+        OchPackInfo info;
+        if (!OchPackReader::readInfo(path, info))
+        {
+            fileDialogMessage_ = "Selected file is not a valid .ochpack package.";
+            return;
+        }
+        candidate.name = info.name;
+        candidate.version = info.version;
+        candidate.author = info.author;
+        candidate.description = info.description;
+        candidate.type = info.type;
+    }
+    else
+    {
+        candidate.name = candidate.fileName;
+        candidate.version = "1.0";
+        candidate.description = "Texture Pack (.zip)";
+        candidate.type = "texturepack";
+    }
+    candidate.isInstalled = mc != nullptr && mc->texturePackList != nullptr &&
+        mc->texturePackList->isPackInstalled(candidate.fileName);
+
+    fileDialogMessage_.clear();
+    availablePacks.push_back(candidate);
+    pendingConfirmIndex = static_cast<int_t>(availablePacks.size()) - 1;
 }
 
 #if PLATFORM_PC

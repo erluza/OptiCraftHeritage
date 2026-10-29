@@ -6,6 +6,7 @@
 #include "SoundManager.h"
 #include "ModManager.h"
 #include "GuiConfirmModInstall.h"
+#include "GuiFileBrowser.h"
 #include "platform/Storage.h"
 #include "platform/PlatformConfig.h"
 
@@ -39,6 +40,11 @@ struct GuiLoadModsDialogState
 
 namespace
 {
+void modBrowserSelection(void *userData, const std::string &path)
+{
+    static_cast<GuiLoadModsList *>(userData)->acceptBrowserFile(path);
+}
+
 #if PLATFORM_PC
 bool s_modFileDialogEventsInitialized = false;
 
@@ -275,8 +281,9 @@ void GuiLoadModsList::initGui()
     delete slotList;
     slotList = nullptr;
     controlList.clear();
-    controlList.push_back(new GuiButton(3, width / 2 - 155, height - 32, 150, 20, "Choose File..."));
-    controlList.push_back(new GuiButton(2, width / 2 + 5, height - 32, 150, 20, "Back"));
+    controlList.push_back(new GuiButton(3, width / 2 - 155, height - 32, 100, 20, "Choose File..."));
+    controlList.push_back(new GuiButton(4, width / 2 - 50, height - 32, 100, 20, "Browse Files"));
+    controlList.push_back(new GuiButton(2, width / 2 + 55, height - 32, 100, 20, "Back"));
 #else
     if (!scanned_)
     {
@@ -294,13 +301,15 @@ void GuiLoadModsList::initGui()
         slotList = new GuiSlotLoadMods(this);
         slotList->registerScrollButtons(controlList, 7, 8);
 
-        controlList.push_back(new GuiButton(1, width / 2 - 155, height - 32, 150, 20, "Install Selected"));
-        controlList.push_back(new GuiButton(2, width / 2 + 5, height - 32, 150, 20, "Back"));
+        controlList.push_back(new GuiButton(1, width / 2 - 155, height - 32, 100, 20, "Install Selected"));
+        controlList.push_back(new GuiButton(4, width / 2 - 50, height - 32, 100, 20, "Browse Files"));
+        controlList.push_back(new GuiButton(2, width / 2 + 55, height - 32, 100, 20, "Back"));
         setSelectedPackIndex(selectedIndex);
     }
     else
     {
-        controlList.push_back(new GuiButton(2, width / 2 - 75, height - 36, 150, 20, "Back"));
+        controlList.push_back(new GuiButton(4, width / 2 - 105, height - 36, 100, 20, "Browse Files"));
+        controlList.push_back(new GuiButton(2, width / 2 + 5, height - 36, 100, 20, "Back"));
     }
 #endif
 }
@@ -309,6 +318,13 @@ void GuiLoadModsList::actionPerformed(GuiButton *button)
 {
     if (!button->enabled)
         return;
+
+    if (button->id == 4)
+    {
+        mc->displayGuiScreen(new GuiFileBrowser(this, modBrowserSelection, this,
+            {".ochpack"}, "Load Mod"));
+        return;
+    }
 
 #if PLATFORM_PC
     if (button->id == 3)
@@ -357,6 +373,23 @@ void GuiLoadModsList::updateScreen()
         pendingConfirmIndex = -1;
         mc->displayGuiScreen(new GuiConfirmModInstall(this, availablePacks[idx]));
     }
+}
+
+void GuiLoadModsList::acceptBrowserFile(const std::string &path)
+{
+    if (path.empty())
+        return;
+
+    OchPackInfo pack;
+    if (!OchPackReader::readInfo(path, pack))
+    {
+        fileDialogMessage_ = "Selected file is not a valid .ochpack package.";
+        return;
+    }
+
+    fileDialogMessage_.clear();
+    availablePacks.push_back(pack);
+    pendingConfirmIndex = static_cast<int_t>(availablePacks.size()) - 1;
 }
 
 #if PLATFORM_PC

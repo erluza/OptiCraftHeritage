@@ -33,6 +33,7 @@ public:
     int_t getSelectedPackIndex() const { return selectedIndex; }
     void setSelectedPackIndex(int_t index);
     void setPendingConfirmIndex(int_t index) { pendingConfirmIndex = index; }
+    void acceptBrowserFile(const std::string &path);
     const std::vector<OchPackInfo> &getPacks() const { return availablePacks; }
     FontRenderer *getFont() { return fontRenderer; }
 

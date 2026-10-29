@@ -46,6 +46,7 @@ public:
     int_t getSelectedPackIndex() const { return selectedIndex; }
     void setSelectedPackIndex(int_t index);
     void setPendingConfirmIndex(int_t index) { pendingConfirmIndex = index; }
+    void acceptBrowserFile(const std::string &path);
     GuiScreen *getParent() const { return parentScreen; }
 
 private:

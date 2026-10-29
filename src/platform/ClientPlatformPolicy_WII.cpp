@@ -21,6 +21,11 @@ std::string minecraftDirectory()
     return GameResources::getExeDir() + "/.minecraft";
 }
 
+std::vector<std::string> storageRoots()
+{
+    return {minecraftDirectory(), "sd:/", "usb:/", "usb2:/", "usb3:/", "usb4:/", "carda:/", "cardb:/"};
+}
+
 bool saveConverterUsesSavesSubdirectory()
 {
     return true;

@@ -5,6 +5,8 @@
 #include "pc/CrashHandler.h"
 #include "platform/PlatformConfig.h"
 
+#include <filesystem>
+
 namespace ClientPlatformPolicy
 {
 int initialWidth()
@@ -20,6 +22,16 @@ int initialHeight()
 std::string minecraftDirectory()
 {
     return GameResources::getExeDir() + "/.minecraft";
+}
+
+std::vector<std::string> storageRoots()
+{
+    std::vector<std::string> roots = {minecraftDirectory(), GameResources::getExeDir()};
+    std::error_code error;
+    const std::filesystem::path volume = std::filesystem::current_path(error).root_path();
+    if (!error && !volume.empty())
+        roots.push_back(volume.string());
+    return roots;
 }
 
 bool saveConverterUsesSavesSubdirectory()

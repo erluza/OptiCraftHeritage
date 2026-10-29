@@ -1,6 +1,7 @@
 #include "GuiImportWorldList.h"
 
 #include "GuiConfirmWorldImport.h"
+#include "GuiFileBrowser.h"
 #include "GuiSlot.h"
 #include "java/File.h"
 #include "net/minecraft/src/FontRenderer.h"
@@ -40,6 +41,11 @@ struct GuiImportWorldDialogState
 namespace
 {
 const std::string SECTION = "\xc2\xa7";
+
+void worldBrowserSelection(void *userData, const std::string &path)
+{
+    static_cast<GuiImportWorldList *>(userData)->acceptBrowserFile(path);
+}
 
 #if PLATFORM_PC
 bool s_fileDialogEventsInitialized = false;
@@ -227,8 +233,9 @@ void GuiImportWorldList::initGui()
     delete slotList;
     slotList = nullptr;
     clearControlList();
-    controlList.push_back(new GuiButton(3, width / 2 - 155, height - 32, 150, 20, "Choose File..."));
-    controlList.push_back(new GuiButton(2, width / 2 + 5, height - 32, 150, 20, "Back"));
+    controlList.push_back(new GuiButton(3, width / 2 - 155, height - 32, 100, 20, "Choose File..."));
+    controlList.push_back(new GuiButton(4, width / 2 - 50, height - 32, 100, 20, "Browse Files"));
+    controlList.push_back(new GuiButton(2, width / 2 + 55, height - 32, 100, 20, "Back"));
 #else
     if (!scanned)
     {
@@ -245,14 +252,16 @@ void GuiImportWorldList::initGui()
         slotList = new GuiSlotImportWorlds(this);
         slotList->registerScrollButtons(controlList, 7, 8);
 
-        controlList.push_back(new GuiButton(1, width / 2 - 155, height - 32, 150, 20,
+        controlList.push_back(new GuiButton(1, width / 2 - 155, height - 32, 100, 20,
                                             "Import Selected"));
-        controlList.push_back(new GuiButton(2, width / 2 + 5, height - 32, 150, 20, "Back"));
+        controlList.push_back(new GuiButton(4, width / 2 - 50, height - 32, 100, 20, "Browse Files"));
+        controlList.push_back(new GuiButton(2, width / 2 + 55, height - 32, 100, 20, "Back"));
         setSelectedWorldIndex(selectedIndex);
     }
     else
     {
-        controlList.push_back(new GuiButton(2, width / 2 - 75, height - 36, 150, 20, "Back"));
+        controlList.push_back(new GuiButton(4, width / 2 - 105, height - 36, 100, 20, "Browse Files"));
+        controlList.push_back(new GuiButton(2, width / 2 + 5, height - 36, 100, 20, "Back"));
     }
 #endif
 }
@@ -261,6 +270,13 @@ void GuiImportWorldList::actionPerformed(GuiButton *button)
 {
     if (button == nullptr || !button->enabled)
         return;
+
+    if (button->id == 4)
+    {
+        mc->displayGuiScreen(new GuiFileBrowser(this, worldBrowserSelection, this,
+            {".ochworld", ".zip"}, "Import World"));
+        return;
+    }
 
 #if PLATFORM_PC
     if (button->id == 3)
@@ -312,6 +328,23 @@ void GuiImportWorldList::updateScreen()
         pendingConfirmIndex = -1;
         mc->displayGuiScreen(new GuiConfirmWorldImport(this, availableWorlds[index]));
     }
+}
+
+void GuiImportWorldList::acceptBrowserFile(const std::string &path)
+{
+    if (path.empty())
+        return;
+
+    WorldPackInfo world;
+    if (!WorldPackReader::readInfo(path, world))
+    {
+        fileDialogMessage = world.error.empty() ? "Selected file is not a valid world package." : world.error;
+        return;
+    }
+
+    fileDialogMessage.clear();
+    availableWorlds.push_back(world);
+    pendingConfirmIndex = static_cast<int_t>(availableWorlds.size()) - 1;
 }
 
 #if PLATFORM_PC
