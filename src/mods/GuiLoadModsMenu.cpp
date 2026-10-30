@@ -2,6 +2,7 @@
 #include "GuiButton.h"
 #include "Minecraft.h"
 #include "FontRenderer.h"
+#include "GuiCompiledMods.h"
 #include "GuiLoadModsList.h"
 #include "platform/PlatformConfig.h"
 
@@ -38,6 +39,8 @@ void GuiLoadModsMenu::initGui()
     controlList.push_back(new GuiButton(2, centerX, nextY, btnW, btnH, "Load from USB Storage"));
     nextY += 28;
 #endif
+    controlList.push_back(new GuiButton(4, centerX, nextY, btnW, btnH, "Compiled Mods"));
+    nextY += 28;
     controlList.push_back(new GuiButton(3, centerX, nextY + 14, btnW, btnH, "Back"));
 }
 
@@ -53,6 +56,10 @@ void GuiLoadModsMenu::actionPerformed(GuiButton *button)
     else if (button->id == 2) // USB
     {
         mc->displayGuiScreen(new GuiLoadModsList(this, GuiLoadModsList::Source::USB));
+    }
+    else if (button->id == 4) // Compiled Mods
+    {
+        mc->displayGuiScreen(new GuiCompiledMods(this));
     }
     else if (button->id == 3) // Back
     {

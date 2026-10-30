@@ -17,6 +17,37 @@
 #include <cstdio>
 #include <cctype>
 
+namespace
+{
+std::unique_ptr<IMod> createCompiledMod(const std::string &id)
+{
+    if (id == "toomanyitems")
+        return std::make_unique<TooManyItemsMod>();
+    if (id == "reiminimap")
+        return std::make_unique<ReiMinimapMod>();
+    if (id == "strongholdlocator")
+        return std::make_unique<StrongholdLocatorMod>();
+    if (id == "autologin")
+        return std::make_unique<AutoLoginMod>();
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+    if (id == "oomtest")
+        return std::make_unique<OomTestMod>();
+#endif
+    return nullptr;
+}
+
+const std::vector<std::string> &compiledModIds()
+{
+    static const std::vector<std::string> ids = {
+        "toomanyitems", "reiminimap", "strongholdlocator", "autologin",
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+        "oomtest",
+#endif
+    };
+    return ids;
+}
+}
+
 ModManager::ModManager()
     : mc(nullptr)
     , initialized(false)
@@ -95,6 +126,46 @@ void ModManager::registerMod(std::unique_ptr<IMod> mod)
     if (!mod)
         return;
     mods.push_back(std::move(mod));
+}
+
+std::vector<CompiledModInfo> ModManager::getCompiledMods()
+{
+    std::vector<CompiledModInfo> result;
+    result.reserve(compiledModIds().size());
+    for (const std::string &id : compiledModIds())
+    {
+        std::unique_ptr<IMod> metadata = createCompiledMod(id);
+        if (metadata == nullptr)
+            continue;
+        result.push_back({id, metadata->getName(), metadata->getVersion(),
+            metadata->getDescription(), metadata->getAuthor(), getMod(id) != nullptr});
+    }
+    return result;
+}
+
+bool ModManager::addCompiledMod(const std::string &id)
+{
+    if (getMod(id) != nullptr)
+        return false;
+
+    std::unique_ptr<IMod> mod = createCompiledMod(id);
+    if (mod == nullptr)
+        return false;
+
+    if (initialized && mc != nullptr)
+    {
+        try
+        {
+            mod->onInit(mc);
+        }
+        catch (...)
+        {
+            MC_LOG_WARN("mods", "Failed to initialize compiled mod: %s\n", id.c_str());
+        }
+    }
+    registerMod(std::move(mod));
+    save();
+    return true;
 }
 
 IMod *ModManager::getMod(const std::string &id)
@@ -406,14 +477,18 @@ void ModManager::load()
             std::string val = line.substr(colon + 1);
             bool enabled = (val == "true" || val == "1" || val == "ON" || val == "on");
 
-            for (auto &mod : mods)
+            IMod *mod = getMod(id);
+            if (mod == nullptr)
             {
-                if (mod->getId() == id)
+                std::unique_ptr<IMod> compiledMod = createCompiledMod(id);
+                if (compiledMod != nullptr)
                 {
-                    mod->setEnabled(enabled);
-                    break;
+                    mod = compiledMod.get();
+                    registerMod(std::move(compiledMod));
                 }
             }
+            if (mod != nullptr)
+                mod->setEnabled(enabled);
         }
     }
 }

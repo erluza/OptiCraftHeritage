@@ -11,6 +11,16 @@ class Minecraft;
 class GuiContainer;
 class GuiIngame;
 
+struct CompiledModInfo
+{
+    std::string id;
+    std::string name;
+    std::string version;
+    std::string description;
+    std::string author;
+    bool added = false;
+};
+
 class ModManager
 {
 public:
@@ -22,6 +32,8 @@ public:
     void registerMod(std::unique_ptr<IMod> mod);
     const std::vector<std::unique_ptr<IMod>> &getMods() const { return mods; }
     std::vector<std::unique_ptr<IMod>> &getMods() { return mods; }
+    std::vector<CompiledModInfo> getCompiledMods();
+    bool addCompiledMod(const std::string &id);
 
     IMod *getMod(const std::string &id);
     bool isModEnabled(const std::string &id);
