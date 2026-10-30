@@ -570,6 +570,7 @@ void Minecraft::startGame()
     }
     else
     {
+#if PLATFORM_PC
         // The window already exists at the configured size; adopt the real
         // framebuffer size instead of the window rect, which differs on HiDPI
         // desktops (Windows display scaling / macOS backing scale).
@@ -578,6 +579,9 @@ void Minecraft::startGame()
         displayHeight = lwjgl::Display::getDisplayMode().getHeight();
         if (displayWidth  <= 0) displayWidth  = 1;
         if (displayHeight <= 0) displayHeight = 1;
+#else
+        lwjgl::Display::setDisplayMode(lwjgl::DisplayMode(displayWidth, displayHeight));
+#endif
     }
 
     lwjgl::Display::setTitle("Minecraft Minecraft 1.2.5");
@@ -1155,12 +1159,21 @@ void Minecraft::run()
                 {
                     int_t w = lwjgl::Display::getDisplayMode().getWidth();
                     int_t h = lwjgl::Display::getDisplayMode().getHeight();
+#if PLATFORM_PC
                     if (w > 0 && h > 0 && (w != displayWidth || h != displayHeight))
                     {
                         displayWidth  = w;
                         displayHeight = h;
                         resize(displayWidth, displayHeight);
                     }
+#else
+                    if (!fullscreen && (w != displayWidth || h != displayHeight))
+                    {
+                        displayWidth  = (w  <= 0) ? 1 : w;
+                        displayHeight = (h <= 0) ? 1 : h;
+                        resize(displayWidth, displayHeight);
+                    }
+#endif
                 }
 
                 checkGLError("Post render");
