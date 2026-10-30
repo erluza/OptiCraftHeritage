@@ -90,7 +90,7 @@ public:
         parent->drawRect(badgeX, badgeY, badgeX + 1, badgeY + badgeHeight, border);
         parent->drawRect(badgeX + badgeWidth - 1, badgeY, badgeX + badgeWidth, badgeY + badgeHeight, border);
         parent->drawCenteredString(font, mod.added
-            ? std::string("\xc2\xa7") + "a[ ADDED ]"
+            ? (mod.removable ? std::string("\xc2\xa7") + "e[ ADDED ]" : std::string("\xc2\xa7") + "a[ MANAGED ]")
             : std::string("\xc2\xa7") + "b[ AVAILABLE ]",
             badgeX + badgeWidth / 2, badgeY + 5, 0xFFFFFF);
     }
@@ -132,9 +132,20 @@ void GuiCompiledMods::selectIndex(int_t index)
         selectedIndex = std::max<int_t>(0, std::min<int_t>(index,
             static_cast<int_t>(compiledMods.size()) - 1));
     const bool canAdd = selectedIndex >= 0 && selectedIndex < static_cast<int_t>(compiledMods.size()) &&
-        !compiledMods[static_cast<std::size_t>(selectedIndex)].added;
+        (!compiledMods[static_cast<std::size_t>(selectedIndex)].added ||
+            compiledMods[static_cast<std::size_t>(selectedIndex)].removable);
     if (addButton != nullptr)
+    {
         addButton->enabled = canAdd;
+        if (selectedIndex < 0)
+            addButton->displayString = "Add to Mod List";
+        else
+        {
+            const CompiledModInfo &mod = compiledMods[static_cast<std::size_t>(selectedIndex)];
+            addButton->displayString = !mod.added ? "Add to Mod List" :
+                (mod.removable ? "Remove from Mod List" : "Managed Mod");
+        }
+    }
     if (slotList != nullptr && selectedIndex >= 0)
         slotList->scrollToElement(selectedIndex);
 }
@@ -145,9 +156,29 @@ void GuiCompiledMods::addSelectedMod()
         return;
 
     CompiledModInfo &mod = compiledMods[static_cast<std::size_t>(selectedIndex)];
+    if (mod.added)
+    {
+        removeSelectedMod();
+        return;
+    }
     if (mod.added || !ModManager::getInstance().addCompiledMod(mod.id))
         return;
     mod.added = true;
+    selectIndex(selectedIndex);
+    if (mc != nullptr && mc->sndManager != nullptr)
+        mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
+}
+
+void GuiCompiledMods::removeSelectedMod()
+{
+    if (selectedIndex < 0 || selectedIndex >= static_cast<int_t>(compiledMods.size()))
+        return;
+
+    CompiledModInfo &mod = compiledMods[static_cast<std::size_t>(selectedIndex)];
+    if (!mod.added || !mod.removable || !ModManager::getInstance().removeCompiledMod(mod.id))
+        return;
+    mod.added = false;
+    mod.removable = false;
     selectIndex(selectedIndex);
     if (mc != nullptr && mc->sndManager != nullptr)
         mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);

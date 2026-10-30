@@ -19,6 +19,7 @@ struct CompiledModInfo
     std::string description;
     std::string author;
     bool added = false;
+    bool removable = false;
 };
 
 class ModManager
@@ -34,6 +35,7 @@ public:
     std::vector<std::unique_ptr<IMod>> &getMods() { return mods; }
     std::vector<CompiledModInfo> getCompiledMods();
     bool addCompiledMod(const std::string &id);
+    bool removeCompiledMod(const std::string &id);
 
     IMod *getMod(const std::string &id);
     bool isModEnabled(const std::string &id);

@@ -46,6 +46,17 @@ const std::vector<std::string> &compiledModIds()
     };
     return ids;
 }
+
+bool isAlwaysRegisteredCompiledMod(const std::string &id)
+{
+    if (id == "strongholdlocator")
+        return true;
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+    if (id == "oomtest")
+        return true;
+#endif
+    return false;
+}
 }
 
 ModManager::ModManager()
@@ -137,8 +148,11 @@ std::vector<CompiledModInfo> ModManager::getCompiledMods()
         std::unique_ptr<IMod> metadata = createCompiledMod(id);
         if (metadata == nullptr)
             continue;
+        IMod *registered = getMod(id);
+        const bool added = registered != nullptr;
         result.push_back({id, metadata->getName(), metadata->getVersion(),
-            metadata->getDescription(), metadata->getAuthor(), getMod(id) != nullptr});
+            metadata->getDescription(), metadata->getAuthor(), added,
+            added && registered->getPackPath().empty() && !isAlwaysRegisteredCompiledMod(id)});
     }
     return result;
 }
@@ -166,6 +180,25 @@ bool ModManager::addCompiledMod(const std::string &id)
     registerMod(std::move(mod));
     save();
     return true;
+}
+
+bool ModManager::removeCompiledMod(const std::string &id)
+{
+    if (isAlwaysRegisteredCompiledMod(id))
+        return false;
+
+    for (auto it = mods.begin(); it != mods.end(); ++it)
+    {
+        if ((*it)->getId() != id || !(*it)->getPackPath().empty())
+            continue;
+
+        if (createCompiledMod(id) == nullptr)
+            return false;
+        mods.erase(it);
+        save();
+        return true;
+    }
+    return false;
 }
 
 IMod *ModManager::getMod(const std::string &id)

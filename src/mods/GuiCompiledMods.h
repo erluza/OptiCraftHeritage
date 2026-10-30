@@ -24,6 +24,7 @@ public:
     int_t getSelectedIndex() const { return selectedIndex; }
     void selectIndex(int_t index);
     void addSelectedMod();
+    void removeSelectedMod();
 
 protected:
     bool usesSpecializedMenuNavigation() const override { return true; }
