@@ -95,10 +95,13 @@ int chooseSampleCount(int requested, D3DFORMAT adapterFormat, D3DFORMAT depthFor
 
 void updateBackBufferSize()
 {
+    // The back buffer must match the drawable the game renders into, which is
+    // sized in framebuffer pixels; the window rect is in screen coordinates and
+    // is smaller on HiDPI desktops.
     int width = 1;
     int height = 1;
     if (g_window != nullptr)
-        glfwGetWindowSize(g_window, &width, &height);
+        glfwGetFramebufferSize(g_window, &width, &height);
     g_present.BackBufferWidth = static_cast<UINT>(std::max(width, 1));
     g_present.BackBufferHeight = static_cast<UINT>(std::max(height, 1));
 }
@@ -328,7 +331,7 @@ bool pcD3D9ApplyPendingResize()
     int width = 1;
     int height = 1;
     if (g_window != nullptr)
-        glfwGetWindowSize(g_window, &width, &height);
+        glfwGetFramebufferSize(g_window, &width, &height);
     width = std::max(width, 1);
     height = std::max(height, 1);
     if (width == g_backBufferWidth && height == g_backBufferHeight)

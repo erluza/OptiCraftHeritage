@@ -302,7 +302,12 @@ void GuiMainMenu::initGui()
     legacyPanoramaAvailable = mc->renderEngine != nullptr &&
         mc->renderEngine->hasResource(legacyPanoramaResourcePath());
 #if !PLATFORM_PS2 && !PLATFORM_WII && !PLATFORM_3DS && !PLATFORM_PSP
-    if (!legacyPanoramaAvailable)
+    // Always keep the 256x256 viewport texture, even when the legacy panorama
+    // asset exists: it is only used when legacyUI is on, while the non-legacy
+    // title screen still needs the blur path. Skipping the allocation made
+    // renderSkybox() fall back to drawing all 384 cubemap quads at full
+    // resolution every frame (8x8 samples x 6 faces), which pegged the GPU on
+    // desktop and left the top/bottom of the panorama uncovered.
     {
         BufferedImage viewportImage(256, 256);
         viewportTexture = mc->renderEngine->allocateAndSetupTexture(&viewportImage);

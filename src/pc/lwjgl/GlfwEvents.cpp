@@ -1,5 +1,7 @@
 #include "pc/lwjgl/GlfwEvents.h"
 
+#include <cmath>
+
 #include <GLFW/glfw3.h>
 
 #include "pc/lwjgl/Display.h"
@@ -19,11 +21,31 @@ namespace detail
 namespace
 {
 
-// GLFW reports absolute cursor positions only; relative motion is derived
+// GLFW reports cursor positions only; relative motion is derived
 // here from the last reported position.
 double mouse_last_x = 0.0;
 double mouse_last_y = 0.0;
 bool mouse_have_origin = false;
+
+// The ratio between the drawable the game renders into and the window rect the
+// window manager reports. 1.0 everywhere except scaled (HiDPI) desktops.
+void cursorScale(GLFWwindow *window, double &scale_x, double &scale_y)
+{
+	int window_width = 0, window_height = 0;
+	int framebuffer_width = 0, framebuffer_height = 0;
+	if (window != nullptr)
+	{
+		glfwGetWindowSize(window, &window_width, &window_height);
+		glfwGetFramebufferSize(window, &framebuffer_width, &framebuffer_height);
+	}
+
+	scale_x = (window_width > 0 && framebuffer_width > 0)
+		? static_cast<double>(framebuffer_width) / static_cast<double>(window_width)
+		: 1.0;
+	scale_y = (window_height > 0 && framebuffer_height > 0)
+		? static_cast<double>(framebuffer_height) / static_cast<double>(window_height)
+		: 1.0;
+}
 
 // GLFW (unlike SDL) does not synthesize key-up events on focus loss, so the
 // bridge tracks what is currently held and releases it itself.
@@ -49,7 +71,9 @@ void releaseAllHeldInput(GLFWwindow *window)
 		buttons_down[button] = false;
 		double x = 0.0, y = 0.0;
 		glfwGetCursorPos(window, &x, &y);
-		Mouse::detail::pushButton(button, false, static_cast<int>(x), static_cast<int>(y));
+		int framebuffer_x = 0, framebuffer_y = 0;
+		windowToFramebuffer(window, x, y, framebuffer_x, framebuffer_y);
+		Mouse::detail::pushButton(button, false, framebuffer_x, framebuffer_y);
 	}
 
 	resetGlfwMouseOrigin();
@@ -60,6 +84,22 @@ void releaseAllHeldInput(GLFWwindow *window)
 void resetGlfwMouseOrigin()
 {
 	mouse_have_origin = false;
+}
+
+void windowToFramebuffer(GLFWwindow *window, double x, double y, int &out_x, int &out_y)
+{
+	double scale_x, scale_y;
+	cursorScale(window, scale_x, scale_y);
+	out_x = static_cast<int>(std::lround(x * scale_x));
+	out_y = static_cast<int>(std::lround(y * scale_y));
+}
+
+void framebufferToWindow(GLFWwindow *window, int x, int y, double &out_x, double &out_y)
+{
+	double scale_x, scale_y;
+	cursorScale(window, scale_x, scale_y);
+	out_x = x / scale_x;
+	out_y = y / scale_y;
 }
 
 void installGlfwEventCallbacks(GLFWwindow *window)
@@ -99,7 +139,7 @@ void installGlfwEventCallbacks(GLFWwindow *window)
 		Keyboard::detail::pushChar(static_cast<int>(codepoint));
 	});
 
-	glfwSetCursorPosCallback(window, [](GLFWwindow *, double x, double y)
+	glfwSetCursorPosCallback(window, [](GLFWwindow *w, double x, double y)
 	{
 		if (!mouse_have_origin)
 		{
@@ -110,11 +150,17 @@ void installGlfwEventCallbacks(GLFWwindow *window)
 			return;
 		}
 
+		// Deltas stay in window units: they drive camera sensitivity, which
+		// should not change when the drawable is scaled. Only the absolute
+		// position is converted, because the GUI maps it against the
+		// framebuffer-sized display dimensions.
 		const int xrel = static_cast<int>(x) - static_cast<int>(mouse_last_x);
 		const int yrel = static_cast<int>(y) - static_cast<int>(mouse_last_y);
 		mouse_last_x = x;
 		mouse_last_y = y;
-		Mouse::detail::pushMotion(static_cast<int>(x), static_cast<int>(y), xrel, yrel);
+		int framebuffer_x = 0, framebuffer_y = 0;
+		windowToFramebuffer(w, x, y, framebuffer_x, framebuffer_y);
+		Mouse::detail::pushMotion(framebuffer_x, framebuffer_y, xrel, yrel);
 	});
 
 	glfwSetMouseButtonCallback(window, [](GLFWwindow *w, int button, int action, int)
@@ -128,7 +174,9 @@ void installGlfwEventCallbacks(GLFWwindow *window)
 		buttons_down[button] = down;
 		// GLFW numbers the first three buttons left/right/middle, which is
 		// already the LWJGL order — no translation needed.
-		Mouse::detail::pushButton(button, down, static_cast<int>(x), static_cast<int>(y));
+		int framebuffer_x = 0, framebuffer_y = 0;
+		windowToFramebuffer(w, x, y, framebuffer_x, framebuffer_y);
+		Mouse::detail::pushButton(button, down, framebuffer_x, framebuffer_y);
 	});
 
 	glfwSetScrollCallback(window, [](GLFWwindow *w, double, double yoffset)
@@ -138,7 +186,9 @@ void installGlfwEventCallbacks(GLFWwindow *window)
 		// Truncation mirrors the notch-granular wheel the game expects; the
 		// few URLs and GUIs that read the wheel only ever compare against
 		// +/-1. Sub-notch trackpad motion is dropped, like a notched wheel.
-		Mouse::detail::pushWheel(static_cast<int>(yoffset), static_cast<int>(x), static_cast<int>(y));
+		int framebuffer_x = 0, framebuffer_y = 0;
+		windowToFramebuffer(w, x, y, framebuffer_x, framebuffer_y);
+		Mouse::detail::pushWheel(static_cast<int>(yoffset), framebuffer_x, framebuffer_y);
 	});
 
 	glfwSetWindowFocusCallback(window, [](GLFWwindow *w, int focused)

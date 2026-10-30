@@ -1531,7 +1531,21 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
         renderLoadIdentity();
         
         setupOverlayRendering();
-        
+
+#if PLATFORM_PC
+        // Desktop double-buffered presentation does not guarantee that the back
+        // buffer starts cleared. The Java-style title screen is the only path
+        // that leaves colour uncleared (renderWorld() clears in the fog colour,
+        // loadScreen() clears black), and its cubemap panorama only covers the
+        // central ~90 degrees of a 120-degree projection. The top and bottom
+        // bands therefore composited over the previous frame every swap, which
+        // looked like the menu was drawn twice there and made some drivers take
+        // a slow preserved-back-buffer path. The Legacy UI draws an opaque
+        // full-screen panorama, which is why it never showed the artefact.
+        renderClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        renderClear(RenderClearMask::Color);
+#endif
+
         if (mc->gameSettings->limitFramerate == 2 || !lwjgl::Display::isActive())
         {
             int64_t sleepTime = (field_28133_I + (int64_t)(1000000000LL / limitFps) - 

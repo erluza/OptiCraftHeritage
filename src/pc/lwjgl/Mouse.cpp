@@ -67,8 +67,14 @@ void pushWheel(int delta, int x, int y)
 
 void setCursorPosition(int_t x, int_t y)
 {
-	// LWJGL coordinates are bottom-left; GLFW's cursor API is top-left.
-	glfwSetCursorPos(GLContext::detail::getWindow(), x, Display::getHeight() - y - 1);
+	// LWJGL coordinates are bottom-left framebuffer pixels; GLFW's cursor API
+	// is top-left screen coordinates.
+	GLFWwindow *window = GLContext::detail::getWindow();
+	double window_x = 0.0, window_y = 0.0;
+	lwjgl::detail::framebufferToWindow(window, static_cast<int>(x),
+	                                   static_cast<int>(Display::getHeight() - y - 1),
+	                                   window_x, window_y);
+	glfwSetCursorPos(window, window_x, window_y);
 }
 
 // Event handling
@@ -120,14 +126,20 @@ int_t getX()
 {
 	double x = 0.0;
 	glfwGetCursorPos(GLContext::detail::getWindow(), &x, nullptr);
-	return (int_t)x;
+	int framebuffer_x = 0, framebuffer_y = 0;
+	lwjgl::detail::windowToFramebuffer(GLContext::detail::getWindow(), x, 0.0,
+	                                   framebuffer_x, framebuffer_y);
+	return framebuffer_x;
 }
 
 int_t getY()
 {
 	double y = 0.0;
 	glfwGetCursorPos(GLContext::detail::getWindow(), nullptr, &y);
-	return lwjgl::Display::getHeight() - (int_t)y - 1;
+	int framebuffer_x = 0, framebuffer_y = 0;
+	lwjgl::detail::windowToFramebuffer(GLContext::detail::getWindow(), 0.0, y,
+	                                   framebuffer_x, framebuffer_y);
+	return lwjgl::Display::getHeight() - framebuffer_y - 1;
 }
 
 int_t getDX()

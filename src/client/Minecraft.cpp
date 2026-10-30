@@ -570,7 +570,14 @@ void Minecraft::startGame()
     }
     else
     {
-        lwjgl::Display::setDisplayMode(lwjgl::DisplayMode(displayWidth, displayHeight));
+        // The window already exists at the configured size; adopt the real
+        // framebuffer size instead of the window rect, which differs on HiDPI
+        // desktops (Windows display scaling / macOS backing scale).
+        lwjgl::Display::setFullscreen(false);
+        displayWidth  = lwjgl::Display::getDisplayMode().getWidth();
+        displayHeight = lwjgl::Display::getDisplayMode().getHeight();
+        if (displayWidth  <= 0) displayWidth  = 1;
+        if (displayHeight <= 0) displayHeight = 1;
     }
 
     lwjgl::Display::setTitle("Minecraft Minecraft 1.2.5");
@@ -1139,14 +1146,19 @@ void Minecraft::run()
 
                 screenshotListener();
 
-                // Resize check (no AWT canvas; use Display size directly)
+                // Resize check (no AWT canvas; use Display size directly).
+                // This also covers fullscreen: glfwSetWindowMonitor is
+                // asynchronous on X11, so the size read inside
+                // toggleFullscreen() can still be the old windowed one. The
+                // framebuffer size latches a frame later and is picked up
+                // here, which is what makes fullscreen actually scale up.
                 {
                     int_t w = lwjgl::Display::getDisplayMode().getWidth();
                     int_t h = lwjgl::Display::getDisplayMode().getHeight();
-                    if (!fullscreen && (w != displayWidth || h != displayHeight))
+                    if (w > 0 && h > 0 && (w != displayWidth || h != displayHeight))
                     {
-                        displayWidth  = (w  <= 0) ? 1 : w;
-                        displayHeight = (h <= 0) ? 1 : h;
+                        displayWidth  = w;
+                        displayHeight = h;
                         resize(displayWidth, displayHeight);
                     }
                 }
@@ -1725,6 +1737,10 @@ void Minecraft::toggleFullscreen()
         fullscreen = !fullscreen;
         if (fullscreen)
         {
+            // Stash the windowed framebuffer size so leaving fullscreen can
+            // restore it even if the window-manager transition is asynchronous.
+            tempDisplayWidth  = displayWidth;
+            tempDisplayHeight = displayHeight;
             lwjgl::Display::setFullscreen(true);
             displayWidth  = lwjgl::Display::getDisplayMode().getWidth();
             displayHeight = lwjgl::Display::getDisplayMode().getHeight();
@@ -1733,16 +1749,17 @@ void Minecraft::toggleFullscreen()
         }
         else
         {
+            // Display restores the exact windowed rect it stashed when going
+            // fullscreen; only the render size comes back from ours.
+            lwjgl::Display::setFullscreen(false);
             displayWidth  = tempDisplayWidth;
             displayHeight = tempDisplayHeight;
             if (displayWidth  <= 0) displayWidth  = 1;
             if (displayHeight <= 0) displayHeight = 1;
-            lwjgl::Display::setDisplayMode(lwjgl::DisplayMode(displayWidth, displayHeight));
         }
         if (currentScreen != nullptr)
             resize(displayWidth, displayHeight);
 
-        lwjgl::Display::setFullscreen(fullscreen);
         lwjgl::Display::update();
     }
     catch (...) {}

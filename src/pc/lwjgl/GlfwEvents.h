@@ -20,5 +20,12 @@ void installGlfwEventCallbacks(GLFWwindow *window);
 // derive a bogus relative delta from it (after a grab/ungrab or cursor warp).
 void resetGlfwMouseOrigin();
 
+// GLFW reports cursor positions and window geometry in screen coordinates,
+// while the game renders in framebuffer pixels (they differ on HiDPI desktops
+// with display scaling). These convert between the two so input lines up with
+// what was drawn.
+void windowToFramebuffer(GLFWwindow *window, double x, double y, int &out_x, int &out_y);
+void framebufferToWindow(GLFWwindow *window, int x, int y, double &out_x, double &out_y);
+
 }
 }
