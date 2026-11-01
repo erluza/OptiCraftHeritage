@@ -48,6 +48,16 @@ struct PlatformKeyboardHints
 PlatformTextInputSnapshot platformTextInputSnapshot(int port = 0);
 PlatformGamepadSnapshot platformGamepadSnapshot(int port = 0);
 PlatformGamepadSnapshot platformRawGamepadSnapshot(int port = 0);
+
+// Desktop only: translate gamepad buttons into the same synthetic keyboard /
+// mouse events the console backends feed the LWJGL queues, so menus and
+// gameplay use the existing input paths instead of a second controller model.
+// Minecraft::runTick() calls this once per tick, before a screen's
+// handleInput() drains those queues; `menuContext` selects the menu or the
+// in-game button map. Implemented by InputBackend_PC.cpp; the console
+// backends leave it empty because their own pollers already do this.
+void platformPollGamepad(bool menuContext);
+
 int platformMenuPad();
 bool platformMenuPointerActive();
 // Whether the mouse/pointer, not the pad, currently owns the legacy UI. On

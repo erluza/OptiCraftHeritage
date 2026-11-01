@@ -24,6 +24,9 @@
 #include "GuiContainerCreative.h"
 #include "Slot.h"
 #endif
+#if PLATFORM_PC
+#include "ContainerSlotNavigator.h"
+#endif
 
 // Minecraft forward-included via header chain
 class Minecraft;
@@ -419,6 +422,14 @@ void GuiScreen::handleInput()
 #if PLATFORM_PS2 || PLATFORM_WII || PLATFORM_PSP
 	handleConsoleJavaUiNavigation();
 #endif
+#endif
+#if PLATFORM_PC
+	// PC gamepad: a container's D-pad slot navigation reads the raw pad
+	// snapshot rather than the synthetic arrow keys, so the selected slot and
+	// its PS2-style crosshair stay in sync. Java UI keyboard navigation is
+	// already disabled for the container through platformContainerNavigationActive().
+	if (!platformTextInputExclusive() && focusedTextField == nullptr)
+		ContainerSlotNavigator::instance(getOwnerPlayerIndex()).tick();
 #endif
 	if (getOwnerPlayerIndex() == 1)
 	{
