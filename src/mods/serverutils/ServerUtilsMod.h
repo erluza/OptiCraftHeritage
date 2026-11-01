@@ -31,5 +31,5 @@ public:
     static bool isActive();
 
 private:
-    bool m_enabled = true;
+    bool m_enabled = false;
 };

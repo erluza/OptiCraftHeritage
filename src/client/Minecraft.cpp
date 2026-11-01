@@ -1998,6 +1998,14 @@ void Minecraft::runTick()
         mouseTicksRan    = ticksRan + 10000;
     }
 
+#if PLATFORM_PC
+    // Translate gamepad button edges into the synthetic keyboard/mouse events
+    // the queues below already understand. This has to run before a screen's
+    // handleInput() drains them, and once per tick rather than once per frame,
+    // because both the menu and the gameplay consumers are tick-driven.
+    platformPollGamepad(currentScreen != nullptr || isPlayerScreenActive(0));
+#endif
+
     if (currentScreen != nullptr)
     {
 #if PLATFORM_PS2

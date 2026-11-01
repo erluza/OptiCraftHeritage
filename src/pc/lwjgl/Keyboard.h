@@ -12,7 +12,7 @@ namespace Keyboard
 namespace detail
 {
 
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || defined(PLATFORM_PSP) || PLATFORM_PSP
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PSP
 // Consoles have no OS event pump. The platform's input poll feeds key events
 // straight into these instead:
 //   PS2 — pad poll plus the on-screen virtual keyboard.
