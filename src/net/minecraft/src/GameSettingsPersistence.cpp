@@ -30,6 +30,9 @@
 #include "platform/Storage.h"
 #include "net/minecraft/src/legacy/LegacyUiScalePolicy.h"
 #include "skin/SkinManager.h"
+#if PLATFORM_PC
+#include "pc/PcFocusOn.h"
+#endif
 
 #ifdef PS2_PLATFORM
 namespace
@@ -376,6 +379,10 @@ void GameSettings::loadOptions()
 					ofAnimatedItems = value == "true";
 				if (key == "ofAnimatedTextures")
 					ofAnimatedTextures = value == "true";
+#if PLATFORM_PC
+				if (key == "focusOn")
+					focusOn = Config::limit(parseIntJava(value), 0, 2);
+#endif
 			}
 			catch (...)
 			{
@@ -406,6 +413,9 @@ void GameSettings::loadOptions()
 	ofRenderDistanceFine = platformViewDistanceClampFine(ofRenderDistanceFine);
 	platformGameSettingsFinalizeLoad(*this);
 	PlatformUserSettings::setControllerDeadzone(controllerDeadzone);
+#if PLATFORM_PC
+	PcFocusOn::setActiveFocusMode(focusOn);
+#endif
 	syncKeyBindingsToPlatform();
 	syncControllerBindingsToPlatform();
 
@@ -468,6 +478,9 @@ void GameSettings::saveOptions()
 		"ofVoidParticles", "ofWaterParticles", "ofRainSplash", "ofPortalParticles",
 		"ofDrippingWaterLava", "ofAnimatedTerrain", "ofAnimatedItems", "ofAnimatedTextures"
 	};
+#if PLATFORM_PC
+	knownKeys.insert("focusOn");
+#endif
 	#if PLATFORM_HAS_ASPECT_RATIO_OPTION
 	knownKeys.insert("widescreen");
 	knownKeys.insert("aspectRatio");
@@ -617,6 +630,9 @@ void GameSettings::saveOptions()
 	printwriter << "ofAnimatedTerrain:" << (ofAnimatedTerrain ? "true" : "false") << "\n";
 	printwriter << "ofAnimatedItems:" << (ofAnimatedItems ? "true" : "false") << "\n";
 	printwriter << "ofAnimatedTextures:" << (ofAnimatedTextures ? "true" : "false") << "\n";
+#if PLATFORM_PC
+	printwriter << "focusOn:" << focusOn << "\n";
+#endif
 
 	const std::string output = printwriter.str();
 	bool saved = false;

@@ -41,6 +41,7 @@
 #endif
 #if PLATFORM_PC
 #include "pc/render/PcRenderBackend.h"
+#include "pc/PcFocusOn.h"
 #endif
 
 const char *GameSettings::RENDER_DISTANCES[4] = {
@@ -244,6 +245,9 @@ void GameSettings::setDefaults()
     ofAnimatedExplosion = true;
     ofAnimatedFlame = true;
     ofAnimatedSmoke = true;
+#if PLATFORM_PC
+    focusOn = 0;
+#endif
     ofKeyBindZoom = new KeyBinding("Zoom", 46);
     keyBindings.push_back(ofKeyBindZoom);
 
@@ -933,6 +937,19 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
     {
         ofAnimatedTextures = !ofAnimatedTextures;
     }
+#if PLATFORM_PC
+    if (enumoptions == EnumOptions::FOCUS_ON)
+    {
+        int_t next = focusOn + 1;
+        // Skip CUDA mode (2) if CUDA is not available
+        if (next == 2 && !PcFocusOn::isCudaAvailable())
+            next = 0;
+        else if (next > 2)
+            next = 0;
+        focusOn = next;
+        PcFocusOn::setActiveFocusMode(focusOn);
+    }
+#endif
     saveOptions();
 }
 
@@ -1272,6 +1289,17 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
         return s + (ofAnimatedItems ? uiText("ON") : uiText("OFF"));
     if (enumoptions == EnumOptions::ANIMATED_TEXTURES)
         return s + (ofAnimatedTextures ? uiText("ON") : uiText("OFF"));
+#if PLATFORM_PC
+    if (enumoptions == EnumOptions::FOCUS_ON)
+    {
+        switch (focusOn)
+        {
+            case 1: return s + uiText("GPU");
+            case 2: return s + uiText("GPU (CUDA)");
+            default: return s + uiText("CPU");
+        }
+    }
+#endif
     return s;
 }
 

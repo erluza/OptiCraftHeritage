@@ -238,5 +238,8 @@ public:
 	bool ofAnimatedExplosion;
 	bool ofAnimatedFlame;
 	bool ofAnimatedSmoke;
+	// PC only: Focus On mode. 0=CPU (default), 1=GPU, 2=GPU+CUDA (NVIDIA only)
+	// Meaningless on console ports; only written/read on PLATFORM_PC.
+	int_t focusOn;  // 0=CPU, 1=GPU, 2=GPU+CUDA
 	KeyBinding *ofKeyBindZoom;
 };

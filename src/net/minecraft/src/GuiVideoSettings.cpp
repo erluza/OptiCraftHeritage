@@ -58,6 +58,10 @@ void GuiVideoSettings::initGui()
 		// invalidates the meshes when the table changes, so the slider has
 		// no visible effect on the 3DS.
 		EnumOptions::BRIGHTNESS
+#if PLATFORM_PC
+		,
+		EnumOptions::FOCUS_ON
+#endif
 #else
 		// BRIGHTNESS stays hidden on the 3DS: the slider writes a table the
 		// mesh-baked lighting never re-reads. (The fog entries above used
