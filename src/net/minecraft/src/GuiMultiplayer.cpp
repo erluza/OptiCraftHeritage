@@ -18,6 +18,8 @@
 #endif
 #include "GuiScreenAddServer.h"
 #include "GuiScreenServerList.h"
+#include "GuiPlayerList.h"
+#include "GuiServerInfo.h"
 #include "GuiSlotServer.h"
 #include "GuiYesNo.h"
 #include "Minecraft.h"
@@ -489,6 +491,34 @@ void GuiMultiplayer::joinServer(int_t index)
         joinServer(serverList[(std::size_t)index]);
 }
 
+void GuiMultiplayer::openServerInfo(int_t index)
+{
+    if (mc == nullptr || index < 0 || index >= static_cast<int_t>(serverList.size()))
+        return;
+    if (mc->sndManager != nullptr)
+    {
+        const char *sound = mc->gameSettings != nullptr && mc->gameSettings->legacyUI
+            ? "random.action" : "random.click";
+        mc->sndManager->playSoundFX(sound, 1.0f, 1.0f);
+    }
+    setSelectedServer(index);
+    mc->displayGuiScreen(new GuiServerInfo(this, serverList[(std::size_t)index]));
+}
+
+void GuiMultiplayer::openPlayerList(int_t index)
+{
+    if (mc == nullptr || index < 0 || index >= static_cast<int_t>(serverList.size()))
+        return;
+    if (mc->sndManager != nullptr)
+    {
+        const char *sound = mc->gameSettings != nullptr && mc->gameSettings->legacyUI
+            ? "random.action" : "random.click";
+        mc->sndManager->playSoundFX(sound, 1.0f, 1.0f);
+    }
+    setSelectedServer(index);
+    mc->displayGuiScreen(new GuiPlayerList(this, serverList[(std::size_t)index]));
+}
+
 void GuiMultiplayer::joinServer(const std::shared_ptr<ServerNBTStorage> &server)
 {
 #ifdef NO_NETWORK
@@ -872,6 +902,8 @@ void GuiMultiplayer::pollServer(const std::shared_ptr<ServerNBTStorage> &server)
         server->lag = -1;
         server->motd = "\xC2\xA7" "4Can't reach server";
         server->playerCount = "\xC2\xA7" "8???";
+        server->playerNames.clear();
+        ++server->playerNamesRevision;
     };
 
     std::string host;
@@ -903,8 +935,10 @@ void GuiMultiplayer::pollServer(const std::shared_ptr<ServerNBTStorage> &server)
             int online = 0;
             int maximum = 0;
             long long lagMs = 0;
+            std::vector<std::string> playerNames;
             socket->close();
-            if (!Translator189Connection::pollStatus(host, (int)port, motd, online, maximum, lagMs))
+            if (!Translator189Connection::pollStatus(host, (int)port, motd, online, maximum, lagMs,
+                                                     &playerNames))
             {
                 markOffline();
                 return;
@@ -917,6 +951,11 @@ void GuiMultiplayer::pollServer(const std::shared_ptr<ServerNBTStorage> &server)
                 std::lock_guard<std::mutex> guard(server->stateMutex);
                 server->motd = resolvedMotd;
                 server->playerCount = resolvedCount;
+                server->playerNames.clear();
+                server->playerNames.reserve(playerNames.size());
+                for (const std::string &name : playerNames)
+                    server->playerNames.emplace_back(name);
+                ++server->playerNamesRevision;
             }
             return;
         }
@@ -975,6 +1014,8 @@ void GuiMultiplayer::pollServer(const std::shared_ptr<ServerNBTStorage> &server)
         std::lock_guard<std::mutex> guard(server->stateMutex);
         server->motd = resolvedMotd;
         server->playerCount = resolvedCount;
+        server->playerNames.clear();
+        ++server->playerNamesRevision;
     }
 #endif
 }

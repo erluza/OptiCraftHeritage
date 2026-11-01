@@ -31,6 +31,12 @@ public:
     void initGuiControls();
     void joinServer(int_t index);
     void joinServer(const std::shared_ptr<ServerNBTStorage> &server);
+    // Opens the Server Information screen for one list row. Called by the
+    // row's map button (GuiSlotServer::rowWidgetClicked).
+    void openServerInfo(int_t index);
+    // Opens the scrollable player list for one list row. Called by the row's
+    // player button; shows the players.sample a 1.8 server published.
+    void openPlayerList(int_t index);
 
     const std::vector<std::shared_ptr<ServerNBTStorage>> &getServerList() const;
     int_t getSelectedServer() const;

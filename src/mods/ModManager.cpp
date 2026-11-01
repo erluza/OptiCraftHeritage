@@ -10,6 +10,7 @@
 #include "reiminimap/ReiMinimapMod.h"
 #include "strongholdlocator/StrongholdLocatorMod.h"
 #include "autologin/AutoLoginMod.h"
+#include "serverutils/ServerUtilsMod.h"
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
 #include "oomtest/OomTestMod.h"
 #endif
@@ -29,6 +30,8 @@ std::unique_ptr<IMod> createCompiledMod(const std::string &id)
         return std::make_unique<StrongholdLocatorMod>();
     if (id == "autologin")
         return std::make_unique<AutoLoginMod>();
+    if (id == "serverutils")
+        return std::make_unique<ServerUtilsMod>();
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
     if (id == "oomtest")
         return std::make_unique<OomTestMod>();
@@ -39,7 +42,7 @@ std::unique_ptr<IMod> createCompiledMod(const std::string &id)
 const std::vector<std::string> &compiledModIds()
 {
     static const std::vector<std::string> ids = {
-        "toomanyitems", "reiminimap", "strongholdlocator", "autologin",
+        "toomanyitems", "reiminimap", "strongholdlocator", "autologin", "serverutils",
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
         "oomtest",
 #endif
@@ -49,7 +52,7 @@ const std::vector<std::string> &compiledModIds()
 
 bool isAlwaysRegisteredCompiledMod(const std::string &id)
 {
-    if (id == "strongholdlocator")
+    if (id == "strongholdlocator" || id == "serverutils")
         return true;
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
     if (id == "oomtest")
@@ -88,6 +91,13 @@ void ModManager::init(Minecraft *mcInstance)
     if (getMod("strongholdlocator") == nullptr)
     {
         registerMod(std::make_unique<StrongholdLocatorMod>());
+    }
+
+    // Built-in UI mod: Server Utils. Always registered; the Mods menu only
+    // toggles its buttons, so disabling it keeps server polling intact.
+    if (getMod("serverutils") == nullptr)
+    {
+        registerMod(std::make_unique<ServerUtilsMod>());
     }
 
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)

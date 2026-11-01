@@ -59,6 +59,16 @@ void GuiSlot::clickedHeader(int_t x, int_t y)
 {
 }
 
+bool GuiSlot::rowWidgetClicked(int_t index, int_t mouseX, int_t mouseY, int_t rowX, int_t rowY)
+{
+	(void)index;
+	(void)mouseX;
+	(void)mouseY;
+	(void)rowX;
+	(void)rowY;
+	return false;
+}
+
 void GuiSlot::renderHoverState(int_t mouseX, int_t mouseY)
 {
 }
@@ -102,6 +112,33 @@ void GuiSlot::scrollToElement(int_t index)
 	bindAmountScrolled();
 }
 
+void GuiSlot::scrollBy(int_t rows)
+{
+	amountScrolled += static_cast<float_t>(rows) * posZ;
+	initialClickY = -2.0f;
+	bindAmountScrolled();
+}
+
+int_t GuiSlot::getVisibleRowCount() const
+{
+	const int_t viewportHeight = bottom - top - 8;
+	if (viewportHeight < posZ)
+		return 1;
+	return viewportHeight / posZ;
+}
+
+bool GuiSlot::canScrollUp() const
+{
+	return amountScrolled > 0.5f;
+}
+
+bool GuiSlot::canScrollDown()
+{
+	int_t maxScroll = getSize() * posZ + headerPadding - (bottom - top - 4);
+	if (maxScroll < 0) maxScroll = 0;
+	return amountScrolled < static_cast<float_t>(maxScroll) - 0.5f;
+}
+
 void GuiSlot::actionPerformed(GuiButton *button)
 {
 	if (!button->enabled) return;
@@ -141,10 +178,15 @@ void GuiSlot::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 				int_t idx  = relY / posZ;
 				if (mouseX >= leftEdge && mouseX <= rightEdge && idx >= 0 && relY >= 0 && idx < size)
 				{
+					const int_t rowX = width / 2 - 92 - 16;
+					const int_t rowY = (top + 4) - (int_t)amountScrolled + idx * posZ + headerPadding;
 					bool dblClick = idx == selectedElement && JavaArithmetic::longSub(System::currentTimeMillis(), lastClicked) < 250LL;
-					elementClicked(idx, dblClick);
-					selectedElement = idx;
-					lastClicked = System::currentTimeMillis();
+					if (!rowWidgetClicked(idx, mouseX, mouseY, rowX, rowY))
+					{
+						elementClicked(idx, dblClick);
+						selectedElement = idx;
+						lastClicked = System::currentTimeMillis();
+					}
 				}
 				else if (mouseX >= leftEdge && mouseX <= rightEdge && relY < 0)
 				{

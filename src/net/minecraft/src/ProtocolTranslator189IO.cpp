@@ -529,12 +529,15 @@ bool Translator189Connection::writeTranslated(Packet *packet, std::ostream &os)
 
 bool Translator189Connection::pollStatus(const std::string &host, int port,
                                          std::string &motdOut, int &onlineOut,
-                                         int &maxOut, long long &lagMsOut)
+                                         int &maxOut, long long &lagMsOut,
+                                         std::vector<std::string> *playerNamesOut)
 {
 	motdOut.clear();
 	onlineOut = 0;
 	maxOut = 0;
 	lagMsOut = 0;
+	if (playerNamesOut != nullptr)
+		playerNamesOut->clear();
 	std::unique_ptr<JavaNetwork::Socket> socket = JavaNetwork::createSocket();
 	if (socket == nullptr || !socket->connect(host, port))
 		return false;
@@ -593,7 +596,7 @@ bool Translator189Connection::pollStatus(const std::string &host, int port,
 	const std::string statusJson = c.str189();
 	if (!c.ok)
 		return false;
-	if (!translator189::statusTo125(statusJson, motdOut, onlineOut, maxOut))
+	if (!translator189::statusTo125(statusJson, motdOut, onlineOut, maxOut, playerNamesOut))
 		return false;
 
 	const long long nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(

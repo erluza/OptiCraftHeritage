@@ -422,8 +422,11 @@ void translateClientbound(Session189 &s, uint32_t id189,
                           const uint8_t *payload, std::size_t len,
                           ClientboundOut &out);
 
-// 1.8 status JSON -> 1.2.5 ping fields.
+// 1.8 status JSON -> 1.2.5 ping fields. When playerNamesOut is non-null it
+// receives the players.sample names the server chose to publish (empty when
+// the server does not include them).
 bool statusTo125(const std::string &statusJson, std::string &motdOut,
-                 int &onlineOut, int &maxOut);
+                 int &onlineOut, int &maxOut,
+                 std::vector<std::string> *playerNamesOut = nullptr);
 
 } // namespace translator189

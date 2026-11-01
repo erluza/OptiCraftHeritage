@@ -26,6 +26,11 @@ protected:
 	virtual bool shouldDrawBackgroundTexture() const;
 	virtual void drawBackground() = 0;
 	virtual void drawSlot(int_t index, int_t x, int_t y, int_t height, Tessellator *tess) = 0;
+	// Optional per-row hit test for interactive widgets drawn inside a slot
+	// (GuiSlotServer's map button). Called with the row's top-left in GUI
+	// space before elementClicked(); returning true means that widget
+	// consumed the click, so the row must not select or double-click join.
+	virtual bool rowWidgetClicked(int_t index, int_t mouseX, int_t mouseY, int_t rowX, int_t rowY);
 	virtual void drawHeader(int_t x, int_t y, Tessellator *tess);
 	virtual void clickedHeader(int_t x, int_t y);
 	virtual void renderHoverState(int_t mouseX, int_t mouseY);
@@ -35,6 +40,14 @@ public:
 	void registerScrollButtons(std::vector<GuiButton *> &list, int_t upId, int_t downId);
 	void actionPerformed(GuiButton *button);
 	void scrollToElement(int_t index);
+	// Page scrolling for screens that pair the scrollbar with explicit
+	// Previous/Next buttons (GuiPlayerList). scrollBy() takes a number of
+	// rows, so callers can move exactly one viewport at a time and the
+	// scrollbar stays in sync with the button-driven position.
+	void scrollBy(int_t rows);
+	int_t getVisibleRowCount() const;
+	bool canScrollUp() const;
+	bool canScrollDown();
 	void drawScreen(int_t mouseX, int_t mouseY, float_t partialTick);
 
 private:

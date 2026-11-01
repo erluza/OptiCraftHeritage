@@ -65,9 +65,11 @@ public:
 	}
 
 	// 1.8 status ping for the server list. Returns false when unreachable.
+	// playerNamesOut receives players.sample (possibly empty) when supplied.
 	static bool pollStatus(const std::string &host, int port,
 	                       std::string &motdOut, int &onlineOut, int &maxOut,
-	                       long long &lagMsOut);
+	                       long long &lagMsOut,
+	                       std::vector<std::string> *playerNamesOut = nullptr);
 
 private:
 	bool appendDecoded(translator189::ClientboundOut &bout);

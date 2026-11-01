@@ -1,13 +1,12 @@
 #include "ThreadPollServers.h"
 
 #include <chrono>
+#include <cstddef>
 #include <thread>
 
 #include "GuiMultiplayer.h"
 #include "ServerNBTStorage.h"
-#if defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
 #include "java/System.h"
-#endif
 
 void ThreadPollServers::start(const std::shared_ptr<ServerNBTStorage> &server)
 {
@@ -86,6 +85,8 @@ void ThreadPollServers::run(std::shared_ptr<ServerNBTStorage> server)
         server->lag = -1;
         server->motd = "\xC2\xA7" "4Can't reach server";
         server->playerCount.clear();
+        server->playerNames.clear();
+        ++server->playerNamesRevision;
 #if defined(PS2_PLATFORM)
         server->nextPollTime = 0;
         server->pollRetryCount = 0;
@@ -98,6 +99,24 @@ void ThreadPollServers::run(std::shared_ptr<ServerNBTStorage> server)
         else
             server->nextPollTime = 0;
 #endif
+    }
+
+    // Keep a short session-local trail for the Server Information screen.
+    // The vector lives under the same mutex as the poll fields, and the
+    // oldest entry is dropped once the bounded window is full.
+    {
+        std::lock_guard<std::mutex> guard(server->stateMutex);
+        ServerActivityEntry entry;
+        entry.timestamp = System::currentTimeMillis();
+        entry.latency = server->lag;
+        entry.playerCount = server->playerCount;
+        server->activity.push_back(entry);
+        if (server->activity.size() > ServerNBTStorage::kMaxActivityEntries)
+        {
+            server->activity.erase(server->activity.begin(),
+                server->activity.begin() +
+                    static_cast<std::ptrdiff_t>(server->activity.size() - ServerNBTStorage::kMaxActivityEntries));
+        }
     }
 
     GuiMultiplayer::decrementThreadsPending();

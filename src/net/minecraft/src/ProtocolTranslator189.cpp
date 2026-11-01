@@ -3481,8 +3481,11 @@ void dumpNode(const AuthJson::Value &node, std::string &out)
 } // namespace
 
 bool statusTo125(const std::string &statusJson, std::string &motdOut,
-                 int &onlineOut, int &maxOut)
+                 int &onlineOut, int &maxOut,
+                 std::vector<std::string> *playerNamesOut)
 {
+	if (playerNamesOut != nullptr)
+		playerNamesOut->clear();
 	AuthJson::Value root;
 	if (!AuthJson::parse(statusJson, root))
 		return false;
@@ -3516,6 +3519,34 @@ bool statusTo125(const std::string &statusJson, std::string &motdOut,
 			long long v = 0;
 			if (max->numberAsInteger(v))
 				maxOut = static_cast<int>(v);
+		}
+		// players.sample is optional and is only what the server decided to
+		// publish, but it is the one place a status ping exposes names. The
+		// cap keeps a hostile/large response from becoming a huge row list.
+		if (playerNamesOut != nullptr)
+		{
+			constexpr std::size_t kMaxPlayerSample = 1024;
+			constexpr std::size_t kMaxPlayerNameLength = 32;
+			if (const AuthJson::Value *sample = players->member("sample"))
+			{
+				if (sample->type == AuthJson::Value::Type::Array)
+				{
+					for (const AuthJson::Value &entry : sample->array)
+					{
+						if (playerNamesOut->size() >= kMaxPlayerSample)
+							break;
+						if (entry.type != AuthJson::Value::Type::Object)
+							continue;
+						const AuthJson::Value *name = entry.member("name");
+						if (name == nullptr || name->type != AuthJson::Value::Type::String)
+							continue;
+						std::string cleaned =
+							truncateUtf8(sanitizeMotd(name->text), kMaxPlayerNameLength);
+						if (!cleaned.empty())
+							playerNamesOut->push_back(cleaned);
+					}
+				}
+			}
 		}
 	}
 	return true;

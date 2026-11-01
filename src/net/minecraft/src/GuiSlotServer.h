@@ -18,6 +18,8 @@ protected:
     bool shouldDrawBackgroundTexture() const override;
     void drawBackground() override;
     void drawSlot(int_t index, int_t x, int_t y, int_t height, Tessellator *tessellator) override;
+    bool rowWidgetClicked(int_t index, int_t mouseX, int_t mouseY,
+                          int_t rowX, int_t rowY) override;
 
 private:
     GuiMultiplayer *parentGui;
