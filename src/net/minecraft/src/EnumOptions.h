@@ -86,6 +86,7 @@ public:
 	static EnumOptions *RENDER_BACKEND;
 	static EnumOptions *SPLITSCREEN_LAYOUT;
 	static EnumOptions *FOCUS_ON;  // PC only: CPU/GPU/GPU+CUDA focus
+	static EnumOptions *OPAQUE_ICE;
 
 	static EnumOptions *getEnumOptions(int_t i);
 

@@ -217,6 +217,7 @@ void GameSettings::setDefaults()
     ofDepthFog = true;
     ofProfiler = false;
     ofBetterSnow = false;
+    ofOpaqueIce = false;
     ofSwampColors = true;
     ofSmoothBiomes = true;
     ofRandomMobs = PLATFORM_OPTIFINE_RANDOM_MOBS != 0;
@@ -851,6 +852,11 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
         ofBetterSnow = !ofBetterSnow;
         invalidateChunkMeshes();
     }
+    if (enumoptions == EnumOptions::OPAQUE_ICE)
+    {
+        ofOpaqueIce = !ofOpaqueIce;
+        invalidateChunkMeshes();
+    }
     if (enumoptions == EnumOptions::SWAMP_COLORS)
     {
         ofSwampColors = !ofSwampColors;
@@ -1243,6 +1249,8 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
         return s + (ofProfiler ? uiText("ON") : uiText("OFF"));
     if (enumoptions == EnumOptions::BETTER_SNOW)
         return s + (ofBetterSnow ? uiText("ON") : uiText("OFF"));
+    if (enumoptions == EnumOptions::OPAQUE_ICE)
+        return s + (ofOpaqueIce ? uiText("ON") : uiText("OFF"));
     if (enumoptions == EnumOptions::SWAMP_COLORS)
         return s + (ofSwampColors ? uiText("ON") : uiText("OFF"));
     if (enumoptions == EnumOptions::SMOOTH_BIOMES)
