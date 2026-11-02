@@ -2076,8 +2076,13 @@ Vec3D *EntityLiving::getLook(float f)
 	const float pitchRad = pitch * 0.017453292f;
 	const float cosPitch = std::cos(pitchRad);
 	return Vec3D::createVector(-std::sin(yawRad) * cosPitch,
+<<<<<<< HEAD
 							   -std::sin(pitchRad),
 							   std::cos(yawRad) * cosPitch);
+=======
+	                           -std::sin(pitchRad),
+	                           std::cos(yawRad) * cosPitch);
+>>>>>>> upstream/main
 }
 
 MovingObjectPosition *EntityLiving::rayTrace(double d, float f)

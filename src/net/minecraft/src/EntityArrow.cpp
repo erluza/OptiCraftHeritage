@@ -72,10 +72,17 @@ EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity, co
 	// Spawning on that exact point puts the projectile on the crosshair ray;
 	// no forward, lateral or block-dependent correction is needed.
 	const double eyeY = shooter->posY +
+<<<<<<< HEAD
 	(shooter->yOffset > 0.0f ? 0.0 : (double)shooter->getEyeHeight());
 
 	setLocationAndAngles(shooter->posX, eyeY, shooter->posZ,
 						 shooter->rotationYaw, shooter->rotationPitch);
+=======
+		(shooter->yOffset > 0.0f ? 0.0 : (double)shooter->getEyeHeight());
+
+	setLocationAndAngles(shooter->posX, eyeY, shooter->posZ,
+		shooter->rotationYaw, shooter->rotationPitch);
+>>>>>>> upstream/main
 	yOffset = 0.0f;
 
 	if (aimTarget != nullptr)
