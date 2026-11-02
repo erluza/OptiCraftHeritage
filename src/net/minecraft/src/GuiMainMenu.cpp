@@ -67,13 +67,17 @@ Random g_mainMenuRand;
 // version, and they show it in both the classic and the Legacy layouts. The
 // build numbers are the owner's call: they stay put until they say otherwise.
 #if PLATFORM_PS2
-#define OCH_PS2_BUILD "96C"
+#define OCH_PS2_BUILD "97A"
 constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_PS2_BUILD;
 #undef OCH_PS2_BUILD
 #elif PLATFORM_WII
 #define OCH_WII_BUILD "96A"
 constexpr const char MENU_VERSION_LABEL[] = "OCH WII " OCH_WII_BUILD;
 #undef OCH_WII_BUILD
+// #elif PLATFORM_PC
+// #define OCH_PC_BUILD "97B"
+// constexpr const char MENU_VERSION_LABEL[] = "OCH PC " OCH_PC_BUILD;
+// #undef OCH_PC_BUILD
 #else
 constexpr const char MENU_VERSION_LABEL[] = "Minecraft 1.2.5";
 #endif

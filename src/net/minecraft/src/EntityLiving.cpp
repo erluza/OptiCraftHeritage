@@ -46,52 +46,52 @@
 #if PLATFORM_LIMIT_ENTITY_PUSH_COLLISIONS
 namespace
 {
-bool isEntityPushCollisionRelevant(const EntityLiving *entity)
-{
-    if (entity == nullptr || entity->worldObj == nullptr || entity->worldObj->playerEntities.empty())
-    {
-        return true;
-    }
+	bool isEntityPushCollisionRelevant(const EntityLiving *entity)
+	{
+		if (entity == nullptr || entity->worldObj == nullptr || entity->worldObj->playerEntities.empty())
+		{
+			return true;
+		}
 
-    const float radius = PLATFORM_ENTITY_PUSH_COLLISION_RADIUS_BLOCKS;
-    const float radiusSq = radius * radius;
-    for (EntityPlayer *player : entity->worldObj->playerEntities)
-    {
-        if (player == nullptr)
-            continue;
-        const float dx = (float)(entity->posX - player->posX);
-        const float dz = (float)(entity->posZ - player->posZ);
-        if (dx * dx + dz * dz <= radiusSq)
-            return true;
-    }
-    return false;
-}
+		const float radius = PLATFORM_ENTITY_PUSH_COLLISION_RADIUS_BLOCKS;
+		const float radiusSq = radius * radius;
+		for (EntityPlayer *player : entity->worldObj->playerEntities)
+		{
+			if (player == nullptr)
+				continue;
+			const float dx = (float)(entity->posX - player->posX);
+			const float dz = (float)(entity->posZ - player->posZ);
+			if (dx * dx + dz * dz <= radiusSq)
+				return true;
+		}
+		return false;
+	}
 }
 #endif
 
 #if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
 namespace
 {
-constexpr unsigned kRemoteLivingPhysicsDivisor = PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR;
-static_assert((kRemoteLivingPhysicsDivisor & (kRemoteLivingPhysicsDivisor - 1U)) == 0U,
-	"Remote living physics divisor must be a power of two");
+	constexpr unsigned kRemoteLivingPhysicsDivisor = PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR;
+	static_assert((kRemoteLivingPhysicsDivisor & (kRemoteLivingPhysicsDivisor - 1U)) == 0U,
+				  "Remote living physics divisor must be a power of two");
 
-bool isRemoteMultiplayerLiving(const EntityLiving *entity)
-{
-	return entity != nullptr && entity->worldObj != nullptr &&
+	bool isRemoteMultiplayerLiving(const EntityLiving *entity)
+	{
+		return entity != nullptr && entity->worldObj != nullptr &&
 		entity->worldObj->multiplayerWorld && entity->isMultiplayerEntity;
-}
+	}
 
-bool isRemoteLivingPhysicsTick(const EntityLiving *entity, int_t tick)
-{
-	const unsigned phase = static_cast<unsigned>(tick) + static_cast<unsigned>(entity->entityId);
-	return (phase & (kRemoteLivingPhysicsDivisor - 1U)) == 0U;
-}
+	bool isRemoteLivingPhysicsTick(const EntityLiving *entity, int_t tick)
+	{
+		const unsigned phase = static_cast<unsigned>(tick) + static_cast<unsigned>(entity->entityId);
+		return (phase & (kRemoteLivingPhysicsDivisor - 1U)) == 0U;
+	}
 }
 #endif
 
 EntityLiving::EntityLiving(World *world)
-	: Entity(world)
+: Entity(world)
 {
 	heartsHalvesLife = 20;
 	renderYawOffset = 0.0f;
@@ -156,11 +156,11 @@ EntityLiving::EntityLiving(World *world)
 	potionsNeedUpdate = true;
 	currentTarget = nullptr;
 	numTicksToChaseTarget = 0;
-#if PLATFORM_CACHE_NEAREST_PLAYER
+	#if PLATFORM_CACHE_NEAREST_PLAYER
 	cachedNearestPlayer = nullptr;
 	cachedNearestPlayerTick = -1;
 	cachedNearestPlayerDistanceSq = 0.0f;
-#endif
+	#endif
 	health = 20;
 	prevHealth = 0;
 	preventEntitySpawning = true;
@@ -195,8 +195,8 @@ void EntityLiving::entityInit()
 bool EntityLiving::canEntityBeSeen(Entity *entity)
 {
 	MovingObjectPosition *mop = worldObj->rayTraceBlocks(
-	    Vec3D::createVector(posX, posY + (double)getEyeHeight(), posZ),
-	    Vec3D::createVector(entity->posX, entity->posY + (double)entity->getEyeHeight(), entity->posZ));
+		Vec3D::createVector(posX, posY + (double)getEyeHeight(), posZ),
+														 Vec3D::createVector(entity->posX, entity->posY + (double)entity->getEyeHeight(), entity->posZ));
 	bool clear = (mop == nullptr);
 	delete mop;
 	return clear;
@@ -386,21 +386,21 @@ void EntityLiving::renderBrokenItemStack(ItemStack *itemstack)
 	for (int_t i = 0; i < 5; ++i)
 	{
 		Vec3D *motion = Vec3D::createVector(((double)rand.nextFloat() - 0.5) * 0.1,
-			Math::random() * 0.1 + 0.1, 0.0);
+											Math::random() * 0.1 + 0.1, 0.0);
 		motion->rotateAroundX(-rotationPitch * 3.1415927410125732f / 180.0f);
 		motion->rotateAroundY(-rotationYaw * 3.1415927410125732f / 180.0f);
 
 		const float positionRandomX = rand.nextFloat();
 		const float positionRandomY = rand.nextFloat();
 		Vec3D *position = Vec3D::createVector(((double)positionRandomX - 0.5) * 0.3,
-			(double)(-positionRandomY) * 0.6 - 0.3, 0.6);
+											  (double)(-positionRandomY) * 0.6 - 0.3, 0.6);
 		position->rotateAroundX(-rotationPitch * 3.1415927410125732f / 180.0f);
 		position->rotateAroundY(-rotationYaw * 3.1415927410125732f / 180.0f);
 		position = position->addVector(posX, posY + (double)getEyeHeight(), posZ);
 
 		worldObj->spawnParticle("iconcrack_" + String::toString(itemstack->getItem()->shiftedIndex),
-			position->xCoord, position->yCoord, position->zCoord,
-			motion->xCoord, motion->yCoord + 0.05, motion->zCoord);
+								position->xCoord, position->yCoord, position->zCoord,
+						  motion->xCoord, motion->yCoord + 0.05, motion->zCoord);
 	}
 }
 
@@ -549,7 +549,7 @@ bool EntityLiving::isPotionApplicable(PotionEffect *effect) const
 	{
 		int_t id = effect->getPotionID();
 		if ((Potion::regeneration != nullptr && id == Potion::regeneration->id) ||
-		    (Potion::poison != nullptr && id == Potion::poison->id))
+			(Potion::poison != nullptr && id == Potion::poison->id))
 			return false;
 	}
 	return true;
@@ -601,20 +601,20 @@ void EntityLiving::playLivingSound()
 void EntityLiving::onEntityUpdate()
 {
 	prevSwingProgress = swingProgress;
-#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
+	#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
 	const bool ps2RemoteLiving = isRemoteMultiplayerLiving(this);
 	const bool ps2FullRemotePhysics = !ps2RemoteLiving ||
-		isRemoteLivingPhysicsTick(this, JavaArithmetic::intAdd(ticksExisted, 1));
-#ifdef PS2_OPTIMIZATION_VALIDATION
+	isRemoteLivingPhysicsTick(this, JavaArithmetic::intAdd(ticksExisted, 1));
+	#ifdef PS2_OPTIMIZATION_VALIDATION
 	if (ps2RemoteLiving)
 		Ps2OptimizationValidation::remoteLivingPhysics(ps2FullRemotePhysics);
-#endif
+	#endif
 	if (ps2RemoteLiving && !ps2FullRemotePhysics)
 	{
 		Entity::onRemoteMultiplayerEntityUpdateLite();
 	}
 	else
-#endif
+		#endif
 	{
 		Entity::onEntityUpdate();
 	}
@@ -623,61 +623,61 @@ void EntityLiving::onEntityUpdate()
 		livingSoundTime = -getTalkInterval();
 		playLivingSound();
 	}
-#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
+	#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
 	if (ps2FullRemotePhysics && isEntityAlive() && isEntityInsideOpaqueBlock())
-#else
-	if (isEntityAlive() && isEntityInsideOpaqueBlock())
-#endif
-	{
-		attackEntityFrom(DamageSource::inWall, 1);
-	}
-	if (immuneToFire || worldObj->multiplayerWorld)
-	{
-		fire = 0;
-	}
-	Potion::initPotions();
-#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
-	if (!ps2RemoteLiving || ps2FullRemotePhysics)
-#endif
-	{
-		if (isEntityAlive() && isInsideOfMaterial(Material::water) && !canBreatheUnderwater() && !isPotionActive(Potion::waterBreathing))
+		#else
+		if (isEntityAlive() && isEntityInsideOpaqueBlock())
+			#endif
 		{
-			int_t currentAir = decreaseAirSupply(getAir());
-			setAir(currentAir);
-			if (currentAir == -20)
-			{
-				setAir(0);
-				for (int_t i = 0; i < 8; i++)
-				{
-					float f  = rand.nextFloatDifference();
-					float f1 = rand.nextFloatDifference();
-					float f2 = rand.nextFloatDifference();
-					worldObj->spawnParticle("bubble", posX + (double)f, posY + (double)f1, posZ + (double)f2, motionX, motionY, motionZ);
-				}
-				attackEntityFrom(DamageSource::drown, 2);
-			}
+			attackEntityFrom(DamageSource::inWall, 1);
+		}
+		if (immuneToFire || worldObj->multiplayerWorld)
+		{
 			fire = 0;
 		}
-		else
+		Potion::initPotions();
+		#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
+		if (!ps2RemoteLiving || ps2FullRemotePhysics)
+			#endif
 		{
-			setAir(maxAir);
+			if (isEntityAlive() && isInsideOfMaterial(Material::water) && !canBreatheUnderwater() && !isPotionActive(Potion::waterBreathing))
+			{
+				int_t currentAir = decreaseAirSupply(getAir());
+				setAir(currentAir);
+				if (currentAir == -20)
+				{
+					setAir(0);
+					for (int_t i = 0; i < 8; i++)
+					{
+						float f  = rand.nextFloatDifference();
+						float f1 = rand.nextFloatDifference();
+						float f2 = rand.nextFloatDifference();
+						worldObj->spawnParticle("bubble", posX + (double)f, posY + (double)f1, posZ + (double)f2, motionX, motionY, motionZ);
+					}
+					attackEntityFrom(DamageSource::drown, 2);
+				}
+				fire = 0;
+			}
+			else
+			{
+				setAir(maxAir);
+			}
 		}
-	}
-	cameraPitch = field_9328_R;
-	if (attackTime > 0)
-	{
-		attackTime--;
-	}
-	if (hurtTime > 0)
-	{
-		hurtTime--;
-	}
-	if (heartsLife > 0)
-	{
-		heartsLife--;
-	}
-	if (health <= 0)
-		onDeathUpdate();
+		cameraPitch = field_9328_R;
+		if (attackTime > 0)
+		{
+			attackTime--;
+		}
+		if (hurtTime > 0)
+		{
+			hurtTime--;
+		}
+		if (heartsLife > 0)
+		{
+			heartsLife--;
+		}
+		if (health <= 0)
+			onDeathUpdate();
 	if (recentlyHit > 0)
 	{
 		--recentlyHit;
@@ -812,16 +812,16 @@ void EntityLiving::onUpdate()
 	}
 
 	onLivingUpdate();
-#if PLATFORM_FLOAT_ENTITY_AI_MATH
+	#if PLATFORM_FLOAT_ENTITY_AI_MATH
 	const float d = (float)(posX - prevPosX);
 	const float d1 = (float)(posZ - prevPosZ);
 	float f = MathHelper::sqrt_float(d * d + d1 * d1);
-#else
+	#else
 	double d  = posX - prevPosX;
 	double d1 = posZ - prevPosZ;
 	float f  = MathHelper::sqrt_double(d * d + d1 * d1);
-#endif
-#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
+	#endif
+	#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
 	// Remote multiplayer mobs still interpolate their server position every tick,
 	// but throttled ticks return from onLivingUpdate() before moveEntityWithHeading()
 	// can advance the limb animation. Reuse the movement magnitude already computed
@@ -836,7 +836,7 @@ void EntityLiving::onUpdate()
 		field_704_R += (limbSpeed - field_704_R) * 0.4f;
 		field_703_S += field_704_R;
 	}
-#endif
+	#endif
 	float f1 = renderYawOffset;
 	float f2 = 0.0f;
 	field_9362_u = field_9361_v;
@@ -845,11 +845,11 @@ void EntityLiving::onUpdate()
 	{
 		f3 = 1.0f;
 		f2 = f * 3.0f;
-#if PLATFORM_FLOAT_ENTITY_AI_MATH
+		#if PLATFORM_FLOAT_ENTITY_AI_MATH
 		f1 = (std::atan2(d1, d) * 180.0f) / 3.1415927f - 90.0f;
-#else
+		#else
 		f1 = ((float)JavaMath::atan2(d1, d) * 180.0f) / 3.1415927f - 90.0f;
-#endif
+		#endif
 	}
 	if (swingProgress > 0.0f)
 	{
@@ -963,9 +963,9 @@ bool EntityLiving::attackEntityFrom(Entity *entity, int_t i)
 			}
 			#if PLATFORM_FLOAT_ENTITY_CORE_MATH
 			attackedAtYaw = (std::atan2(static_cast<float>(d1), static_cast<float>(d)) * 180.0f) / 3.14159274f - rotationYaw;
-#else
+			#else
 			attackedAtYaw = (float)((JavaMath::atan2(d1, d) * 180.0) / 3.1415927410125732) - rotationYaw;
-#endif
+			#endif
 			knockBack(entity, i, d, d1);
 		}
 		else
@@ -1058,9 +1058,9 @@ bool EntityLiving::attackEntityFrom(const DamageSource &source, int_t damage)
 			}
 			#if PLATFORM_FLOAT_ENTITY_CORE_MATH
 			attackedAtYaw = (std::atan2(static_cast<float>(dz), static_cast<float>(dx)) * 180.0f) / 3.14159274f - rotationYaw;
-#else
+			#else
 			attackedAtYaw = (float)((JavaMath::atan2(dz, dx) * 180.0) / 3.1415927410125732) - rotationYaw;
-#endif
+			#endif
 			knockBack(attacker, damage, dx, dz);
 		}
 		else
@@ -1163,27 +1163,27 @@ jstring EntityLiving::getDeathSound()
 void EntityLiving::knockBack(Entity *entity, int_t i, double d, double d1)
 {
 	isAirBorne = true;
-#if PLATFORM_FLOAT_ENTITY_CORE_MATH
+	#if PLATFORM_FLOAT_ENTITY_CORE_MATH
 	const float df = (float)d;
 	const float d1f = (float)d1;
 	const float f = MathHelper::sqrt_float(df * df + d1f * d1f);
-#else
+	#else
 	float f = MathHelper::sqrt_double(d * d + d1 * d1);
-#endif
+	#endif
 	float f1 = 0.4f;
 	motionX /= 2.0;
 	motionY /= 2.0;
 	motionZ /= 2.0;
-#if PLATFORM_FLOAT_ENTITY_CORE_MATH
+	#if PLATFORM_FLOAT_ENTITY_CORE_MATH
 	if (f > 0.0f)
 	{
 		motionX -= (double)((df / f) * f1);
 		motionZ -= (double)((d1f / f) * f1);
 	}
-#else
+	#else
 	motionX -= (d  / (double)f) * (double)f1;
 	motionZ -= (d1 / (double)f) * (double)f1;
-#endif
+	#endif
 	motionY += 0.40000000596046448;
 	if (motionY > 0.40000000596046448)
 	{
@@ -1373,15 +1373,15 @@ void EntityLiving::moveEntityWithHeading(float f, float f1)
 		motionZ *= f2;
 	}
 	field_705_Q = field_704_R;
-#if PLATFORM_FLOAT_ENTITY_AI_MATH
+	#if PLATFORM_FLOAT_ENTITY_AI_MATH
 	const float d2 = (float)(posX - prevPosX);
 	const float d3 = (float)(posZ - prevPosZ);
 	float f5 = MathHelper::sqrt_float(d2 * d2 + d3 * d3) * 4.0f;
-#else
+	#else
 	double d2 = posX - prevPosX;
 	double d3 = posZ - prevPosZ;
 	float f5 = MathHelper::sqrt_double(d2 * d2 + d3 * d3) * 4.0f;
-#endif
+	#endif
 	if (f5 > 1.0f) { f5 = 1.0f; }
 	field_704_R += (f5 - field_704_R) * 0.4f;
 	field_703_S += field_704_R;
@@ -1498,20 +1498,20 @@ void EntityLiving::onLivingUpdate()
 		newPosRotationIncrements--;
 		setPosition(d, d1, d2);
 		setRotation(rotationYaw, rotationPitch);
-#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
+		#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
 		// Network movement arrives with three interpolation steps. Resolving block
 		// penetration on every intermediate step is expensive for crowds and the
 		// server will correct the final position anyway. Keep the query on the
 		// periodic full-physics tick and always on the final interpolation step.
 		const bool ps2RemoteInterpolation = isRemoteMultiplayerLiving(this);
 		const bool ps2ResolveInterpolationCollision = !ps2RemoteInterpolation ||
-			isRemoteLivingPhysicsTick(this, ticksExisted) || newPosRotationIncrements == 0;
-#ifdef PS2_OPTIMIZATION_VALIDATION
+		isRemoteLivingPhysicsTick(this, ticksExisted) || newPosRotationIncrements == 0;
+		#ifdef PS2_OPTIMIZATION_VALIDATION
 		if (ps2RemoteInterpolation)
 			Ps2OptimizationValidation::remoteInterpolationQuery(ps2ResolveInterpolationCollision);
-#endif
+		#endif
 		if (ps2ResolveInterpolationCollision)
-#endif
+			#endif
 		{
 			const std::vector<AxisAlignedBB *> &list1 = worldObj->getCollidingBoundingBoxes(this, boundingBox->contract(0.03125, 0.0, 0.03125));
 			if (list1.size() > 0)
@@ -1549,7 +1549,7 @@ void EntityLiving::onLivingUpdate()
 			rotationYawHead = rotationYaw;
 		}
 	}
-#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
+	#if PLATFORM_MULTIPLAYER_REMOTE_LIVING_PHYSICS_TICK_DIVISOR > 1
 	if (isRemoteMultiplayerLiving(this) && !isRemoteLivingPhysicsTick(this, ticksExisted))
 	{
 		// Network interpolation above remains per-tick. Only the redundant
@@ -1562,7 +1562,7 @@ void EntityLiving::onLivingUpdate()
 			jumpTicks = 0;
 		return;
 	}
-#endif
+	#endif
 	bool flag  = isInWater();
 	bool flag1 = handleLavaMovement();
 	if (isJumping)
@@ -1592,12 +1592,12 @@ void EntityLiving::onLivingUpdate()
 	landMovementFactor *= getSpeedModifier();
 	moveEntityWithHeading(moveStrafing, moveForward);
 	landMovementFactor = previousLandMovementFactor;
-#if PLATFORM_LIMIT_ENTITY_PUSH_COLLISIONS
+	#if PLATFORM_LIMIT_ENTITY_PUSH_COLLISIONS
 	if (!isEntityPushCollisionRelevant(this))
 	{
 		return;
 	}
-#endif
+	#endif
 	const auto& list = worldObj->getEntitiesWithinAABBExcludingEntity(this, boundingBox->expand(0.20000000298023224, 0.0, 0.20000000298023224));
 	if (list.size() > 0)
 	{
@@ -1813,34 +1813,34 @@ bool EntityLiving::shouldRunEntityDecisionAI()
 	}
 
 	return aiTickDivisor <= 1 ||
-		((JavaArithmetic::intAdd(ticksExisted, entityId)) & (aiTickDivisor - 1)) == 0;
+	((JavaArithmetic::intAdd(ticksExisted, entityId)) & (aiTickDivisor - 1)) == 0;
 }
 #endif
 
 void EntityLiving::despawnEntity()
 {
-#if PLATFORM_CACHE_NEAREST_PLAYER
+	#if PLATFORM_CACHE_NEAREST_PLAYER
 	EntityPlayer *entityplayer = getCachedNearestPlayer();
-#else
+	#else
 	EntityPlayer *entityplayer = worldObj->getClosestPlayerToEntity(this, -1.0);
-#endif
+	#endif
 	if (entityplayer != nullptr)
 	{
-#if PLATFORM_FLOAT_ENTITY_AI_MATH
-#if PLATFORM_CACHE_NEAREST_PLAYER
+		#if PLATFORM_FLOAT_ENTITY_AI_MATH
+		#if PLATFORM_CACHE_NEAREST_PLAYER
 		const float d3 = getCachedNearestPlayerDistanceSq();
-#else
+		#else
 		const float d = (float)(((Entity *)entityplayer)->posX - posX);
 		const float d1 = (float)(((Entity *)entityplayer)->posY - posY);
 		const float d2 = (float)(((Entity *)entityplayer)->posZ - posZ);
 		const float d3 = d * d + d1 * d1 + d2 * d2;
-#endif
-#else
+		#endif
+		#else
 		double d  = ((Entity *)entityplayer)->posX - posX;
 		double d1 = ((Entity *)entityplayer)->posY - posY;
 		double d2 = ((Entity *)entityplayer)->posZ - posZ;
 		double d3 = d * d + d1 * d1 + d2 * d2;
-#endif
+		#endif
 		if (canDespawn() && d3 > 16384.0)
 		{
 			setEntityDead();
@@ -1862,11 +1862,11 @@ void EntityLiving::updateAITasks()
 	despawnEntity();
 	if (entitySenses != nullptr)
 		entitySenses->clearSensingCache();
-#if PLATFORM_THROTTLE_ENTITY_AI
+	#if PLATFORM_THROTTLE_ENTITY_AI
 	const bool evaluateTransitions = shouldRunEntityDecisionAI();
-#else
+	#else
 	const bool evaluateTransitions = true;
-#endif
+	#endif
 	targetTasks.onUpdateTasks(evaluateTransitions);
 	tasks.onUpdateTasks(evaluateTransitions);
 	if (navigator != nullptr)
@@ -1887,20 +1887,20 @@ void EntityLiving::updateAITick()
 void EntityLiving::updatePlayerActionState()
 {
 	entityAge++;
-#if !PLATFORM_CACHE_NEAREST_PLAYER
+	#if !PLATFORM_CACHE_NEAREST_PLAYER
 	(void)worldObj->getClosestPlayerToEntity(this, -1.0);
-#endif
+	#endif
 	despawnEntity();
 	moveStrafing = 0.0f;
 	moveForward = 0.0f;
 	float f = 8.0f;
 	if (rand.nextFloat() < 0.02f)
 	{
-#if PLATFORM_CACHE_NEAREST_PLAYER
+		#if PLATFORM_CACHE_NEAREST_PLAYER
 		EntityPlayer *entityplayer1 = getCachedNearestPlayerDistanceSq() < f * f ? getCachedNearestPlayer() : nullptr;
-#else
+		#else
 		EntityPlayer *entityplayer1 = worldObj->getClosestPlayerToEntity(this, f);
-#endif
+		#endif
 		if (entityplayer1 != nullptr)
 		{
 			currentTarget = entityplayer1;
@@ -1914,18 +1914,18 @@ void EntityLiving::updatePlayerActionState()
 	if (currentTarget != nullptr)
 	{
 		faceEntity(currentTarget, 10.0f, (float)getVerticalFaceSpeed());
-#if PLATFORM_FLOAT_ENTITY_AI_MATH
+		#if PLATFORM_FLOAT_ENTITY_AI_MATH
 		const float targetDx = (float)(currentTarget->posX - posX);
 		const float targetDy = (float)(currentTarget->posY - posY);
 		const float targetDz = (float)(currentTarget->posZ - posZ);
 		const float targetDistanceSq = targetDx * targetDx + targetDy * targetDy + targetDz * targetDz;
 		if (numTicksToChaseTarget-- <= 0 || currentTarget->isDead || targetDistanceSq > f * f)
-#else
-		if (numTicksToChaseTarget-- <= 0 || currentTarget->isDead || currentTarget->getDistanceSqToEntity(this) > (double)(f * f))
-#endif
-		{
-			currentTarget = nullptr;
-		}
+			#else
+			if (numTicksToChaseTarget-- <= 0 || currentTarget->isDead || currentTarget->getDistanceSqToEntity(this) > (double)(f * f))
+				#endif
+			{
+				currentTarget = nullptr;
+			}
 	}
 	else
 	{
@@ -1957,7 +1957,7 @@ int_t EntityLiving::getVerticalFaceSpeed()
 
 void EntityLiving::faceEntity(Entity *entity, float f, float f1)
 {
-#if PLATFORM_FLOAT_ENTITY_AI_MATH
+	#if PLATFORM_FLOAT_ENTITY_AI_MATH
 	const float d = (float)(entity->posX - posX);
 	const float d2 = (float)(entity->posZ - posZ);
 	float d1;
@@ -1965,17 +1965,17 @@ void EntityLiving::faceEntity(Entity *entity, float f, float f1)
 	{
 		EntityLiving *entityliving = static_cast<EntityLiving *>(entity);
 		d1 = (float)((posY + (double)getEyeHeight()) -
-		             (entityliving->posY + (double)entityliving->getEyeHeight()));
+		(entityliving->posY + (double)entityliving->getEyeHeight()));
 	}
 	else
 	{
 		d1 = (float)(((entity->boundingBox->minY + entity->boundingBox->maxY) * 0.5) -
-		             (posY + (double)getEyeHeight()));
+		(posY + (double)getEyeHeight()));
 	}
 	const float d3 = MathHelper::sqrt_float(d * d + d2 * d2);
 	const float f2 = (std::atan2(d2, d) * 180.0f) / 3.14159274f - 90.0f;
 	const float f3 = -(std::atan2(d1, d3) * 180.0f) / 3.14159274f;
-#else
+	#else
 	double d  = entity->posX - posX;
 	double d2 = entity->posZ - posZ;
 	double d1;
@@ -1991,7 +1991,7 @@ void EntityLiving::faceEntity(Entity *entity, float f, float f1)
 	double d3 = MathHelper::sqrt_double(d * d + d2 * d2);
 	float f2 = (float)((JavaMath::atan2(d2, d) * 180.0) / 3.1415927410125732) - 90.0f;
 	float f3 = (float)(-((JavaMath::atan2(d1, d3) * 180.0) / 3.1415927410125732));
-#endif
+	#endif
 	rotationPitch = -updateRotation(rotationPitch, f3, f1);
 	rotationYaw   =  updateRotation(rotationYaw,   f2, f);
 }
@@ -2059,21 +2059,25 @@ Vec3D *EntityLiving::getLookVec()
 
 Vec3D *EntityLiving::getLook(float f)
 {
-	if (f == 1.0f)
+	// This vector is the source of truth for the crosshair ray, block
+	// selection and player projectiles.  It must use real trigonometry, not
+	// MathHelper's sine table: the PS2 profile shrinks that table to 64
+	// entries, which quantizes yaw/pitch in 5.625-degree steps and makes an
+	// arrow leave the camera axis by several degrees.
+	float pitch = rotationPitch;
+	float yaw = rotationYaw;
+	if (f != 1.0f)
 	{
-		float f1 = MathHelper::cos(-rotationYaw   * 0.017453292f - 3.1415927f);
-		float f3 = MathHelper::sin(-rotationYaw   * 0.017453292f - 3.1415927f);
-		float f5 = -MathHelper::cos(-rotationPitch * 0.017453292f);
-		float f7 = MathHelper::sin(-rotationPitch * 0.017453292f);
-		return Vec3D::createVector(f3 * f5, f7, f1 * f5);
+		pitch = prevRotationPitch + (rotationPitch - prevRotationPitch) * f;
+		yaw   = prevRotationYaw   + (rotationYaw   - prevRotationYaw)   * f;
 	}
-	float f2 = prevRotationPitch + (rotationPitch - prevRotationPitch) * f;
-	float f4 = prevRotationYaw   + (rotationYaw   - prevRotationYaw)   * f;
-	float f6 = MathHelper::cos(-f4 * 0.017453292f - 3.1415927f);
-	float f8 = MathHelper::sin(-f4 * 0.017453292f - 3.1415927f);
-	float f9 = -MathHelper::cos(-f2 * 0.017453292f);
-	float f10 = MathHelper::sin(-f2 * 0.017453292f);
-	return Vec3D::createVector(f8 * f9, f10, f6 * f9);
+
+	const float yawRad = yaw * 0.017453292f;
+	const float pitchRad = pitch * 0.017453292f;
+	const float cosPitch = std::cos(pitchRad);
+	return Vec3D::createVector(-std::sin(yawRad) * cosPitch,
+							   -std::sin(pitchRad),
+							   std::cos(yawRad) * cosPitch);
 }
 
 MovingObjectPosition *EntityLiving::rayTrace(double d, float f)
