@@ -57,74 +57,25 @@ EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity, co
 	setShootingEntity(shooter);
 	doesArrowBelongToPlayer = shooter->isPlayer();
 
-	const double lookX = (double)(-MathHelper::sin(shooter->rotationYaw / 180.0f * (float)M_PI) * MathHelper::cos(shooter->rotationPitch / 180.0f * (float)M_PI));
-	const double lookY = (double)(-MathHelper::sin(shooter->rotationPitch / 180.0f * (float)M_PI));
-	const double lookZ = (double)(MathHelper::cos(shooter->rotationYaw / 180.0f * (float)M_PI) * MathHelper::cos(shooter->rotationPitch / 180.0f * (float)M_PI));
+	// Use the same high-precision look vector as the camera and the crosshair
+	// ray.  The old code used MathHelper's sine table here; on PS2 that table
+	// has only 64 entries, so the arrow could leave the aim axis by up to
+	// 5.6 degrees even though the camera was pointing straight at the target.
+	Vec3D *look = shooter->getLook(1.0f);
+	const double lookX = look->xCoord;
+	const double lookY = look->yCoord;
+	const double lookZ = look->zCoord;
 
-	if (shooter->isPlayer())
-	{
-		// Arrow model in RenderArrow extends 0.675m backwards from its origin (shaft [-8, +8] with translate(-4, 0, 0) scaled by 0.05625).
-		// Forward offset of 0.68m places the tail 5mm in front of the player's eye, preventing the arrow
-		// from originating behind or inside the camera while firing directly along the crosshair view axis.
-		double forwardOffset = 0.68;
-		const double eyeY = shooter->posY + (double)shooter->getEyeHeight() - 0.1;
+	// Local players keep the eye position directly in posY (their yOffset is
+	// 1.62 and the camera cancels it).  Mobs and remote player entities store
+	// their feet in posY and expose the eye offset through getEyeHeight().
+	// Spawning on that exact point puts the projectile on the crosshair ray;
+	// no forward, lateral or block-dependent correction is needed.
+	const double eyeY = shooter->posY +
+		(shooter->yOffset > 0.0f ? 0.0 : (double)shooter->getEyeHeight());
 
-		if (worldObj != nullptr)
-		{
-			const int targetBx = MathHelper::floor_double(shooter->posX + lookX * forwardOffset);
-			const int targetBy = MathHelper::floor_double(eyeY + lookY * forwardOffset);
-			const int targetBz = MathHelper::floor_double(shooter->posZ + lookZ * forwardOffset);
-			const int blockId = worldObj->getBlockId(targetBx, targetBy, targetBz);
-			if (blockId > 0 && blockId < Block::BLOCK_REGISTRY_SIZE && Block::blocksList[blockId] != nullptr)
-			{
-				Block *b = Block::blocksList[blockId];
-				if (b->isOpaqueCube() || b->isCollidable())
-				{
-					const int eyeBx = MathHelper::floor_double(shooter->posX);
-					const int eyeBy = MathHelper::floor_double(eyeY);
-					const int eyeBz = MathHelper::floor_double(shooter->posZ);
-					if (targetBx != eyeBx || targetBy != eyeBy || targetBz != eyeBz)
-					{
-						forwardOffset = 0.20;
-					}
-				}
-			}
-		}
-
-		const double spawnX = shooter->posX + lookX * forwardOffset;
-		const double spawnY = eyeY + lookY * forwardOffset;
-		const double spawnZ = shooter->posZ + lookZ * forwardOffset;
-
-		const float fx = static_cast<float>(lookX);
-		const float fy = static_cast<float>(lookY);
-		const float fz = static_cast<float>(lookZ);
-		const float horiz = MathHelper::sqrt_float(fx * fx + fz * fz);
-		const float arrowYaw = std::atan2(fx, fz) * 180.0f / static_cast<float>(M_PI);
-		const float arrowPitch = std::atan2(fy, horiz) * 180.0f / static_cast<float>(M_PI);
-
-		setLocationAndAngles(spawnX, spawnY, spawnZ, arrowYaw, arrowPitch);
-		prevRotationYaw = rotationYaw = arrowYaw;
-		prevRotationPitch = rotationPitch = arrowPitch;
-		yOffset = 0.0f;
-
-		if (aimTarget != nullptr)
-		{
-			setArrowHeadingToTarget(aimTarget->xCoord, aimTarget->yCoord, aimTarget->zCoord, velocity);
-			return;
-		}
-
-		const float inaccuracy = (velocity >= 2.0f) ? 0.0f : (2.0f - velocity) * 0.5f;
-		setArrowHeading(lookX, lookY, lookZ, velocity * 1.5f, inaccuracy);
-		return;
-	}
-
-	// Fallback for non-player shooters (mobs/skeletons)
-	setLocationAndAngles(shooter->posX, shooter->posY + (double)shooter->getEyeHeight(), shooter->posZ,
-						 shooter->rotationYaw, shooter->rotationPitch);
-	posX -= (double)(MathHelper::cos(rotationYaw / 180.0f * (float)M_PI) * 0.16f);
-	posY -= static_cast<double>(0.1f);
-	posZ -= (double)(MathHelper::sin(rotationYaw / 180.0f * (float)M_PI) * 0.16f);
-	setPosition(posX, posY, posZ);
+	setLocationAndAngles(shooter->posX, eyeY, shooter->posZ,
+		shooter->rotationYaw, shooter->rotationPitch);
 	yOffset = 0.0f;
 
 	if (aimTarget != nullptr)
@@ -133,7 +84,8 @@ EntityArrow::EntityArrow(World *world, EntityLiving *shooter, float velocity, co
 		return;
 	}
 
-	setArrowHeading(lookX, lookY, lookZ, velocity * 1.5f, 1.0f);
+	const float inaccuracy = (velocity >= 2.0f) ? 0.0f : (2.0f - velocity) * 0.5f;
+	setArrowHeading(lookX, lookY, lookZ, velocity * 1.5f, inaccuracy);
 }
 
 EntityArrow::EntityArrow(World *world, EntityLiving *shooter, EntityLiving *target, float speed, float spread)

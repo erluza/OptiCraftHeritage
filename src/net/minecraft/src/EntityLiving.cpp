@@ -2059,21 +2059,25 @@ Vec3D *EntityLiving::getLookVec()
 
 Vec3D *EntityLiving::getLook(float f)
 {
-	if (f == 1.0f)
+	// This vector is the source of truth for the crosshair ray, block
+	// selection and player projectiles.  It must use real trigonometry, not
+	// MathHelper's sine table: the PS2 profile shrinks that table to 64
+	// entries, which quantizes yaw/pitch in 5.625-degree steps and makes an
+	// arrow leave the camera axis by several degrees.
+	float pitch = rotationPitch;
+	float yaw = rotationYaw;
+	if (f != 1.0f)
 	{
-		float f1 = MathHelper::cos(-rotationYaw   * 0.017453292f - 3.1415927f);
-		float f3 = MathHelper::sin(-rotationYaw   * 0.017453292f - 3.1415927f);
-		float f5 = -MathHelper::cos(-rotationPitch * 0.017453292f);
-		float f7 = MathHelper::sin(-rotationPitch * 0.017453292f);
-		return Vec3D::createVector(f3 * f5, f7, f1 * f5);
+		pitch = prevRotationPitch + (rotationPitch - prevRotationPitch) * f;
+		yaw   = prevRotationYaw   + (rotationYaw   - prevRotationYaw)   * f;
 	}
-	float f2 = prevRotationPitch + (rotationPitch - prevRotationPitch) * f;
-	float f4 = prevRotationYaw   + (rotationYaw   - prevRotationYaw)   * f;
-	float f6 = MathHelper::cos(-f4 * 0.017453292f - 3.1415927f);
-	float f8 = MathHelper::sin(-f4 * 0.017453292f - 3.1415927f);
-	float f9 = -MathHelper::cos(-f2 * 0.017453292f);
-	float f10 = MathHelper::sin(-f2 * 0.017453292f);
-	return Vec3D::createVector(f8 * f9, f10, f6 * f9);
+
+	const float yawRad = yaw * 0.017453292f;
+	const float pitchRad = pitch * 0.017453292f;
+	const float cosPitch = std::cos(pitchRad);
+	return Vec3D::createVector(-std::sin(yawRad) * cosPitch,
+	                           -std::sin(pitchRad),
+	                           std::cos(yawRad) * cosPitch);
 }
 
 MovingObjectPosition *EntityLiving::rayTrace(double d, float f)
