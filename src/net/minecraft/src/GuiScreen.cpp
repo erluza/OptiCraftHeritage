@@ -245,7 +245,7 @@ jstring GuiScreen::getClipboardString()
 {
 	// GLFW clipboard; the string is owned by GLFW until the next clipboard
 	// call, so copy it out immediately.
-#if !PLATFORM_PS2 && !PLATFORM_WII && !PLATFORM_3DS
+#if !PLATFORM_PS2 && !PLATFORM_WII && !PLATFORM_3DS && !PLATFORM_PSP
 	const char *text = glfwGetClipboardString(lwjgl::GLContext::detail::getWindow());
 	if (text != nullptr)
 		return std::string(text);
@@ -255,7 +255,7 @@ jstring GuiScreen::getClipboardString()
 
 void GuiScreen::setClipboardString(const std::string &text)
 {
-#if !PLATFORM_PS2 && !PLATFORM_WII && !PLATFORM_3DS
+#if !PLATFORM_PS2 && !PLATFORM_WII && !PLATFORM_3DS && !PLATFORM_PSP
 	glfwSetClipboardString(lwjgl::GLContext::detail::getWindow(), text.c_str());
 #else
 	(void)text;

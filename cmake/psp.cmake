@@ -39,6 +39,14 @@ set_source_files_properties(${PSP_MINIZIP_SOURCES}
     PROPERTIES COMPILE_DEFINITIONS USE_FILE32API
 )
 
+# Same reason the Wii toolchain carries -DULONG_LONG_MAX (see
+# cmake/wii_toolchain.cmake): newlib hides the C99 long-long limit macros in
+# strict-ANSI C++, and minizip's ints.h #errors without one of them. The PSP
+# build uses devkitPro's own pspdev.cmake toolchain file, so there is no
+# _MACHDEP string of ours to extend -- the define goes on the whole build
+# instead. C and C++ both: harmless for the C sources, which never needed it.
+add_compile_definitions(ULONG_LONG_MAX=0xFFFFFFFFFFFFFFFFULL)
+
 # Platform backends
 mcbeta_select_platform_backends(PSP_SOURCES PSP GL PSP)
 
@@ -118,6 +126,29 @@ target_link_libraries(OptiCraft PRIVATE
     m
     stdc++
 )
+
+# The 1.8.9 encryption (EncryptionAdapter_189) is compiled into the common
+# sources on every platform, so this build needs a TLS library whether or not
+# the login flow is reachable: without one the link dies on
+# mbedtls_aes_crypt_cfb8. The root CMakeLists attaches the vendored stack only
+# to the desktop target, and the console branches return() before that, so
+# like cmake/3ds.cmake this links the portlib copies devkitPro ships under
+# $PSPDEV/psp/lib. Found explicitly, with a hard error, so the failure mode is
+# "the portlib is missing" here at configure time instead of an undefined
+# reference 1100 objects later.
+set(PSP_TLS_LIBS "")
+foreach(_psp_tls_lib IN ITEMS mbedcrypto mbedx509 mbedtls)
+    find_library(PSP_MBEDTLS_${_psp_tls_lib} NAMES ${_psp_tls_lib}
+        HINTS "${PSPDEV}/psp/lib" NO_CMAKE_FIND_ROOT_PATH)
+    if(NOT PSP_MBEDTLS_${_psp_tls_lib})
+        message(FATAL_ERROR
+            "PSP build: lib${_psp_tls_lib}.a not found under ${PSPDEV}/psp/lib.\n"
+            "The 1.8.9 encryption calls into mbedTLS; the devkitPro portlibs\n"
+            "package provides it.")
+    endif()
+    list(APPEND PSP_TLS_LIBS ${PSP_MBEDTLS_${_psp_tls_lib}})
+endforeach()
+target_link_libraries(OptiCraft PRIVATE ${PSP_TLS_LIBS})
 
 # Generate EBOOT.PBP target
 include("${PSPDEV}/psp/share/CreatePBP.cmake")
