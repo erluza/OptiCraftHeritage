@@ -30,6 +30,9 @@ void GuiVideoSettings::initGui()
 	// HD textures which are out of this port's scope. AO_LEVEL (OptiFine slider)
 	// replaces the vanilla AMBIENT_OCCLUSION toggle, as in OptiFine.
 	EnumOptions *shownOptions[] = {
+		// Master performance profile, intentionally the first entry on every
+		// platform. The label is kept in English; see GameSettings::getKeyBinding.
+		EnumOptions::POCKET_OPTIMIZATIONS,
 #if !defined(CTR_PLATFORM)
 		// Fancy Graphics is hidden on 3DS (black screen); LegacyVideoOptions hides
 		// its checkbox the same way.
@@ -93,7 +96,13 @@ void GuiVideoSettings::initGui()
 	y += 21;
 	controlList.push_back(new GuiSmallButton(102, width / 2 - 155,       y, uiText("Texture Packs...")));
 	controlList.push_back(new GuiSmallButton(103, width / 2 - 155 + 160, y, "Other..."));
-	controlList.push_back(new GuiButton(200, width / 2 - 100, height / 6 + 168 + 11, tr->translateKey("gui.done")));
+	// Adding an option can shift the last sub-screen row onto the fixed Done
+	// position on odd option counts. Keep Done one row below whatever the
+	// sub-screen grid actually used.
+	int_t doneY = height / 6 + 168 + 11;
+	if (doneY < y + 21)
+		doneY = y + 21;
+	controlList.push_back(new GuiButton(200, width / 2 - 100, doneY, tr->translateKey("gui.done")));
 }
 
 void GuiVideoSettings::actionPerformed(GuiButton *button)
@@ -105,6 +114,14 @@ void GuiVideoSettings::actionPerformed(GuiButton *button)
 	{
 		guiGameSettings->setOptionValue(static_cast<GuiSmallButton *>(button)->returnEnumOptions(), 1);
 		button->displayString = guiGameSettings->getKeyBinding(EnumOptions::getEnumOptions(button->id));
+		// The Pocket cap moves the Render Distance slider's range and reported
+		// value. Rebuild this screen so every dependent control reflects the
+		// new effective distance immediately instead of waiting for a reopen.
+		if (button->id == EnumOptions::POCKET_OPTIMIZATIONS->returnEnumOrdinal())
+		{
+			setWorldAndResolution(mc, width, height);
+			return;
+		}
 	}
 	if (button->id == 200)
 	{

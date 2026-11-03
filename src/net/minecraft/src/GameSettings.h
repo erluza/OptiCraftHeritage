@@ -85,6 +85,9 @@ public:
 	int_t limitFramerate;
 	bool fancyGraphics;
 	bool ambientOcclusion;
+	// Master runtime performance profile exposed as the first Video Settings
+	// option. Defaults to on; see PocketOptimizations.h.
+	bool pocketOptimizations;
 	std::string skin;
 	KeyBinding *keyBindAttack;
 	KeyBinding *keyBindUseItem;

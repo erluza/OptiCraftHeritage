@@ -71,6 +71,7 @@
 #include "net/minecraft/src/GameResources.h"
 #include "net/minecraft/src/GameSettings.h"
 #include "net/minecraft/src/Config.h"
+#include "net/minecraft/src/PocketOptimizations.h"
 #include "net/minecraft/src/GuiParticle.h"
 #include "net/minecraft/src/InventoryPlayer.h"
 #include "net/minecraft/src/KeyBinding.h"
@@ -1963,7 +1964,9 @@ void Minecraft::runTick()
     {
         clientPhaseStartNs = System::nanoTime();
         static int_t s_dynamicTexturePhase = 0;
-        const int_t everyN = PLATFORM_DYNAMIC_TEXTURE_INTERVAL_TICKS;
+        const int_t everyN = PocketOptimizations::enabled()
+            ? PocketOptimizations::dynamicTextureIntervalTicks(PLATFORM_DYNAMIC_TEXTURE_INTERVAL_TICKS)
+            : PLATFORM_DYNAMIC_TEXTURE_INTERVAL_TICKS;
         const bool runDynamicTextures = (everyN <= 1) || ((s_dynamicTexturePhase % everyN) == 0);
         ++s_dynamicTexturePhase;
         if (runDynamicTextures)

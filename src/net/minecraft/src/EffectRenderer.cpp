@@ -13,6 +13,7 @@
 #include "Tessellator.h"
 #include "World.h"
 #include "platform/PlatformTuning.h"
+#include "PocketOptimizations.h"
 #if PLATFORM_PS2
 #include "ps2/diagnostics/Ps2OptimizationValidation.h"
 #endif
@@ -35,7 +36,10 @@ void EffectRenderer::addEffect(EntityFX *entityfx)
 	if (entityfx == nullptr)
 		return;
     int_t i = entityfx->getFXLayer();
-    if ((int_t)fxLayers[i].size() >= PLATFORM_MAX_PARTICLES_PER_LAYER)
+    const int_t particleCap = PocketOptimizations::enabled()
+        ? PocketOptimizations::maxParticlesPerLayer(PLATFORM_MAX_PARTICLES_PER_LAYER)
+        : PLATFORM_MAX_PARTICLES_PER_LAYER;
+    if ((int_t)fxLayers[i].size() >= particleCap)
     {
 #ifdef PS2_OPTIMIZATION_VALIDATION
         Ps2OptimizationValidation::particleLayerCapEviction();
@@ -94,6 +98,10 @@ void EffectRenderer::renderParticles(Entity *entity, float_t f)
     EntityFX::interpPosY = entity->lastTickPosY + (entity->posY - entity->lastTickPosY) * (double)f;
     EntityFX::interpPosZ = entity->lastTickPosZ + (entity->posZ - entity->lastTickPosZ) * (double)f;
 
+    const bool pocketCull = PocketOptimizations::enabled();
+    const float pocketDistance = PocketOptimizations::particleRenderDistance();
+    const float pocketDistanceSq = pocketDistance * pocketDistance;
+
     for (int i = 0; i < 3; i++)
     {
         if (fxLayers[i].empty())
@@ -113,6 +121,14 @@ void EffectRenderer::renderParticles(Entity *entity, float_t f)
         for (int k = 0; k < (int)fxLayers[i].size(); k++)
         {
 			EntityFX *entityfx = fxLayers[i][k].get();
+            if (pocketCull)
+            {
+                const double dx = entityfx->posX - entity->posX;
+                const double dy = entityfx->posY - entity->posY;
+                const double dz = entityfx->posZ - entity->posZ;
+                if (dx * dx + dy * dy + dz * dz > (double)pocketDistanceSq)
+                    continue;
+            }
             tessellator->setBrightness(entityfx->getBrightnessForRender(f));
             entityfx->renderParticle(tessellator, f, f1, f5, f2, f3, f4);
         }
@@ -132,10 +148,22 @@ void EffectRenderer::renderLitParticles(Entity *entity, float_t f)
     if (fxLayers[layer].empty())
         return;
 
+    const bool pocketCull = PocketOptimizations::enabled();
+    const float pocketDistance = PocketOptimizations::particleRenderDistance();
+    const float pocketDistanceSq = pocketDistance * pocketDistance;
+
     Tessellator *tessellator = &Tessellator::instance;
     for (int i = 0; i < (int)fxLayers[layer].size(); i++)
     {
 		EntityFX *entityfx = fxLayers[layer][i].get();
+        if (pocketCull)
+        {
+            const double dx = entityfx->posX - entity->posX;
+            const double dy = entityfx->posY - entity->posY;
+            const double dz = entityfx->posZ - entity->posZ;
+            if (dx * dx + dy * dy + dz * dz > (double)pocketDistanceSq)
+                continue;
+        }
         tessellator->setBrightness(entityfx->getBrightnessForRender(f));
         entityfx->renderParticle(tessellator, f, f1, f5, f2, f3, f4);
     }
@@ -157,7 +185,9 @@ void EffectRenderer::addBlockDestroyEffects(int_t i, int_t j, int_t k, int_t l, 
     if (block == nullptr)
         return;
 
-    int_t j1 = PLATFORM_BLOCK_DESTROY_PARTICLE_GRID;
+    int_t j1 = PocketOptimizations::enabled()
+        ? PocketOptimizations::blockDestroyParticleGrid(PLATFORM_BLOCK_DESTROY_PARTICLE_GRID)
+        : PLATFORM_BLOCK_DESTROY_PARTICLE_GRID;
 
     for (int k1 = 0; k1 < j1; k1++)
     {

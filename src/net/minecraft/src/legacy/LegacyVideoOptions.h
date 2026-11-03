@@ -20,6 +20,7 @@ protected:
 private:
     void syncCheckboxes();
 
+    LegacyOptionCheckbox *pocketOptimizationsCheckbox;
     LegacyOptionCheckbox *graphicsCheckbox;
     LegacyOptionCheckbox *smoothLightingCheckbox;
     LegacyOptionCheckbox *viewBobbingCheckbox;

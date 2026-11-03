@@ -206,6 +206,8 @@ void GameSettings::loadOptions()
 					autoJump = value == "true";
 				if (key == "showCoordinates")
 					showCoordinates = value == "true";
+				if (key == "pocketOptimizations")
+					pocketOptimizations = value == "true";
 				if (key == "legacyCrafting")
 					legacyCrafting = value == "true";
 				if (key == "legacyCreative")
@@ -460,7 +462,7 @@ void GameSettings::saveOptions()
 		"music", "sound", "invertYMouse", "mouseSensitivity", "fov", "viewDistance",
 		"guiScale", "particles", "bobView", "anaglyph3d", "advancedOpengl", "fpsLimit",
 		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI",
-		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
+		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "pocketOptimizations", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
 		"alternativeControllerLayout", "wiiAlternativeControls", "controllerDeadzone", "wiiStickDeadzone",
 		#if defined(CTR_PLATFORM)
 		"faceButtonCamera", "touchMap", "touchCoords", "touchHudSwap", "pocketTouch",
@@ -547,6 +549,7 @@ void GameSettings::saveOptions()
 	printwriter << "legacyLook:" << (legacyLook ? "true" : "false") << "\n";
 	printwriter << "autoJump:" << (autoJump ? "true" : "false") << "\n";
 	printwriter << "showCoordinates:" << (showCoordinates ? "true" : "false") << "\n";
+	printwriter << "pocketOptimizations:" << (pocketOptimizations ? "true" : "false") << "\n";
 	printwriter << "legacyCrafting:" << (legacyCrafting ? "true" : "false") << "\n";
 	printwriter << "legacyCreative:" << (legacyCreative ? "true" : "false") << "\n";
 	printwriter << "legacyGuiScaleRestore:" << legacyGuiScaleRestore << "\n";
