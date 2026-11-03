@@ -14,6 +14,9 @@
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
 #include "oomtest/OomTestMod.h"
 #endif
+#ifdef PS2_PLATFORM
+#include "ps2playlist/Ps2PlaylistMod.h"
+#endif
 
 #include <cstdio>
 #include <cctype>
@@ -36,6 +39,10 @@ std::unique_ptr<IMod> createCompiledMod(const std::string &id)
     if (id == "oomtest")
         return std::make_unique<OomTestMod>();
 #endif
+#ifdef PS2_PLATFORM
+    if (id == "ps2playlist")
+        return std::make_unique<Ps2PlaylistMod>();
+#endif
     return nullptr;
 }
 
@@ -45,6 +52,9 @@ const std::vector<std::string> &compiledModIds()
         "toomanyitems", "reiminimap", "strongholdlocator", "autologin", "serverutils",
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
         "oomtest",
+#endif
+#ifdef PS2_PLATFORM
+        "ps2playlist",
 #endif
     };
     return ids;
@@ -56,6 +66,10 @@ bool isAlwaysRegisteredCompiledMod(const std::string &id)
         return true;
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
     if (id == "oomtest")
+        return true;
+#endif
+#ifdef PS2_PLATFORM
+    if (id == "ps2playlist")
         return true;
 #endif
     return false;
@@ -106,6 +120,14 @@ void ModManager::init(Minecraft *mcInstance)
     if (getMod("oomtest") == nullptr)
     {
         registerMod(std::make_unique<OomTestMod>());
+    }
+#endif
+#ifdef PS2_PLATFORM
+    // Built-in PS2 music player: Select + L2 + R2 opens a simple track list
+    // covering both resources/music and resources/newmusic.
+    if (getMod("ps2playlist") == nullptr)
+    {
+        registerMod(std::make_unique<Ps2PlaylistMod>());
     }
 #endif
 

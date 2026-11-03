@@ -40,6 +40,7 @@ void SoundManager::tryToSetLibraryAndCodecs() {}
 #include <new>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include <kernel.h>
 #include <sifrpc.h>
@@ -48,6 +49,7 @@ void SoundManager::tryToSetLibraryAndCodecs() {}
 
 #include "platform/Resources.h"
 #include "ps2/system/Ps2IrxLoader.h"
+#include "ps2/audio/Ps2MusicLibrary.h"
 #include "ps2/audio/Ps2MusicStream.h"
 
 #include "net/minecraft/src/GameSettings.h"
@@ -468,7 +470,13 @@ bool SoundManager::playMusicFileNow(const std::string &file)
     if (s_ps2StreamingSample &&
         audsrv_is_adpcm_playing(PS2_STREAMING_VOICE, &s_ps2StreamingSample->adpcm) == 1)
         return false;
-    if (s_ps2StreamKind != Ps2StreamKind::None)
+
+    // Music is replaceable: the player and the debug playlist both need to
+    // switch tracks without waiting for the current one to finish. A jukebox
+    // stream (Streaming) still owns the output until it ends.
+    if (s_ps2StreamKind == Ps2StreamKind::Music)
+        ps2StopFileStream();
+    else if (s_ps2StreamKind != Ps2StreamKind::None)
         return false;
 
     if (!ps2StartFileStream(file, s_ps2MusicVolume, 1.0f, Ps2StreamKind::Music))
@@ -481,6 +489,8 @@ bool SoundManager::playMusicFileNow(const std::string &file)
 void SoundManager::playRandomMusicIfReady()
 {
     if (!loaded || !options || options->musicVolume == 0.0f)
+        return;
+    if (Ps2MusicLibrary::randomPlaybackSuppressed())
         return;
 
     if (s_ps2StreamingSample &&
@@ -498,8 +508,25 @@ void SoundManager::playRandomMusicIfReady()
         return;
     }
 
-    SoundPoolEntry *entry = soundPoolMusic.getRandomSound();
     ticksBeforeMusic = rand.nextInt(1200) + 600;
+
+    // Prefer the explicit catalog: it walks resources/music and
+    // resources/newmusic directly, so both folders participate even if a
+    // resource was registered under a different pool key or the pool was not
+    // populated by the current asset layout.
+    if (Ps2MusicLibrary::tracks().empty())
+        Ps2MusicLibrary::refresh();
+    const std::vector<Ps2MusicLibrary::Track> &tracks = Ps2MusicLibrary::tracks();
+    if (!tracks.empty())
+    {
+        const Ps2MusicLibrary::Track &track =
+            tracks[static_cast<std::size_t>(rand.nextInt(static_cast<int_t>(tracks.size())))];
+        if (ps2StartFileStream(track.path, s_ps2MusicVolume, 1.0f, Ps2StreamKind::Music))
+            return;
+        MC_LOG_WARN("audio", "failed to start catalog music %s\n", track.path.c_str());
+    }
+
+    SoundPoolEntry *entry = soundPoolMusic.getRandomSound();
     if (entry == nullptr)
         return;
 

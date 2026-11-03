@@ -7,5 +7,6 @@ namespace Ps2MusicStream
 bool start(const std::string &path, float volume);
 void stop();
 bool active();
+const std::string &currentPath();
 void setVolume(float volume);
 }

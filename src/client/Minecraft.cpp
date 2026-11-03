@@ -2356,6 +2356,12 @@ void Minecraft::runTick()
             effectRenderer->updateEffects();
             ClientProfiler::tickPhase("effects", System::nanoTime() - clientPhaseStartNs);
         }
+
+        // Background music must also advance while a world is loaded. The
+        // menu branch below used to be the only caller, so in-world sessions
+        // never reached the random music scheduler at all.
+        if (sndManager != nullptr)
+            sndManager->playRandomMusicIfReady();
     }
     else
     {

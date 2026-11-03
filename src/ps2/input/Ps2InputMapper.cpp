@@ -326,11 +326,23 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     setKey(PS2_KEY_L3, (p.held & PAD_L3) != 0);
     setKey(PS2_KEY_R3, (p.held & PAD_R3) != 0);
 
-    if (p.pressed & PAD_R2) lwjgl::Mouse::detail::pushButton(0, true, 0, 0);
-    if (p.released & PAD_R2) lwjgl::Mouse::detail::pushButton(0, false, 0, 0);
-    if (p.pressed & PAD_L2) lwjgl::Mouse::detail::pushButton(1, true, 0, 0);
-    if (p.released & PAD_L2) lwjgl::Mouse::detail::pushButton(1, false, 0, 0);
+    // SELECT + L2 + R2 opens the PS2 music player. SELECT is held while the
+    // two triggers are pressed, so suppress their synthetic attack/use edges
+    // for that deliberate chord; normal L2/R2 play (without SELECT) is
+    // untouched. Releases are always forwarded so a press sent before SELECT
+    // can never leave a mouse button stuck.
     if (p.pressed & PAD_SELECT) { s_selectArmed = true; s_selectComboUsed = false; }
+
+    const bool selectHeld = (p.held & PAD_SELECT) != 0;
+    const bool musicChord = selectHeld &&
+        (p.held & (PAD_L2 | PAD_R2)) == (PAD_L2 | PAD_R2);
+    if (musicChord)
+        s_selectComboUsed = true;
+
+    if ((p.pressed & PAD_R2) && !selectHeld) lwjgl::Mouse::detail::pushButton(0, true, 0, 0);
+    if (p.released & PAD_R2) lwjgl::Mouse::detail::pushButton(0, false, 0, 0);
+    if ((p.pressed & PAD_L2) && !selectHeld) lwjgl::Mouse::detail::pushButton(1, true, 0, 0);
+    if (p.released & PAD_L2) lwjgl::Mouse::detail::pushButton(1, false, 0, 0);
     if ((p.pressed & PAD_START) && (p.held & PAD_SELECT) && s_selectArmed) {
         // SELECT + START: ask Minecraft::runTick to open the chat, and swallow
         // this START so it does not also open the pause menu.

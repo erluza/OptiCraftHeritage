@@ -578,6 +578,11 @@ bool active()
     return s_active;
 }
 
+const std::string &currentPath()
+{
+    return s_path;
+}
+
 void setVolume(float volume)
 {
     s_volume = clampVolume(volume);
