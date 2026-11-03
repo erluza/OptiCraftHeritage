@@ -80,9 +80,7 @@ void MovementInputFromOptions::updatePlayerMoveState(EntityPlayer *entityplayer)
         if (ps2Snap.connected && !(minecraft != nullptr && minecraft->isPlayerScreenActive(1)))
         {
             jump = (ps2Snap.held & PS2_PAD_CROSS) != 0;
-            // P1 sneak moved to R3 (L3 is now the F5 camera). Player 2 keeps
-            // the same R3 sneak so both pads match.
-            sneak = (ps2Snap.held & PS2_PAD_R3) != 0;
+            sneak = (ps2Snap.held & (PS2_PAD_L3 | PS2_PAD_R3)) != 0;
         }
         else
         {

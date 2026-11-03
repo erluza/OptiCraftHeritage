@@ -360,8 +360,8 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     if (p.pressed & (PAD_SQUARE | PAD_TRIANGLE)) ps2SetMenuPad(0);
     if (p.pressed & PAD_R1) lwjgl::Mouse::detail::pushWheel(-1, 0, 0);
     if (p.pressed & PAD_L1) lwjgl::Mouse::detail::pushWheel(1, 0, 0);
-    if (p.pressed & PAD_L3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, true);
-    if (p.released & PAD_L3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, false);
+    if (p.pressed & PAD_R3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, true);
+    if (p.released & PAD_R3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, false);
     if (p.released & PAD_SELECT) {
         // F3 only when SELECT did not take part in the chat combo; the tap
         // (down+up in one frame) is exactly what the debug overlay toggles on.
