@@ -74,6 +74,10 @@ constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_PS2_BUILD;
 #define OCH_WII_BUILD "96A"
 constexpr const char MENU_VERSION_LABEL[] = "OCH WII " OCH_WII_BUILD;
 #undef OCH_WII_BUILD
+// #elif PLATFORM_PC
+// #define OCH_PC_BUILD "97B"
+// constexpr const char MENU_VERSION_LABEL[] = "OCH PC " OCH_PC_BUILD;
+// #undef OCH_PC_BUILD
 #else
 constexpr const char MENU_VERSION_LABEL[] = "Minecraft 1.2.5";
 #endif

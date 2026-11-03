@@ -1165,10 +1165,6 @@ void ChunkProvider::unloadChunk(std::uint64_t key, Chunk *chunk)
 	if (chunk == nullptr || chunk == blankChunk)
 		return;
 
-	// Drop the single-entry cache if it points at the chunk being freed.
-	if (lastChunk == chunk)
-		lastChunk = nullptr;
-
 #if PLATFORM_SAVE_RUNTIME_CHUNK_EDITS_ON_UNLOAD
 	// PS2 serializes only gameplay-edited chunks here. Generated/lighting-only
 	// dirtiness stays memory-only so walking does not create continuous writes.
@@ -1205,6 +1201,11 @@ void ChunkProvider::unloadChunk(std::uint64_t key, Chunk *chunk)
 #endif
 
 	chunk->onChunkUnload();
+	// Tile-entity invalidation queries neighboring blocks and may cache this
+	// chunk. Clear the single-entry lookup once, after those queries and before
+	// freeing the chunk, so old CPUs do not pay for duplicate cache invalidation.
+	if (lastChunk == chunk)
+		lastChunk = nullptr;
 	delete chunk;
 }
 

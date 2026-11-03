@@ -1306,7 +1306,9 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
         if (pad.connected && !mc->isPlayerScreenActive(0))
         {
             const float rx = pad.rightX;
-            const float ry = pad.rightY;
+            // SDL reports the Xbox-style right-stick Y axis as down-positive;
+            // turnEntity expects positive mouse Y to look upward.
+            const float ry = -pad.rightY;
             if (rx != 0.0f || ry != 0.0f)
             {
                 float sensitivity = mc->gameSettings->mouseSensitivity * 0.6f + 0.2f;

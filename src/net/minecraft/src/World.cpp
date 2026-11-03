@@ -1005,7 +1005,8 @@ int World::getBlockId(int x, int y, int z)
     if (populationFastPathActive)
         platformProfilePopulationAccess(PlatformPopulationAccessKind::BlockRead, false);
 
-    return getChunkFromChunkCoords(JavaArithmetic::intShr(x, 4), JavaArithmetic::intShr(z, 4))->getBlockID(x & 0xf, y, z & 0xf);
+    Chunk *chunk = getChunkFromChunkCoords(JavaArithmetic::intShr(x, 4), JavaArithmetic::intShr(z, 4));
+    return chunk != nullptr ? chunk->getBlockID(x & 0xf, y, z & 0xf) : 0;
 }
 
 int_t World::getBlockLightOpacity(int_t x, int_t y, int_t z)
@@ -2733,7 +2734,11 @@ bool World::entityJoinedWorld(Entity* entity)
         // into a dangling pointer as soon as updateEntities() deletes the first copy.
         // changeWorld() exercises this path by joining the transferred player and then
         // calling spawnPlayerWithLoadedChunks() for that same player.
-        if (std::find(loadedEntityList.begin(), loadedEntityList.end(), entity) != loadedEntityList.end())
+        //
+        // isLoadedEntityPointer() is the O(1) membership index (desktop PC and PSP
+        // keep a set; PS2 keeps an index). Explosions spawn hundreds of item
+        // entities in one tick, and a linear scan here made that O(n^2).
+        if (isLoadedEntityPointer(entity))
             return true;
 
         if (entity->isPlayer())
@@ -3305,7 +3310,7 @@ static int_t s_pathfindBudgetThisTick = 0;
 
 void World::trackLoadedEntityPointer(Entity *entity)
 {
-#if PLATFORM_PC_LEGACY || PLATFORM_PSP
+#if PLATFORM_PC || PLATFORM_PSP
     if (entity != nullptr)
         loadedEntityPointerSet.insert(entity);
 #elif PLATFORM_PS2
@@ -3318,7 +3323,7 @@ void World::trackLoadedEntityPointer(Entity *entity)
 
 void World::untrackLoadedEntityPointer(Entity *entity)
 {
-#if PLATFORM_PC_LEGACY || PLATFORM_PSP
+#if PLATFORM_PC || PLATFORM_PSP
     if (entity != nullptr)
         loadedEntityPointerSet.erase(entity);
 #elif PLATFORM_PS2
@@ -3331,7 +3336,7 @@ void World::untrackLoadedEntityPointer(Entity *entity)
 
 void World::rebuildLoadedEntityPointerSet() const
 {
-#if PLATFORM_PC_LEGACY || PLATFORM_PSP
+#if PLATFORM_PC || PLATFORM_PSP
     loadedEntityPointerSet.clear();
     loadedEntityPointerSet.insert(loadedEntityList.begin(), loadedEntityList.end());
 #elif PLATFORM_PS2
@@ -3352,7 +3357,7 @@ bool World::isLoadedEntityPointer(const Entity *entity) const
 {
     if (entity == nullptr)
         return false;
-#if PLATFORM_PC_LEGACY || PLATFORM_PSP
+#if PLATFORM_PC || PLATFORM_PSP
     if (loadedEntityPointerSet.size() != loadedEntityList.size())
         rebuildLoadedEntityPointerSet();
     return loadedEntityPointerSet.find(entity) != loadedEntityPointerSet.end();
@@ -3463,7 +3468,7 @@ void World::updateEntities()
     {
         for (Entity *entity : unloadedEntityList)
             untrackLoadedEntityPointer(entity);
-#if PLATFORM_PC_LEGACY || PLATFORM_PSP
+#if PLATFORM_PC || PLATFORM_PSP
         loadedEntityList.erase(
             std::remove_if(loadedEntityList.begin(), loadedEntityList.end(),
                 [this](Entity* entity)
