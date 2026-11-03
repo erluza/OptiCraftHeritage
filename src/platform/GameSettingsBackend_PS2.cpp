@@ -42,7 +42,7 @@ void platformGameSettingsInitialize(GameSettings& settings)
 	settings.keyBindBack->keyCode = PS2_KEY_DPAD_DOWN;
 	settings.keyBindRight->keyCode = PS2_KEY_DPAD_RIGHT;
 	settings.keyBindJump->keyCode = PS2_KEY_CROSS;
-	settings.keyBindSneak->keyCode = PS2_KEY_L3;
+	settings.keyBindSneak->keyCode = PS2_KEY_R3;
 	settings.toggleShift = true;
 	platformGameSettingsApplyLegacyCrafting(settings);
 }
@@ -54,7 +54,7 @@ void platformGameSettingsResetControlBindings(GameSettings& settings)
 	settings.keyBindBack->keyCode = PS2_KEY_DPAD_DOWN;
 	settings.keyBindRight->keyCode = PS2_KEY_DPAD_RIGHT;
 	settings.keyBindJump->keyCode = PS2_KEY_CROSS;
-	settings.keyBindSneak->keyCode = PS2_KEY_L3;
+	settings.keyBindSneak->keyCode = PS2_KEY_R3;
 	settings.toggleShift = true;
 	platformGameSettingsApplyLegacyCrafting(settings);
 }
@@ -137,7 +137,12 @@ void platformGameSettingsFinalizeLoad(GameSettings& settings)
 	migrateKey(settings.keyBindBack, PS2_KEY_DPAD_DOWN);
 	migrateKey(settings.keyBindRight, PS2_KEY_DPAD_RIGHT);
 	migrateKey(settings.keyBindJump, PS2_KEY_CROSS);
-	migrateKey(settings.keyBindSneak, PS2_KEY_L3);
+	migrateKey(settings.keyBindSneak, PS2_KEY_R3);
+	// 97A control scheme: L3 is the third-person camera (F5) and sneak moved
+	// to R3. options.txt files from the previous scheme stored sneak on L3;
+	// migrate them so L3 does not sneak and cycle the camera at once.
+	if (settings.keyBindSneak->keyCode == PS2_KEY_L3)
+		settings.keyBindSneak->keyCode = PS2_KEY_R3;
 	platformGameSettingsApplyLegacyCrafting(settings);
 }
 

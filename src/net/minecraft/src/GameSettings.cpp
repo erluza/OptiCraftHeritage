@@ -168,7 +168,7 @@ void GameSettings::setDefaults()
     // defaults on).
     autoJump = false;
     #if defined(PS2_PLATFORM)
-    // On PS2, toggle sneak via L3 is enabled by default to prevent stick strain
+    // On PS2, toggle sneak via R3 is enabled by default to prevent stick strain
     toggleShift = true;
     #else
     // Hold-to-sneak stays the default on other platforms.
