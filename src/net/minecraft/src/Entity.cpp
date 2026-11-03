@@ -45,17 +45,12 @@ namespace
 #endif
 	}
 
+#if !PLATFORM_PS2 && !PLATFORM_PSP
 	// Whether the void-guard's entry check should treat this chunk as "not
 	// there yet". Limited worlds carve a hard range out of the chunk map: a
 	// chunk outside [minChunk..maxChunk] is not still streaming, it will
 	// NEVER exist (ChunkProvider::canChunkExist refuses it, provideChunk
-	// hands back the blank one). Counting that never-land as missing turned
-	// the world border into a full-body glue pad: every tick the guard
-	// zeroed both motion components, so a player pushing diagonally against
-	// the edge froze solid instead of sliding along it. The limited-world
-	// clamp later in moveEntity() is the wall in that direction, and it
-	// stops one axis without zeroing the other -- so never-land must not
-	// count as missing here.
+	// hands back the blank one).
 	inline bool chunkMissingForStreaming(World *world, int_t chunkX, int_t chunkZ)
 	{
 		if (world != nullptr && world->isLimitedWorld())
@@ -69,6 +64,7 @@ namespace
 		Chunk *chunk = world != nullptr ? world->getChunkIfExists(chunkX, chunkZ) : nullptr;
 		return chunk == nullptr || chunk->isEmptyChunk();
 	}
+#endif
 
 #if PLATFORM_FLOAT_COLLISION_SWEEP
 	// Float mirror of the entity's bounding box in the sweep's local frame.
@@ -680,8 +676,12 @@ void Entity::moveEntity(double d, double d1, double d2)
 	double d6 = d1;
 	double d7 = d2;
 
-	// Void drop protection for ungenerated chunks:
-	// If the chunk beneath the player is ungenerated or blank, freeze vertical drop only.
+	// Void drop protection for ungenerated chunks. Only the vertical axis is
+	// frozen here: freezing horizontal movement at a chunk boundary made the
+	// player stick in place until the streamer caught up (the PSP port hit the
+	// same "chunk loading border freeze" and removed that barrier). Horizontal
+	// movement is left to World's collision/streaming, while this current-chunk
+	// test still keeps the player from falling through a not-yet-loaded chunk.
 	if (isPlayer() && worldObj != nullptr && !worldObj->findingSpawnPoint)
 	{
 		const int_t curChunkX = MathHelper::floor_double(posX) >> 4;
@@ -696,6 +696,7 @@ void Entity::moveEntity(double d, double d1, double d2)
 				motionY = 0.0;
 			}
 		}
+#if !PLATFORM_PS2 && !PLATFORM_PSP
 		else
 		{
 			const int_t nextChunkX = MathHelper::floor_double(posX + d) >> 4;
@@ -720,6 +721,7 @@ void Entity::moveEntity(double d, double d1, double d2)
 				}
 			}
 		}
+#endif
 	}
 	AxisAlignedBB *axisalignedbb = boundingBox->copy();
 	bool flag = onGround && isSneaking() && isPlayer();
