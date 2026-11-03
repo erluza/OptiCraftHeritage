@@ -49,7 +49,7 @@ void LegacyOptionSlider::writeValue(float_t value)
 std::string LegacyOptionSlider::buildLabel() const
 {
     if (option == EnumOptions::RENDER_DISTANCE_FINE)
-        return legacyRenderDistanceLabel(Config::getRenderDistanceFine());
+        return legacyRenderDistanceLabel(settings->ofRenderDistanceFine);
     if (option == EnumOptions::FOV)
         return legacyFovLabel(settings->getOptionFloatValue(option));
     if (option == EnumOptions::SENSITIVITY)

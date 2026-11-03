@@ -121,37 +121,7 @@ void framePlain189(uint32_t id, const std::vector<uint8_t> &payload,
 	frame = std::move(out.b);
 }
 
-char legacyColorCode(const std::string &color)
-{
-	if (color == "black") return '0';
-	if (color == "dark_blue") return '1';
-	if (color == "dark_green") return '2';
-	if (color == "dark_aqua") return '3';
-	if (color == "dark_red") return '4';
-	if (color == "dark_purple") return '5';
-	if (color == "gold") return '6';
-	if (color == "gray" || color == "grey") return '7';
-	if (color == "dark_gray" || color == "dark_grey") return '8';
-	if (color == "blue") return '9';
-	if (color == "green") return 'a';
-	if (color == "aqua") return 'b';
-	if (color == "red") return 'c';
-	if (color == "light_purple" || color == "light_pink") return 'd';
-	if (color == "yellow") return 'e';
-	if (color == "white") return 'f';
-	return '\0';
-}
-
-void appendFormatCode(std::string &out, char code)
-{
-	if (code != '\0')
-	{
-		out += "\xC2\xA7";
-		out.push_back(code);
-	}
-}
-
-void chatWalk(const AuthJson::Value &node, std::string &out, char inheritedColor = '7')
+void chatWalk(const AuthJson::Value &node, std::string &out)
 {
 	if (node.type == AuthJson::Value::Type::String)
 	{
@@ -160,21 +130,13 @@ void chatWalk(const AuthJson::Value &node, std::string &out, char inheritedColor
 	}
 	if (node.type != AuthJson::Value::Type::Object)
 		return;
-	char color = inheritedColor;
-	if (const AuthJson::Value *colorValue = node.member("color"))
-		if (colorValue->type == AuthJson::Value::Type::String)
-			color = legacyColorCode(colorValue->text);
-	if (color != inheritedColor)
-		appendFormatCode(out, color);
 	if (const AuthJson::Value *text = node.member("text"))
 		if (text->type == AuthJson::Value::Type::String)
 			out += text->text;
 	if (const AuthJson::Value *extra = node.member("extra"))
 		if (extra->type == AuthJson::Value::Type::Array)
 			for (const AuthJson::Value &child : extra->array)
-				chatWalk(child, out, color);
-	if (color != inheritedColor)
-		appendFormatCode(out, inheritedColor);
+				chatWalk(child, out);
 }
 
 // 1.2.5 entity-action -> 1.8 entity-action.
@@ -539,7 +501,7 @@ std::string sanitizeMotd(const std::string &text)
 		if (len == 0 || len > left)
 			break;
 		const uint32_t cp = decodeUtf8Point(p, len);
-		if (cp != '\n' && cp != '\r')
+		if (cp != 0xA7 && cp != '\n' && cp != '\r')
 		{
 			Writer w;
 			encodeUtf8(w, cp);
@@ -3540,7 +3502,8 @@ bool statusTo125(const std::string &statusJson, std::string &motdOut,
 		}
 	}
 	motdOut = sanitizeMotd(motdOut);
-	motdOut = truncateUtf8(motdOut, 60);
+	if (motdOut.size() > 60)
+		motdOut.resize(60);
 	onlineOut = 0;
 	maxOut = 0;
 	if (const AuthJson::Value *players = root.member("players"))

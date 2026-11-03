@@ -35,7 +35,6 @@ protected:
 
 private:
     std::vector<std::unique_ptr<EntityFX>> fxLayers[4];
-    int_t                    fxEvictCursor[4];
     RenderEngine            *renderer;
     Random                   rand;
 };

@@ -3,7 +3,6 @@
 
 #include <iostream>
 #include "GameSettings.h"
-#include "PocketOptimizations.h"
 #include "IBlockAccess.h"
 #include "platform/PlatformCompat.h"
 #include "platform/PlatformTuning.h"
@@ -136,14 +135,6 @@ bool Config::isSmoothInput()
 	return gameSettings != nullptr && gameSettings->ofSmoothInput;
 }
 
-bool Config::isPocketOptimizations()
-{
-	// Before GameSettings exists the game has not read options.txt yet; the
-	// documented default is on, so startup renderers see the same profile the
-	// first options load will produce.
-	return gameSettings == nullptr || gameSettings->pocketOptimizations;
-}
-
 bool Config::isBackgroundChunkLoading()
 {
 	return true;
@@ -210,23 +201,17 @@ int_t Config::getMaxRenderDistanceFine()
 	// The PS2 pin is the runtime ladder now (16..96 block rungs): the ceiling
 	// is what the View Distance option can actually reach on that backend,
 	// see platform/world/ViewDistancePolicy.h.
-	int_t maxFine = platformViewDistanceMaxFineBlocks();
+	return platformViewDistanceMaxFineBlocks();
 #else
-	int_t maxFine = 256;
+	return 256;
 #endif
-	// Pocket Optimizations is a runtime cap, not a new platform profile: it
-	// only ever lowers the ceiling, and turning the toggle off restores the
-	// full ladder immediately.
-	if (isPocketOptimizations() && maxFine > PocketOptimizations::maxRenderDistanceFine())
-		maxFine = PocketOptimizations::maxRenderDistanceFine();
-	return maxFine;
 }
 
 int_t Config::getRenderDistanceFine()
 {
-	if (gameSettings == nullptr)
-		return 128;
-	return limit(gameSettings->ofRenderDistanceFine, platformViewDistanceMinFineBlocks(), getMaxRenderDistanceFine());
+	return gameSettings != nullptr
+		? limit(gameSettings->ofRenderDistanceFine, platformViewDistanceMinFineBlocks(), getMaxRenderDistanceFine())
+		: 128;
 }
 
 int_t Config::getIconWidthTerrain() { return iconWidthTerrain; }
@@ -518,11 +503,6 @@ bool Config::isProfilerEnabled()
 bool Config::isBetterSnow()
 {
 	return gameSettings != nullptr && gameSettings->ofBetterSnow;
-}
-
-bool Config::isOpaqueIce()
-{
-	return gameSettings != nullptr && gameSettings->ofOpaqueIce;
 }
 
 bool Config::isSwampColors()

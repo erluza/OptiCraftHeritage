@@ -160,8 +160,7 @@ void GuiSlotServer::drawSlot(int_t index, int_t x, int_t y, int_t, Tessellator *
 
     FontRenderer *font = parentGui->getFontRenderer();
     parentGui->drawString(font, name, x + 2, y + 1, 0xffffff);
-    const std::string visibleMotd = font->trimStringToWidth(motd, INFO_ICON_X - 12);
-    parentGui->drawString(font, visibleMotd, x + 2, y + 12, 0x808080);
+    parentGui->drawString(font, motd, x + 2, y + 12, 0x808080);
     parentGui->drawString(font, playerCount, x + playerCountRight - font->getStringWidth(playerCount), y + 12, 0x808080);
     parentGui->drawString(font, host, x + 2, y + 23, 0x303030);
 

@@ -43,8 +43,6 @@ EnumOptions *EnumOptions::RENDER_DISTANCE_FINE = new EnumOptions(72, "Render Dis
 EnumOptions *EnumOptions::RENDER_BACKEND = new EnumOptions(73, "Render", false, false);
 EnumOptions *EnumOptions::SPLITSCREEN_LAYOUT = new EnumOptions(74, "options.splitscreen", false, false);
 EnumOptions *EnumOptions::FOCUS_ON = new EnumOptions(75, "Focus On", false, false);
-EnumOptions *EnumOptions::OPAQUE_ICE = new EnumOptions(76, "Opaque Ice", false, false);
-EnumOptions *EnumOptions::POCKET_OPTIMIZATIONS = new EnumOptions(77, "Pocket Optimizations", false, true);
 
 // --- OptiFine ---
 // Ordinales secuenciales por orden de declaracion (ht::c() == ordinal()).
@@ -109,8 +107,7 @@ static EnumOptions *s_allOptions[] = {
 	EnumOptions::MIPMAP_LEVEL, EnumOptions::MIPMAP_TYPE, EnumOptions::CUSTOM_FONTS,
 	EnumOptions::AA_LEVEL, EnumOptions::AF_LEVEL, EnumOptions::RENDER_DISTANCE_FINE, EnumOptions::RENDER_BACKEND,
 	EnumOptions::SPLITSCREEN_LAYOUT,
-    EnumOptions::FOCUS_ON, EnumOptions::OPAQUE_ICE,
-	EnumOptions::POCKET_OPTIMIZATIONS
+	EnumOptions::FOCUS_ON
 };
 
 EnumOptions *EnumOptions::getEnumOptions(int_t i)

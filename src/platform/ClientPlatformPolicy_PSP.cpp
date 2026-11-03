@@ -69,18 +69,6 @@ int panoramaSampleGrid()
     return 8;
 }
 
-void shutdownFlush()
-{
-    // Nothing to drain on the PSP: the teardown returns through main_psp.cpp.
-}
-
-void shutdownFinalize()
-{
-    // PLATFORM_EXIT_PROCESS_ON_SHUTDOWN is 0 here, so the shutdown returns
-    // to main_psp.cpp instead of exiting -- this only exists to keep the
-    // one-policy-symbol-per-platform contract.
-}
-
 void reportCrash(const std::string& description)
 {
     MC_LOG_ERROR("crash", "[PSP Crash] %s\n", description.c_str());

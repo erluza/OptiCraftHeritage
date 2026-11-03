@@ -33,7 +33,6 @@
 #include "legacy/LegacyColorGradePass.h"
 #include "KeyBinding.h"
 #include "Config.h"
-#include "PocketOptimizations.h"
 #include "PlayerController.h"
 #include "MovingObjectPosition.h"
 #include "Vec3D.h"
@@ -1232,30 +1231,20 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
 
     if (lightmapUpdateNeeded)
     {
-        // Pocket halves the lightmap upload cadence. The table is only 256
-        // entries, but it is rebuilt and uploaded every frame otherwise, and
-        // torch flicker rarely changes enough in one frame to be visible.
-        static int_t pocketLightmapPhase = 0;
-        const int_t pocketLightmapInterval = PocketOptimizations::lightmapUpdateIntervalFrames();
-        const bool pocketLightmapDue = !PocketOptimizations::enabled() ||
-            ((pocketLightmapPhase++ % pocketLightmapInterval) == 0);
-        if (pocketLightmapDue)
-        {
 #if PLATFORM_PC_LEGACY && PC_LEGACY_LIGHTMAP_CACHE
-            World *lightmapWorld = mc->theWorld;
-            if (lightmapWorld != nullptr && lightmapWorld->worldProvider != nullptr &&
-                pcLegacyLightmapCache != nullptr &&
-                pcLegacyLightmapCache->shouldUpdate(
-                    rendererUpdateCount, lightmapWorld->worldProvider,
-                    mc->gameSettings->ofBrightness, lightmapWorld->field_27172_i > 0,
-                    mc->gameSettings->legacyLook, true))
-            {
-                updateLightmap();
-            }
-#else
+        World *lightmapWorld = mc->theWorld;
+        if (lightmapWorld != nullptr && lightmapWorld->worldProvider != nullptr &&
+            pcLegacyLightmapCache != nullptr &&
+            pcLegacyLightmapCache->shouldUpdate(
+                rendererUpdateCount, lightmapWorld->worldProvider,
+                mc->gameSettings->ofBrightness, lightmapWorld->field_27172_i > 0,
+                mc->gameSettings->legacyLook, true))
+        {
             updateLightmap();
-#endif
         }
+#else
+        updateLightmap();
+#endif
     }
 
     // OptiFine: si cambio el worldProvider (p.ej. al entrar a un mundo o cambiar de
@@ -1306,9 +1295,7 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
         if (pad.connected && !mc->isPlayerScreenActive(0))
         {
             const float rx = pad.rightX;
-            // SDL reports the Xbox-style right-stick Y axis as down-positive;
-            // turnEntity expects positive mouse Y to look upward.
-            const float ry = -pad.rightY;
+            const float ry = pad.rightY;
             if (rx != 0.0f || ry != 0.0f)
             {
                 float sensitivity = mc->gameSettings->mouseSensitivity * 0.6f + 0.2f;
@@ -2328,9 +2315,7 @@ void EntityRenderer::addRainParticles()
     const int_t centerX = MathHelper::floor_double(entity->posX);
     const int_t centerY = MathHelper::floor_double(entity->posY);
     const int_t centerZ = MathHelper::floor_double(entity->posZ);
-    int_t range = 10;
-    if (PocketOptimizations::enabled())
-        range = PocketOptimizations::rainSplashRange(range);
+    const int_t range = 10;
     double soundX = 0.0;
     double soundY = 0.0;
     double soundZ = 0.0;
@@ -2347,9 +2332,6 @@ void EntityRenderer::addRainParticles()
         particleCount >>= 1;
     else if (mc->gameSettings->particleSetting == 2)
         particleCount = 0;
-
-    if (PocketOptimizations::enabled())
-        particleCount = PocketOptimizations::rainSplashParticleCount(particleCount);
 
 #if PLATFORM_PS2
     if (!Config::isRainSplash())
@@ -2546,12 +2528,10 @@ void EntityRenderer::renderRainSnow(float partialTicks)
     const int_t interpolatedY = MathHelper::floor_double(renderPosY);
 #if PLATFORM_RAIN_SNOW_RENDER_RANGE >= 0
     // Console-pinned range; see the knob in PlatformGameTuning.h.
-    int_t range = PLATFORM_RAIN_SNOW_RENDER_RANGE;
+    const int_t range = PLATFORM_RAIN_SNOW_RENDER_RANGE;
 #else
-    int_t range = Config::isRainFancy() ? 10 : 5;
+    const int_t range = Config::isRainFancy() ? 10 : 5;
 #endif
-    if (PocketOptimizations::enabled())
-        range = PocketOptimizations::weatherRenderRange(range);
     int_t activeWeatherTexture = -1;
 #ifdef PS2_OPTIMIZATION_VALIDATION
     const auto validationDrawWeatherBatch = [&]()

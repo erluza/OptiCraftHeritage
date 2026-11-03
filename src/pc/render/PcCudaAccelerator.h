@@ -41,15 +41,8 @@ public:
     static int getComputeCapabilityMinor();
     static int getMultiprocessorCount();
     static int getEstimatedCudaCores();
-    // Driver version uses CUDA's integer encoding (major * 1000 + minor * 10).
-    static int getDriverVersion();
-    static bool supportsUnifiedMemory();
     static std::size_t getTotalMemoryBytes();
     static std::size_t getFreeMemoryBytes();
-    // CUDA 6+ managed allocations are CPU-accessible and GPU-accessible. The
-    // returned pointer must be released with freeUnifiedMemory().
-    static void *allocateUnifiedMemory(std::size_t bytes);
-    static bool freeUnifiedMemory(void *memory);
 
     // Frame synchronization & parallel work hooks
     static void beginFrame();

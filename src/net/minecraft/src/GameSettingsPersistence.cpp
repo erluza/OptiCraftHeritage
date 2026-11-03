@@ -206,8 +206,6 @@ void GameSettings::loadOptions()
 					autoJump = value == "true";
 				if (key == "showCoordinates")
 					showCoordinates = value == "true";
-				if (key == "pocketOptimizations")
-					pocketOptimizations = value == "true";
 				if (key == "legacyCrafting")
 					legacyCrafting = value == "true";
 				if (key == "legacyCreative")
@@ -341,8 +339,6 @@ void GameSettings::loadOptions()
 					ofProfiler = value == "true";
 				if (key == "ofBetterSnow")
 					ofBetterSnow = value == "true";
-				if (key == "ofOpaqueIce")
-					ofOpaqueIce = value == "true";
 				if (key == "ofSwampColors")
 					ofSwampColors = value == "true";
 				if (key == "ofSmoothBiomes")
@@ -464,7 +460,7 @@ void GameSettings::saveOptions()
 		"music", "sound", "invertYMouse", "mouseSensitivity", "fov", "viewDistance",
 		"guiScale", "particles", "bobView", "anaglyph3d", "advancedOpengl", "fpsLimit",
 		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI",
-		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "pocketOptimizations", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
+		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
 		"alternativeControllerLayout", "wiiAlternativeControls", "controllerDeadzone", "wiiStickDeadzone",
 		#if defined(CTR_PLATFORM)
 		"faceButtonCamera", "touchMap", "touchCoords", "touchHudSwap", "pocketTouch",
@@ -477,7 +473,7 @@ void GameSettings::saveOptions()
 		"ofAnimatedSmoke", "ofFastDebugInfo", "ofAutoSaveTicks", "ofBetterGrass",
 		"ofWeather", "ofSky", "ofStars", "ofChunkUpdates", "ofChunkUpdatesDynamic",
 		"ofFarView", "ofTime", "ofClearWater", "ofSunMoon", "ofDepthFog",
-		"ofProfiler", "ofBetterSnow", "ofOpaqueIce", "ofSwampColors", "ofSmoothBiomes", "ofRandomMobs", "ofCustomColors", "ofConnectedTextures", "ofNaturalTextures",
+		"ofProfiler", "ofBetterSnow", "ofSwampColors", "ofSmoothBiomes", "ofRandomMobs", "ofCustomColors", "ofConnectedTextures", "ofNaturalTextures",
 		"ofMipmapLevel", "ofMipmapLinear", "ofAaLevel", "ofAfLevel", "ofCustomFonts", "ofRenderDistanceFine",
 		"ofVoidParticles", "ofWaterParticles", "ofRainSplash", "ofPortalParticles",
 		"ofDrippingWaterLava", "ofAnimatedTerrain", "ofAnimatedItems", "ofAnimatedTextures"
@@ -551,7 +547,6 @@ void GameSettings::saveOptions()
 	printwriter << "legacyLook:" << (legacyLook ? "true" : "false") << "\n";
 	printwriter << "autoJump:" << (autoJump ? "true" : "false") << "\n";
 	printwriter << "showCoordinates:" << (showCoordinates ? "true" : "false") << "\n";
-	printwriter << "pocketOptimizations:" << (pocketOptimizations ? "true" : "false") << "\n";
 	printwriter << "legacyCrafting:" << (legacyCrafting ? "true" : "false") << "\n";
 	printwriter << "legacyCreative:" << (legacyCreative ? "true" : "false") << "\n";
 	printwriter << "legacyGuiScaleRestore:" << legacyGuiScaleRestore << "\n";
@@ -615,7 +610,6 @@ void GameSettings::saveOptions()
 	printwriter << "ofDepthFog:" << (ofDepthFog ? "true" : "false") << "\n";
 	printwriter << "ofProfiler:" << (ofProfiler ? "true" : "false") << "\n";
 	printwriter << "ofBetterSnow:" << (ofBetterSnow ? "true" : "false") << "\n";
-	printwriter << "ofOpaqueIce:" << (ofOpaqueIce ? "true" : "false") << "\n";
 	printwriter << "ofSwampColors:" << (ofSwampColors ? "true" : "false") << "\n";
 	printwriter << "ofSmoothBiomes:" << (ofSmoothBiomes ? "true" : "false") << "\n";
 	printwriter << "ofRandomMobs:" << (ofRandomMobs ? "true" : "false") << "\n";

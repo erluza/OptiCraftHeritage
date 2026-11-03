@@ -29,11 +29,8 @@ namespace
     using CUresult = int;
     using CUdevice = int;
     using CUcontext = void *;
-    using CUdeviceptr = std::uint64_t;
 
     constexpr CUresult CUDA_SUCCESS = 0;
-    constexpr int CUDA_VERSION_6_0 = 6000;
-    constexpr unsigned int CU_MEM_ATTACH_GLOBAL = 1;
 
     constexpr int CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_BLOCK = 1;
     constexpr int CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT = 16;
@@ -45,16 +42,12 @@ namespace
     using PFN_cuDeviceGetCount = CUresult (*)(int *);
     using PFN_cuDeviceGet = CUresult (*)(CUdevice *, int);
     using PFN_cuDeviceGetName = CUresult (*)(char *, int, CUdevice);
-    using PFN_cuDeviceTotalMemV2 = CUresult (*)(std::size_t *, CUdevice);
-    using PFN_cuDeviceTotalMemLegacy = CUresult (*)(unsigned int *, CUdevice);
+    using PFN_cuDeviceTotalMem = CUresult (*)(std::size_t *, CUdevice);
     using PFN_cuDeviceGetAttribute = CUresult (*)(int *, int, CUdevice);
     using PFN_cuCtxCreate = CUresult (*)(CUcontext *, unsigned int, CUdevice);
     using PFN_cuCtxDestroy = CUresult (*)(CUcontext);
-    using PFN_cuMemGetInfoV2 = CUresult (*)(std::size_t *, std::size_t *);
-    using PFN_cuMemGetInfoLegacy = CUresult (*)(unsigned int *, unsigned int *);
+    using PFN_cuMemGetInfo = CUresult (*)(std::size_t *, std::size_t *);
     using PFN_cuCtxSynchronize = CUresult (*)();
-    using PFN_cuMemAllocManaged = CUresult (*)(CUdeviceptr *, std::size_t, unsigned int);
-    using PFN_cuMemFree = CUresult (*)(CUdeviceptr);
 
     struct CudaDriverApi
     {
@@ -63,16 +56,12 @@ namespace
         PFN_cuDeviceGetCount cuDeviceGetCount = nullptr;
         PFN_cuDeviceGet cuDeviceGet = nullptr;
         PFN_cuDeviceGetName cuDeviceGetName = nullptr;
-        PFN_cuDeviceTotalMemV2 cuDeviceTotalMemV2 = nullptr;
-        PFN_cuDeviceTotalMemLegacy cuDeviceTotalMemLegacy = nullptr;
+        PFN_cuDeviceTotalMem cuDeviceTotalMem = nullptr;
         PFN_cuDeviceGetAttribute cuDeviceGetAttribute = nullptr;
         PFN_cuCtxCreate cuCtxCreate = nullptr;
         PFN_cuCtxDestroy cuCtxDestroy = nullptr;
-        PFN_cuMemGetInfoV2 cuMemGetInfoV2 = nullptr;
-        PFN_cuMemGetInfoLegacy cuMemGetInfoLegacy = nullptr;
+        PFN_cuMemGetInfo cuMemGetInfo = nullptr;
         PFN_cuCtxSynchronize cuCtxSynchronize = nullptr;
-        PFN_cuMemAllocManaged cuMemAllocManaged = nullptr;
-        PFN_cuMemFree cuMemFree = nullptr;
     };
 
     static CUDA_LIB_HANDLE s_cudaLib = nullptr;
@@ -135,8 +124,9 @@ namespace
         s_api.cuDeviceGetCount = reinterpret_cast<PFN_cuDeviceGetCount>(CUDA_GET_PROC(s_cudaLib, "cuDeviceGetCount"));
         s_api.cuDeviceGet = reinterpret_cast<PFN_cuDeviceGet>(CUDA_GET_PROC(s_cudaLib, "cuDeviceGet"));
         s_api.cuDeviceGetName = reinterpret_cast<PFN_cuDeviceGetName>(CUDA_GET_PROC(s_cudaLib, "cuDeviceGetName"));
-        s_api.cuDeviceTotalMemV2 = reinterpret_cast<PFN_cuDeviceTotalMemV2>(CUDA_GET_PROC(s_cudaLib, "cuDeviceTotalMem_v2"));
-        s_api.cuDeviceTotalMemLegacy = reinterpret_cast<PFN_cuDeviceTotalMemLegacy>(CUDA_GET_PROC(s_cudaLib, "cuDeviceTotalMem"));
+        s_api.cuDeviceTotalMem = reinterpret_cast<PFN_cuDeviceTotalMem>(CUDA_GET_PROC(s_cudaLib, "cuDeviceTotalMem_v2"));
+        if (!s_api.cuDeviceTotalMem)
+            s_api.cuDeviceTotalMem = reinterpret_cast<PFN_cuDeviceTotalMem>(CUDA_GET_PROC(s_cudaLib, "cuDeviceTotalMem"));
         s_api.cuDeviceGetAttribute = reinterpret_cast<PFN_cuDeviceGetAttribute>(CUDA_GET_PROC(s_cudaLib, "cuDeviceGetAttribute"));
         s_api.cuCtxCreate = reinterpret_cast<PFN_cuCtxCreate>(CUDA_GET_PROC(s_cudaLib, "cuCtxCreate_v2"));
         if (!s_api.cuCtxCreate)
@@ -144,8 +134,9 @@ namespace
         s_api.cuCtxDestroy = reinterpret_cast<PFN_cuCtxDestroy>(CUDA_GET_PROC(s_cudaLib, "cuCtxDestroy_v2"));
         if (!s_api.cuCtxDestroy)
             s_api.cuCtxDestroy = reinterpret_cast<PFN_cuCtxDestroy>(CUDA_GET_PROC(s_cudaLib, "cuCtxDestroy"));
-        s_api.cuMemGetInfoV2 = reinterpret_cast<PFN_cuMemGetInfoV2>(CUDA_GET_PROC(s_cudaLib, "cuMemGetInfo_v2"));
-        s_api.cuMemGetInfoLegacy = reinterpret_cast<PFN_cuMemGetInfoLegacy>(CUDA_GET_PROC(s_cudaLib, "cuMemGetInfo"));
+        s_api.cuMemGetInfo = reinterpret_cast<PFN_cuMemGetInfo>(CUDA_GET_PROC(s_cudaLib, "cuMemGetInfo_v2"));
+        if (!s_api.cuMemGetInfo)
+            s_api.cuMemGetInfo = reinterpret_cast<PFN_cuMemGetInfo>(CUDA_GET_PROC(s_cudaLib, "cuMemGetInfo"));
         s_api.cuCtxSynchronize = reinterpret_cast<PFN_cuCtxSynchronize>(CUDA_GET_PROC(s_cudaLib, "cuCtxSynchronize"));
 
         if (!s_api.cuInit || !s_api.cuDeviceGetCount || !s_api.cuDeviceGet)
@@ -188,28 +179,11 @@ namespace
             s_api.cuDeviceGetAttribute(&s_multiProcessorCount, CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, device);
         }
 
+        if (s_api.cuDeviceTotalMem)
+            s_api.cuDeviceTotalMem(&s_totalMem, device);
+
         if (s_api.cuDriverGetVersion)
             s_api.cuDriverGetVersion(&s_driverVersion);
-
-        if (s_api.cuDeviceTotalMemV2)
-            s_api.cuDeviceTotalMemV2(&s_totalMem, device);
-        else if (s_api.cuDeviceTotalMemLegacy)
-        {
-            unsigned int legacyTotal = 0;
-            if (s_api.cuDeviceTotalMemLegacy(&legacyTotal, device) == CUDA_SUCCESS)
-                s_totalMem = legacyTotal;
-        }
-
-        if (s_driverVersion >= CUDA_VERSION_6_0)
-        {
-            s_api.cuMemAllocManaged = reinterpret_cast<PFN_cuMemAllocManaged>(
-                CUDA_GET_PROC(s_cudaLib, "cuMemAllocManaged"));
-            s_api.cuMemFree = reinterpret_cast<PFN_cuMemFree>(
-                CUDA_GET_PROC(s_cudaLib, "cuMemFree_v2"));
-            if (!s_api.cuMemFree)
-                s_api.cuMemFree = reinterpret_cast<PFN_cuMemFree>(
-                    CUDA_GET_PROC(s_cudaLib, "cuMemFree"));
-        }
 
         return true;
     }
@@ -298,13 +272,6 @@ void PcCudaAccelerator::shutdown()
     s_available = false;
     s_checked = false;
     s_enabled = false;
-    s_driverVersion = 0;
-    s_totalMem = 0;
-    s_computeMajor = 0;
-    s_computeMinor = 0;
-    s_multiProcessorCount = 0;
-    std::memset(s_deviceName, 0, sizeof(s_deviceName));
-    std::strncpy(s_deviceName, "Unknown NVIDIA GPU", sizeof(s_deviceName) - 1);
 }
 
 const char *PcCudaAccelerator::getDeviceName()
@@ -333,17 +300,6 @@ int PcCudaAccelerator::getEstimatedCudaCores()
     return s_multiProcessorCount * perSM;
 }
 
-int PcCudaAccelerator::getDriverVersion()
-{
-    return s_driverVersion;
-}
-
-bool PcCudaAccelerator::supportsUnifiedMemory()
-{
-    return s_available && s_driverVersion >= CUDA_VERSION_6_0 &&
-        s_api.cuMemAllocManaged != nullptr && s_api.cuMemFree != nullptr;
-}
-
 std::size_t PcCudaAccelerator::getTotalMemoryBytes()
 {
     return s_totalMem;
@@ -351,38 +307,13 @@ std::size_t PcCudaAccelerator::getTotalMemoryBytes()
 
 std::size_t PcCudaAccelerator::getFreeMemoryBytes()
 {
-    if (s_api.cuMemGetInfoV2)
+    if (s_api.cuMemGetInfo)
     {
         std::size_t freeMem = 0, totalMem = 0;
-        if (s_api.cuMemGetInfoV2(&freeMem, &totalMem) == CUDA_SUCCESS)
-            return freeMem;
-    }
-    else if (s_api.cuMemGetInfoLegacy)
-    {
-        unsigned int freeMem = 0, totalMem = 0;
-        if (s_api.cuMemGetInfoLegacy(&freeMem, &totalMem) == CUDA_SUCCESS)
+        if (s_api.cuMemGetInfo(&freeMem, &totalMem) == CUDA_SUCCESS)
             return freeMem;
     }
     return 0;
-}
-
-void *PcCudaAccelerator::allocateUnifiedMemory(std::size_t bytes)
-{
-    if (!s_initialized || !supportsUnifiedMemory() || bytes == 0)
-        return nullptr;
-
-    CUdeviceptr allocation = 0;
-    if (s_api.cuMemAllocManaged(&allocation, bytes, CU_MEM_ATTACH_GLOBAL) != CUDA_SUCCESS || allocation == 0)
-        return nullptr;
-    return reinterpret_cast<void *>(static_cast<std::uintptr_t>(allocation));
-}
-
-bool PcCudaAccelerator::freeUnifiedMemory(void *memory)
-{
-    if (memory == nullptr || !supportsUnifiedMemory())
-        return false;
-    const CUdeviceptr allocation = static_cast<CUdeviceptr>(reinterpret_cast<std::uintptr_t>(memory));
-    return s_api.cuMemFree(allocation) == CUDA_SUCCESS;
 }
 
 void PcCudaAccelerator::beginFrame()

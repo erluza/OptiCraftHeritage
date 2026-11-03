@@ -10,7 +10,6 @@
 #ifndef APIENTRYP
 #define APIENTRYP APIENTRY *
 #endif
-#include <SDL.h>
 #else
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -116,30 +115,15 @@ static std::vector<PspDisplayList> s_pspLists;
 static int s_pspCurrentRecordingList = 0;
 #endif
 
-// Runtime GL entry-point loader. PSP uses SDL's loader; desktop uses GLFW.
+// glfwGetProcAddress-based runtime loaders (desktop only).
 static void *getProcEither(const char *arbName, const char *coreName)
 {
-#if PLATFORM_PSP
-	void *f = SDL_GL_GetProcAddress(arbName);
-	if (!f) f = SDL_GL_GetProcAddress(coreName);
-	return f;
-#else
 	// glfwGetProcAddress returns a function pointer rather than the void*
 	// SDL_GL_GetProcAddress used to; the reinterpret_cast is the usual
 	// pointer-to-void* extension every desktop compiler accepts.
 	void *f = reinterpret_cast<void *>(glfwGetProcAddress(arbName));
 	if (!f) f = reinterpret_cast<void *>(glfwGetProcAddress(coreName));
 	return f;
-#endif
-}
-
-static bool glExtensionSupportedShim(const char *name)
-{
-#if PLATFORM_PSP
-	return SDL_GL_ExtensionSupported(name) == SDL_TRUE;
-#else
-	return glfwExtensionSupported(name) == GLFW_TRUE;
-#endif
 }
 
 static void activeTextureCompat(GLenum texture)
@@ -523,7 +507,7 @@ void renderApplyTextureQuality(bool blur, int mipmapLevel, bool mipmapLinear, in
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mipmapLevel > 0 ? mipmapLevel : 0);
     }
 
-    if (glExtensionSupportedShim("GL_EXT_texture_filter_anisotropic"))
+    if (glfwExtensionSupported("GL_EXT_texture_filter_anisotropic") == GLFW_TRUE)
     {
         GLfloat maximum = 1.0f;
         glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maximum);
@@ -535,7 +519,7 @@ void renderApplyTextureQuality(bool blur, int mipmapLevel, bool mipmapLinear, in
 
 int renderGetMaxAnisotropy()
 {
-    if (!glExtensionSupportedShim("GL_EXT_texture_filter_anisotropic"))
+    if (glfwExtensionSupported("GL_EXT_texture_filter_anisotropic") != GLFW_TRUE)
         return 1;
     GLfloat maximum = 1.0f;
     glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maximum);
@@ -709,13 +693,13 @@ bool renderSupportsFeature(RenderFeature feature)
     switch (feature)
     {
         case RenderFeature::FancyFogDistance:
-            return glExtensionSupportedShim("GL_NV_fog_distance");
+            return glfwExtensionSupported("GL_NV_fog_distance") == GLFW_TRUE;
         case RenderFeature::OcclusionQuery:
-            return glExtensionSupportedShim("GL_ARB_occlusion_query");
+            return glfwExtensionSupported("GL_ARB_occlusion_query") == GLFW_TRUE;
         case RenderFeature::Mipmaps:
             return desktopHasOpenGL12();
         case RenderFeature::AnisotropicFiltering:
-            return glExtensionSupportedShim("GL_EXT_texture_filter_anisotropic");
+            return glfwExtensionSupported("GL_EXT_texture_filter_anisotropic") == GLFW_TRUE;
         case RenderFeature::MultisampleAntialiasing:
             return renderGetMaxSamples() > 0;
     }
