@@ -73,5 +73,6 @@ private:
 
     Minecraft *mc;
     std::vector<std::unique_ptr<IMod>> mods;
+    std::vector<std::string> removedCompiledMods;
     bool initialized;
 };
