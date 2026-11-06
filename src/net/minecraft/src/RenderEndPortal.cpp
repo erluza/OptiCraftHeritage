@@ -27,7 +27,7 @@ void RenderEndPortal::renderEndPortal(TileEntityEndPortal *, double x, double y,
     // share renderConsoleLayers() below, which goes through RenderAPI instead.
 #if !defined(PS2_PLATFORM) && !defined(WII_PLATFORM) && !defined(CTR_PLATFORM) && !defined(PLATFORM_PSP)
 #if PLATFORM_PC
-    if (pcRenderBackendIsDirect3D9())
+    if (pcRenderBackendIsDirect3D9() || pcRenderBackendIsSoftware())
     {
         renderConsoleLayers(x, y, z, partialTick);
         return;

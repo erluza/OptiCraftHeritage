@@ -8,10 +8,11 @@
 #include "pc/lwjgl/GlfwKeymap.h"
 #include "pc/lwjgl/Keyboard.h"
 #include "pc/lwjgl/Mouse.h"
-#if defined(MC_WIN32)
 #include "pc/render/PcRenderBackend.h"
+#if defined(MC_WIN32)
 #include "pc/render/d3d9/PcD3D9Context.h"
 #endif
+#include "pc/render/software/PcSoftwareContext.h"
 
 namespace lwjgl
 {
@@ -206,6 +207,8 @@ void installGlfwEventCallbacks(GLFWwindow *window)
 		if (pcRenderBackendIsDirect3D9())
 			pcD3D9RequestResize();
 #endif
+		if (pcRenderBackendIsSoftware())
+			pcSoftwareRequestResize();
 	});
 }
 

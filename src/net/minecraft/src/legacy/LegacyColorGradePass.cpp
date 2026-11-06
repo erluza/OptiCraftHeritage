@@ -258,7 +258,7 @@ void legacyLookApplyWorldGrade(Minecraft *mc)
     if (mc != nullptr && mc->gameSettings != nullptr && mc->gameSettings->legacyLook)
         renderSetLegacyPresentationGamma(true);
 #elif PLATFORM_PC
-    if (pcRenderBackendIsDirect3D9())
+    if (pcRenderBackendIsDirect3D9() || pcRenderBackendIsSoftware())
         return;
     if (!legacyLookGradeFramebufferPassEnabled())
         return;

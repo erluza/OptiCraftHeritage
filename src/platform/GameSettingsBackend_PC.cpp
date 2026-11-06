@@ -99,9 +99,7 @@ bool platformGameSettingsLoadOption(GameSettings& settings, const std::string& k
 
 void platformGameSettingsFinalizeLoad(GameSettings& settings)
 {
-	PcRenderBackendType backend = settings.renderBackend == static_cast<int_t>(PcRenderBackendType::Direct3D9)
-		? PcRenderBackendType::Direct3D9
-		: PcRenderBackendType::OpenGL;
+	PcRenderBackendType backend = static_cast<PcRenderBackendType>(settings.renderBackend);
 	if (!pcRenderBackendIsSupported(backend))
 		backend = PcRenderBackendType::OpenGL;
 	settings.renderBackend = static_cast<int_t>(backend);
@@ -116,8 +114,6 @@ void platformGameSettingsAddKnownKeys(std::unordered_set<std::string>& knownKeys
 
 void platformGameSettingsWriteOptions(const GameSettings& settings, std::ostream& output)
 {
-	const PcRenderBackendType backend = settings.renderBackend == static_cast<int_t>(PcRenderBackendType::Direct3D9)
-		? PcRenderBackendType::Direct3D9
-		: PcRenderBackendType::OpenGL;
+	const PcRenderBackendType backend = static_cast<PcRenderBackendType>(settings.renderBackend);
 	output << "renderBackend:" << pcRenderBackendConfigName(backend) << "\n";
 }

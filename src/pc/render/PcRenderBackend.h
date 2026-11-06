@@ -9,7 +9,8 @@
 enum class PcRenderBackendType
 {
     OpenGL = 0,
-    Direct3D9 = 1
+    Direct3D9 = 1,
+    Software = 2
 };
 
 PcRenderBackendType pcRenderBackendFromString(const std::string& value);
@@ -24,5 +25,6 @@ void pcRenderBackendSetActive(PcRenderBackendType backend);
 PcRenderBackendType pcRenderBackendGetActive();
 bool pcRenderBackendRestartRequired();
 bool pcRenderBackendIsDirect3D9();
+bool pcRenderBackendIsSoftware();
 
 #endif

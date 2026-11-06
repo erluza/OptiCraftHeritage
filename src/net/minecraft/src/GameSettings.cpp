@@ -728,15 +728,33 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
             ofPreloadedChunks = 0;
         reloadChunkRenderers();
     }
-    #if PLATFORM_PC_LEGACY && defined(MC_WIN32)
+    #if PLATFORM_PC
     if (enumoptions == EnumOptions::RENDER_BACKEND)
     {
-        renderBackend = renderBackend == static_cast<int_t>(PcRenderBackendType::Direct3D9)
-        ? static_cast<int_t>(PcRenderBackendType::OpenGL)
-        : static_cast<int_t>(PcRenderBackendType::Direct3D9);
-        pcRenderBackendSetRequested(renderBackend == static_cast<int_t>(PcRenderBackendType::Direct3D9)
-        ? PcRenderBackendType::Direct3D9
-        : PcRenderBackendType::OpenGL);
+        PcRenderBackendType current = static_cast<PcRenderBackendType>(renderBackend);
+        PcRenderBackendType next = PcRenderBackendType::OpenGL;
+        if (current == PcRenderBackendType::OpenGL)
+        {
+#if PLATFORM_PC_LEGACY && defined(MC_WIN32)
+            next = PcRenderBackendType::Direct3D9;
+#else
+            next = PcRenderBackendType::Software;
+#endif
+        }
+        else if (current == PcRenderBackendType::Direct3D9)
+        {
+            next = PcRenderBackendType::Software;
+        }
+        else
+        {
+            next = PcRenderBackendType::OpenGL;
+        }
+
+        if (!pcRenderBackendIsSupported(next))
+            next = PcRenderBackendType::OpenGL;
+
+        renderBackend = static_cast<int_t>(next);
+        pcRenderBackendSetRequested(next);
     }
     #endif
     if (enumoptions == EnumOptions::SMOOTH_FPS)
@@ -1128,12 +1146,10 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
         return s + (ofLoadFar ? uiText("ON") : uiText("OFF"));
     if (enumoptions == EnumOptions::PRELOADED_CHUNKS)
         return s + (ofPreloadedChunks == 0 ? std::string(uiText("OFF")) : std::to_string(ofPreloadedChunks));
-    #if PLATFORM_PC_LEGACY && defined(MC_WIN32)
+    #if PLATFORM_PC
     if (enumoptions == EnumOptions::RENDER_BACKEND)
     {
-        const PcRenderBackendType backend = renderBackend == static_cast<int_t>(PcRenderBackendType::Direct3D9)
-        ? PcRenderBackendType::Direct3D9
-        : PcRenderBackendType::OpenGL;
+        const PcRenderBackendType backend = static_cast<PcRenderBackendType>(renderBackend);
         std::string label = s + pcRenderBackendDisplayName(backend);
         if (backend != pcRenderBackendGetActive())
             label += " (restart)";

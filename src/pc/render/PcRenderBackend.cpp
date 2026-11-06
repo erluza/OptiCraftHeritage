@@ -25,24 +25,40 @@ std::string normalizeBackendName(std::string value)
 PcRenderBackendType pcRenderBackendFromString(const std::string& value)
 {
     const std::string normalized = normalizeBackendName(value);
-    if (normalized == "d3d9" || normalized == "direct3d9" || normalized == "directx9")
+    if (normalized == "d3d9" || normalized == "direct3d9" || normalized == "directx9" || normalized == "dx9")
         return PcRenderBackendType::Direct3D9;
+    if (normalized == "software" || normalized == "sw" || normalized == "soft" || normalized == "cpu")
+        return PcRenderBackendType::Software;
     return PcRenderBackendType::OpenGL;
 }
 
 const char* pcRenderBackendConfigName(PcRenderBackendType backend)
 {
-    return backend == PcRenderBackendType::Direct3D9 ? "d3d9" : "opengl";
+    switch (backend)
+    {
+    case PcRenderBackendType::Direct3D9: return "d3d9";
+    case PcRenderBackendType::Software:  return "software";
+    case PcRenderBackendType::OpenGL:
+    default:                             return "opengl";
+    }
 }
 
 const char* pcRenderBackendDisplayName(PcRenderBackendType backend)
 {
-    return backend == PcRenderBackendType::Direct3D9 ? "Direct3D 9" : "OpenGL";
+    switch (backend)
+    {
+    case PcRenderBackendType::Direct3D9: return "Direct3D 9";
+    case PcRenderBackendType::Software:  return "Software (WIP)";
+    case PcRenderBackendType::OpenGL:
+    default:                             return "OpenGL";
+    }
 }
 
 bool pcRenderBackendIsSupported(PcRenderBackendType backend)
 {
     if (backend == PcRenderBackendType::OpenGL)
+        return true;
+    if (backend == PcRenderBackendType::Software)
         return true;
 #if PLATFORM_PC_LEGACY && defined(MC_WIN32)
     return backend == PcRenderBackendType::Direct3D9;
@@ -79,6 +95,11 @@ bool pcRenderBackendRestartRequired()
 bool pcRenderBackendIsDirect3D9()
 {
     return g_activeBackend == PcRenderBackendType::Direct3D9;
+}
+
+bool pcRenderBackendIsSoftware()
+{
+    return g_activeBackend == PcRenderBackendType::Software;
 }
 
 #endif

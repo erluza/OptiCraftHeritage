@@ -95,4 +95,11 @@ PC_RENDER_BACKEND_FUNCTIONS(PC_RENDER_DECLARE)
 #undef PC_RENDER_DECLARE
 }
 
+namespace PcSoftwareRenderBackend
+{
+#define PC_RENDER_DECLARE(returnType, name, signature, callArgs) returnType name signature;
+PC_RENDER_BACKEND_FUNCTIONS(PC_RENDER_DECLARE)
+#undef PC_RENDER_DECLARE
+}
+
 #endif

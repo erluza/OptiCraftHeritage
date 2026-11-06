@@ -12,6 +12,7 @@
 #if defined(MC_WIN32)
 #include "pc/render/d3d9/PcD3D9Context.h"
 #endif
+#include "pc/render/software/PcSoftwareContext.h"
 
 #include <GLFW/glfw3.h>
 
@@ -163,6 +164,63 @@ private:
 public:
 	GLContext()
 	{
+		if (pcRenderBackendGetRequested() == PcRenderBackendType::Software)
+		{
+#if defined(MC_WIN32)
+			// Pure software rendering on Windows: no OpenGL API context needed.
+			// Native window blitted directly via Win32 GDI StretchDIBits.
+			glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+			glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+			glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+
+			window = glfwCreateWindow(854, 480, "OptiCraft [Software - WIP]", nullptr, nullptr);
+			if (window != nullptr && pcSoftwareInitialize(window))
+			{
+				pcRenderBackendSetActive(PcRenderBackendType::Software);
+				lwjgl::detail::installGlfwEventCallbacks(window);
+				centerWindow();
+				return;
+			}
+
+			pcSoftwareShutdown();
+			if (window != nullptr)
+			{
+				glfwDestroyWindow(window);
+				window = nullptr;
+			}
+#else
+			// Software rendering on Linux/POSIX: minimal GL context to blit the software rasterizer
+			glfwWindowHint(GLFW_CLIENT_API, GLFW_OPENGL_API);
+			glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 1);
+			glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+			glfwWindowHint(GLFW_DEPTH_BITS, 0);
+			glfwWindowHint(GLFW_DOUBLEBUFFER, GLFW_TRUE);
+			glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+			glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
+
+			window = glfwCreateWindow(854, 480, "OptiCraft [Software - WIP]", nullptr, nullptr);
+			if (window != nullptr)
+			{
+				glfwMakeContextCurrent(window);
+				if (gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) &&
+				    pcSoftwareInitialize(window))
+				{
+					pcRenderBackendSetActive(PcRenderBackendType::Software);
+					lwjgl::detail::installGlfwEventCallbacks(window);
+					centerWindow();
+					return;
+				}
+			}
+
+			pcSoftwareShutdown();
+			if (window != nullptr)
+			{
+				glfwDestroyWindow(window);
+				window = nullptr;
+			}
+#endif
+		}
+
 #if defined(MC_WIN32)
 		if (pcRenderBackendGetRequested() == PcRenderBackendType::Direct3D9)
 		{
@@ -266,6 +324,8 @@ public:
 		if (pcRenderBackendIsDirect3D9())
 			pcD3D9Shutdown();
 #endif
+		if (pcRenderBackendIsSoftware())
+			pcSoftwareShutdown();
 		if (window != nullptr)
 			glfwDestroyWindow(window);
 		// glfwTerminate is deliberately not called: the OS reclaims everything
@@ -307,6 +367,13 @@ void instantiate()
 	detail::getContext();
 	if (pcRenderBackendIsDirect3D9())
 		return;
+	if (pcRenderBackendIsSoftware())
+	{
+#if !defined(MC_WIN32)
+		glfwMakeContextCurrent(detail::getWindow());
+#endif
+		return;
+	}
 	glfwMakeContextCurrent(detail::getWindow());
 }
 

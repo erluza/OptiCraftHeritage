@@ -1,6 +1,16 @@
-# OptiCraft Heritage
 
-[![Build](https://github.com/OptiJuegos/OptiCraftHeritageEdition/actions/workflows/build.yml/badge.svg)](https://github.com/OptiJuegos/OptiCraftHeritageEdition/actions/workflows/build.yml)
+<p align="center">
+  <img src="https://ocheritage.vercel.app/images/title.png" width="480" alt="LiberNT">
+</p>
+
+<div align="center">
+
+# [OptiCraft Heritage](https://ocheritage.vercel.app/)
+### We don't love Java, Revive classic-era
+
+**Older versions of Minecraft might have something special about them.**
+
+</div>
 
 > [!NOTE]
 > ### Independent Clean-Room Architecture & Original Implementation

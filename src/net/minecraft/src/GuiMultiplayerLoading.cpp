@@ -40,19 +40,12 @@ void GuiMultiplayerLoading::drawScreen(int_t mouseX, int_t mouseY, float_t parti
 	const int_t x1 = x0 + modalWidth;
 	const int_t y1 = y0 + modalHeight;
 
-	// Panel modal oscuro translúcido con bordes contrastados
-	drawGradientRect(x0, y0, x1, y1, 0xEE141414, 0xEE141414);
-	drawGradientRect(x0, y0, x1, y0 + 1, 0xFF888888, 0xFF888888);
-	drawGradientRect(x0, y1 - 1, x1, y1, 0xFF444444, 0xFF444444);
-	drawGradientRect(x0, y0, x0 + 1, y1, 0xFF888888, 0xFF888888);
-	drawGradientRect(x1 - 1, y0, x1, y1, 0xFF444444, 0xFF444444);
-
 	FontRenderer *font = fontRenderer;
 	if (font != nullptr)
 	{
-		drawCenteredString(font, "Modo Multijugador / Multiplayer", width / 2, y0 + 14, 0xFFFFAA);
-		drawCenteredString(font, "Iniciando subsistemas y adaptadores de red...", width / 2, y0 + 36, 0xFFFFFF);
-		drawCenteredString(font, "La carga puede demorar unos segundos. Sea paciente.", width / 2, y0 + 52, 0xCCCCCC);
+		drawCenteredString(font, "Multiplayer Load", width / 2, y0 + 14, 0xFFFFAA);
+		drawCenteredString(font, "Initializing subsystems and network adapters...", width / 2, y0 + 36, 0xFFFFFF);
+		drawCenteredString(font, "Loading may take a few seconds. Please be patient.", width / 2, y0 + 52, 0xCCCCCC);
 		drawCenteredString(font, "Network initialization in progress. Please wait...", width / 2, y0 + 66, 0x888888);
 	}
 }

@@ -12,6 +12,7 @@
 #if defined(MC_WIN32)
 #include "pc/render/d3d9/PcD3D9Context.h"
 #endif
+#include "pc/render/software/PcSoftwareContext.h"
 
 #include <GLFW/glfw3.h>
 
@@ -199,6 +200,11 @@ void setFullscreen(bool fullscreen)
 		pcD3D9ApplyPendingResize();
 	}
 #endif
+	if (pcRenderBackendIsSoftware())
+	{
+		pcSoftwareRequestResize();
+		pcSoftwareApplyPendingResize();
+	}
 }
 
 bool isCloseRequested()
@@ -237,6 +243,8 @@ void processMessages()
 	if (pcRenderBackendIsDirect3D9())
 		pcD3D9ApplyPendingResize();
 #endif
+	if (pcRenderBackendIsSoftware())
+		pcSoftwareApplyPendingResize();
 }
 
 void swapBuffers()
@@ -248,6 +256,11 @@ void swapBuffers()
 		return;
 	}
 #endif
+	if (pcRenderBackendIsSoftware())
+	{
+		pcSoftwarePresent();
+		return;
+	}
 	glfwSwapBuffers(GLContext::detail::getWindow());
 }
 
