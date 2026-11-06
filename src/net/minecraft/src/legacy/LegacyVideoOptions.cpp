@@ -25,6 +25,7 @@ enum LegacyVideoButtonId
     BUTTON_FOG = 305,
     BUTTON_BRIGHTNESS = 306,
     BUTTON_DEFLICKER = 307,
+    BUTTON_POCKET_OPTIMIZATIONS = 308,
     BUTTON_DONE = 399
 };
 
@@ -32,32 +33,37 @@ enum LegacyVideoButtonId
 
 LegacyVideoOptions::LegacyVideoOptions(GuiScreen *parent, GameSettings *settingsValue,
     LegacyOptionsBackgroundMode backgroundModeValue)
-    : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), graphicsCheckbox(nullptr), smoothLightingCheckbox(nullptr),
-      viewBobbingCheckbox(nullptr), cloudsCheckbox(nullptr), fogCheckbox(nullptr), deflickerCheckbox(nullptr)
+    : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), pocketOptimizationsCheckbox(nullptr),
+      graphicsCheckbox(nullptr), smoothLightingCheckbox(nullptr), viewBobbingCheckbox(nullptr),
+      cloudsCheckbox(nullptr), fogCheckbox(nullptr), deflickerCheckbox(nullptr)
 {
 }
 
 void LegacyVideoOptions::initGui()
 {
 #if PLATFORM_WII
-    const int_t rowCount = 7;
+    const int_t rowCount = 8;
 #elif PLATFORM_PS2
-    const int_t rowCount = 6;
+    const int_t rowCount = 7;
 #elif defined(CTR_PLATFORM)
     // Fancy Graphics is hidden on 3DS (it blacks the screen out), matching
     // the common GuiVideoSettings menu, and the Brightness slider with it:
     // the brightness table the slider writes never re-enters the mesh-baked
     // lighting. The Fog checkbox is back -- the PICA fog unit is wired now
     // -- so two rows fewer than the desktop layout.
-    const int_t rowCount = 6;
+    const int_t rowCount = 7;
 #else
-    const int_t rowCount = 8;
+    const int_t rowCount = 9;
 #endif
     configureLegacyLayout(rowCount, true, LegacyOptionsLayoutPreset::Compact);
     const int_t x = legacyLayout.contentX;
     const int_t w = legacyLayout.contentWidth;
     const int_t h = legacyLayout.rowHeight;
     int_t row = 0;
+
+    pocketOptimizationsCheckbox = new LegacyOptionCheckbox(BUTTON_POCKET_OPTIMIZATIONS, x, legacyLayout.rowY(row++), w, h,
+        "Pocket Optimizations", settings->pocketOptimizations);
+    controlList.push_back(pocketOptimizationsCheckbox);
 
 #if defined(CTR_PLATFORM)
     // Fancy Graphics is hidden on 3DS (it blacks the screen out).
@@ -117,6 +123,8 @@ void LegacyVideoOptions::initGui()
 
 void LegacyVideoOptions::syncCheckboxes()
 {
+    if (pocketOptimizationsCheckbox != nullptr)
+        pocketOptimizationsCheckbox->setChecked(settings->pocketOptimizations);
     if (graphicsCheckbox != nullptr)
         graphicsCheckbox->setChecked(settings->fancyGraphics);
     smoothLightingCheckbox->setChecked(legacySmoothLightingChecked(settings->ofAoLevel));
@@ -136,6 +144,10 @@ void LegacyVideoOptions::actionPerformed(GuiButton *button)
 
     switch (button->id)
     {
+    case BUTTON_POCKET_OPTIMIZATIONS:
+        settings->setOptionValue(EnumOptions::POCKET_OPTIMIZATIONS, 1);
+        syncCheckboxes();
+        return;
     case BUTTON_GRAPHICS:
         settings->setOptionValue(EnumOptions::GRAPHICS, 1);
         syncCheckboxes();

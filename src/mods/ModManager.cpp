@@ -20,7 +20,6 @@
 
 #include <cstdio>
 #include <cctype>
-#include <algorithm>
 
 namespace
 {
@@ -102,19 +101,36 @@ void ModManager::init(Minecraft *mcInstance)
     mc = mcInstance;
     initialized = true;
 
-    // Built-in / compiled mods: register all compiled mods in source code
-    // so they are available by default on Heritage PS2 and all supported platforms.
-    for (const std::string &id : compiledModIds())
+    // Built-in internal debug mod: Stronghold Locator
+    if (getMod("strongholdlocator") == nullptr)
     {
-        if (getMod(id) == nullptr)
-        {
-            std::unique_ptr<IMod> mod = createCompiledMod(id);
-            if (mod != nullptr)
-            {
-                registerMod(std::move(mod));
-            }
-        }
+        registerMod(std::make_unique<StrongholdLocatorMod>());
     }
+
+    // Built-in UI mod: Server Utils. Always registered; the Mods menu only
+    // toggles its buttons, so disabling it keeps server polling intact.
+    if (getMod("serverutils") == nullptr)
+    {
+        registerMod(std::make_unique<ServerUtilsMod>());
+    }
+
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+    // Built-in console diagnostics mod: drives the OOM error screen so its
+    // captured heap report can be inspected on real hardware.
+    if (getMod("oomtest") == nullptr)
+    {
+        registerMod(std::make_unique<OomTestMod>());
+    }
+#endif
+
+#ifdef PS2_PLATFORM
+    // Built-in PS2 music player. Always registered so the Select + L2 + R2
+    // shortcut works without first adding it from the Compiled Mods list.
+    if (getMod("ps2playlist") == nullptr)
+    {
+        registerMod(std::make_unique<Ps2PlaylistMod>());
+    }
+#endif
 
     // Scan and load installed .ochpack packages from the persistent game mods directory
     scanAndLoadPacks();
@@ -145,7 +161,6 @@ void ModManager::shutdown()
 
     save();
     mods.clear();
-    removedCompiledMods.clear();
     mc = nullptr;
     initialized = false;
 }
@@ -177,10 +192,6 @@ std::vector<CompiledModInfo> ModManager::getCompiledMods()
 
 bool ModManager::addCompiledMod(const std::string &id)
 {
-    auto remIt = std::find(removedCompiledMods.begin(), removedCompiledMods.end(), id);
-    if (remIt != removedCompiledMods.end())
-        removedCompiledMods.erase(remIt);
-
     if (getMod(id) != nullptr)
         return false;
 
@@ -217,8 +228,6 @@ bool ModManager::removeCompiledMod(const std::string &id)
         if (createCompiledMod(id) == nullptr)
             return false;
         mods.erase(it);
-        if (std::find(removedCompiledMods.begin(), removedCompiledMods.end(), id) == removedCompiledMods.end())
-            removedCompiledMods.push_back(id);
         save();
         return true;
     }
@@ -532,26 +541,6 @@ void ModManager::load()
         {
             std::string id = line.substr(0, colon);
             std::string val = line.substr(colon + 1);
-
-            if (val == "removed" || val == "uninstalled")
-            {
-                if (!isAlwaysRegisteredCompiledMod(id))
-                {
-                    if (std::find(removedCompiledMods.begin(), removedCompiledMods.end(), id) == removedCompiledMods.end())
-                        removedCompiledMods.push_back(id);
-
-                    for (auto it = mods.begin(); it != mods.end(); ++it)
-                    {
-                        if ((*it)->getId() == id && (*it)->getPackPath().empty())
-                        {
-                            mods.erase(it);
-                            break;
-                        }
-                    }
-                }
-                continue;
-            }
-
             bool enabled = (val == "true" || val == "1" || val == "ON" || val == "on");
 
             IMod *mod = getMod(id);
@@ -582,11 +571,6 @@ void ModManager::save()
         content += ":";
         content += (mod->isEnabled() ? "true" : "false");
         content += "\n";
-    }
-    for (const auto &id : removedCompiledMods)
-    {
-        content += id;
-        content += ":removed\n";
     }
 
     if (!PlatformStorage::writeFile(path, content.data(), content.size()))

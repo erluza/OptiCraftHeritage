@@ -1,12 +1,10 @@
 #include "net/minecraft/src/UiStrings.h"
 #include "GuiVideoSettings.h"
-#include "GuiSmallButton.h"
-#include "GuiSlider.h"
+#include "GuiGeneralVideoSettings.h"
 #include "GuiButton.h"
+#include "FontRenderer.h"
 #include "GameSettings.h"
-#include "EnumOptions.h"
 #include "StringTranslate.h"
-#include "ScaledResolution.h"
 #include "Minecraft.h"
 #include "GuiDetailSettingsOF.h"
 #include "GuiAnimationSettingsOF.h"
@@ -14,6 +12,34 @@
 #include "GuiTexturePacks.h"
 #include "GuiPerformanceSettingsOF.h"
 #include "GuiQualitySettingsOF.h"
+#include "platform/Input.h"
+#include "pc/lwjgl/Keyboard.h"
+
+#include <algorithm>
+
+namespace
+{
+struct VideoCategory
+{
+	const char *name;
+	const char *description;
+};
+
+const VideoCategory VIDEO_CATEGORIES[] = {
+	{"General", "Pocket Optimizations, graphics, view distance, frame rate, GUI scale, and fog."},
+	{"Details", "Clouds, trees, sky, weather, and world detail."},
+	{"Quality", "Texture quality, colors, smooth biomes, and filtering."},
+	{"Animations", "Configure animated textures and particle effects."},
+	{"Performance", "Tune chunk updates, loading, and frame pacing."},
+	{"Other", "Debug, weather, time, and autosave options."},
+	{"Texture Packs", "Install and select texture packs."},
+};
+
+constexpr int_t CATEGORY_BUTTON_BASE = 100;
+constexpr int_t OPEN_CATEGORY_BUTTON = 200;
+constexpr int_t DONE_BUTTON = 201;
+constexpr int_t VIDEO_CATEGORY_COUNT = sizeof(VIDEO_CATEGORIES) / sizeof(VIDEO_CATEGORIES[0]);
+}
 
 GuiVideoSettings::GuiVideoSettings(GuiScreen *parent, GameSettings *settings)
 	: screenTitle(uiText("Video Settings"))
@@ -24,145 +50,143 @@ GuiVideoSettings::GuiVideoSettings(GuiScreen *parent, GameSettings *settings)
 
 void GuiVideoSettings::initGui()
 {
-	// Build this list at use time so EnumOptions from another translation unit
-	// has completed its dynamic initialization. Faithful to OptiFine nj.java's
-	// option array, minus the two mipmap entries (MIPMAP_LEVEL / MIPMAP_TYPE) and
-	// HD textures which are out of this port's scope. AO_LEVEL (OptiFine slider)
-	// replaces the vanilla AMBIENT_OCCLUSION toggle, as in OptiFine.
-	EnumOptions *shownOptions[] = {
-#if !defined(CTR_PLATFORM)
-		// Fancy Graphics is hidden on 3DS (black screen); LegacyVideoOptions hides
-		// its checkbox the same way.
-		EnumOptions::GRAPHICS,        // k
-#endif
-		EnumOptions::RENDER_DISTANCE_FINE, // OptiFine fine-distance slider
-		EnumOptions::AO_LEVEL,        // OptiFine smooth-lighting slider
-		EnumOptions::FRAMERATE_LIMIT, // i
-		EnumOptions::ANAGLYPH,        // g
-		EnumOptions::VIEW_BOBBING,    // f
-		EnumOptions::GUI_SCALE,       // m
-		EnumOptions::ADVANCED_OPENGL, // h
-		// Fog is live on every console again: the PICA200 fog unit is wired
-		// (RenderAPI_CTR_3DS implements the fog calls, DsRender.cpp builds
-		// the depth-indexed LUT), so both fog controls drive real values on
-		// the 3DS too. Fancy fog itself stays a desktop shader feature
-		// (renderSupportsFeature reports it unsupported), so there the Fog
-		// button cycles Fast <-> OFF.
-		EnumOptions::FOG_FANCY,
-		EnumOptions::FOG_START
-#if !defined(CTR_PLATFORM)
-		,
-		// Brightness (ofBrightness) reaches the picture through the
-		// lightBrightnessTable/lightmap, which the 3DS's mesh-baked
-		// lighting never re-reads once a section is built -- and nothing
-		// invalidates the meshes when the table changes, so the slider has
-		// no visible effect on the 3DS.
-		EnumOptions::BRIGHTNESS
-#if PLATFORM_PC
-		,
-		EnumOptions::FOCUS_ON
-#endif
-#else
-		// BRIGHTNESS stays hidden on the 3DS: the slider writes a table the
-		// mesh-baked lighting never re-reads. (The fog entries above used
-		// to hide here with it, back when the backend's fog calls were
-		// stubs and the controls would have been offered dead.)
-#endif
-	};
-
-	StringTranslate *tr = StringTranslate::getInstance();
-	screenTitle = tr->translateKey("options.videoTitle");
-	int_t i = 0;
-	for (EnumOptions *opt : shownOptions)
+	controlList.clear();
+	screenTitle = StringTranslate::getInstance()->translateKey("options.videoTitle");
+	const int_t gridWidth = std::min<int_t>(420, std::max<int_t>(1, width - 20));
+	const int_t buttonWidth = std::max<int_t>(1, (gridWidth - 10) / 2);
+	const int_t gridX = (width - gridWidth) / 2;
+	const int_t gridTop = std::max<int_t>(50, (height - 183) / 2 + 20);
+	for (int_t index = 0; index < VIDEO_CATEGORY_COUNT; ++index)
 	{
-		int_t bx = (width / 2 - 155) + (i % 2) * 160;
-		int_t by = height / 6 + 21 * (i / 2) - 10;
-		if (!opt->getEnumFloat())
-			controlList.push_back(new GuiSmallButton(opt->returnEnumOrdinal(), bx, by, opt, guiGameSettings->getKeyBinding(opt)));
-		else
-			controlList.push_back(new GuiSlider(opt->returnEnumOrdinal(), bx, by, opt, guiGameSettings->getKeyBinding(opt), guiGameSettings->getOptionFloatValue(opt)));
-		i++;
+		const int_t x = gridX + (index % 2) * (buttonWidth + 10);
+		const int_t y = gridTop + (index / 2) * 25;
+		controlList.push_back(new GuiButton(CATEGORY_BUTTON_BASE + index,
+			x, y, buttonWidth, 20, uiText(VIDEO_CATEGORIES[index].name)));
 	}
-	// --- OptiFine: sub-screen buttons, continuing the same 21px grid (nj.java) ---
-	int_t y = height / 6 + 21 * ((i + 1) / 2) - 10;
-	controlList.push_back(new GuiSmallButton(100, width / 2 - 155,       y, "Animations..."));
-	controlList.push_back(new GuiSmallButton(101, width / 2 - 155 + 160, y, "Details..."));
-	y += 21;
-	controlList.push_back(new GuiSmallButton(105, width / 2 - 155,       y, "Quality..."));
-	controlList.push_back(new GuiSmallButton(104, width / 2 - 155 + 160, y, "Performance..."));
-	y += 21;
-	controlList.push_back(new GuiSmallButton(102, width / 2 - 155,       y, uiText("Texture Packs...")));
-	controlList.push_back(new GuiSmallButton(103, width / 2 - 155 + 160, y, "Other..."));
-	controlList.push_back(new GuiButton(200, width / 2 - 100, height / 6 + 168 + 11, tr->translateKey("gui.done")));
+
+	const int_t openY = gridTop + 138;
+	openButton = new GuiButton(OPEN_CATEGORY_BUTTON, width / 2 - 100, openY,
+		200, 20, uiText("Open Section"));
+	controlList.push_back(openButton);
+	StringTranslate *translate = StringTranslate::getInstance();
+	controlList.push_back(new GuiButton(DONE_BUTTON, width / 2 - 100,
+		gridTop + 163, translate->translateKey("gui.done")));
+	selectCategory(selectedCategory);
 }
 
 void GuiVideoSettings::actionPerformed(GuiButton *button)
 {
-	if (!button->enabled) return;
+	if (button == nullptr || !button->enabled)
+		return;
+	if (button->id >= CATEGORY_BUTTON_BASE && button->id < CATEGORY_BUTTON_BASE + VIDEO_CATEGORY_COUNT)
+	{
+		selectCategory(button->id - CATEGORY_BUTTON_BASE);
+		return;
+	}
+	if (button->id == OPEN_CATEGORY_BUTTON)
+	{
+		openSelectedCategory();
+		return;
+	}
+	if (button->id == DONE_BUTTON)
+		finish();
+}
 
-	const int_t previousGuiScale = guiGameSettings->guiScale;
-	if (button->id < 100 && dynamic_cast<GuiSmallButton *>(button))
+void GuiVideoSettings::selectCategory(int_t index)
+{
+	if (index < 0 || index >= VIDEO_CATEGORY_COUNT)
+		return;
+	selectedCategory = index;
+	for (GuiButton *button : controlList)
+		if (button->id >= CATEGORY_BUTTON_BASE && button->id < CATEGORY_BUTTON_BASE + VIDEO_CATEGORY_COUNT)
+			button->setKeyboardSelected(button->id == CATEGORY_BUTTON_BASE + selectedCategory);
+}
+
+void GuiVideoSettings::openSelectedCategory()
+{
+	guiGameSettings->saveOptions();
+	switch (selectedCategory)
 	{
-		guiGameSettings->setOptionValue(static_cast<GuiSmallButton *>(button)->returnEnumOptions(), 1);
-		button->displayString = guiGameSettings->getKeyBinding(EnumOptions::getEnumOptions(button->id));
+	case 0: mc->displayGuiScreen(new GuiGeneralVideoSettings(this, guiGameSettings)); break;
+	case 1: mc->displayGuiScreen(new GuiDetailSettingsOF(this, guiGameSettings)); break;
+	case 2: mc->displayGuiScreen(new GuiQualitySettingsOF(this, guiGameSettings)); break;
+	case 3: mc->displayGuiScreen(new GuiAnimationSettingsOF(this, guiGameSettings)); break;
+	case 4: mc->displayGuiScreen(new GuiPerformanceSettingsOF(this, guiGameSettings)); break;
+	case 5: mc->displayGuiScreen(new GuiOtherSettingsOF(this, guiGameSettings)); break;
+	case 6: mc->displayGuiScreen(new GuiTexturePacks(this)); break;
+	default: break;
 	}
-	if (button->id == 200)
+}
+
+void GuiVideoSettings::finish()
+{
+	guiGameSettings->saveOptions();
+	mc->displayGuiScreen(parentScreen);
+}
+
+void GuiVideoSettings::keyTyped(char_t, int_t key)
+{
+	if (key == lwjgl::Keyboard::KEY_ESCAPE)
 	{
-		mc->gameSettings->saveOptions();
-		mc->displayGuiScreen(parentScreen);
+		finish();
 		return;
 	}
-	// --- OptiFine: open sub-screens (ids 100-103, matching nj.java) ---
-	if (button->id == 100)
+	if (key == lwjgl::Keyboard::KEY_UP)
 	{
-		mc->gameSettings->saveOptions();
-		mc->displayGuiScreen(new GuiAnimationSettingsOF(this, guiGameSettings));
+		selectCategory(selectedCategory - 1);
 		return;
 	}
-	if (button->id == 101)
+	if (key == lwjgl::Keyboard::KEY_DOWN)
 	{
-		mc->gameSettings->saveOptions();
-		mc->displayGuiScreen(new GuiDetailSettingsOF(this, guiGameSettings));
+		selectCategory(selectedCategory + 1);
 		return;
 	}
-	if (button->id == 102)
+	if (key == lwjgl::Keyboard::KEY_RETURN || key == lwjgl::Keyboard::KEY_SPACE)
+		openSelectedCategory();
+}
+
+void GuiVideoSettings::handleSpecializedMenuInput()
+{
+#if PLATFORM_PS2 || PLATFORM_WII || PLATFORM_PSP
+	if (platformTextInputExclusive())
+		return;
+	const PlatformTextInputSnapshot pad = platformTextInputSnapshot(platformMenuPad());
+	if (!pad.connected)
+		return;
+#if PLATFORM_PS2 || PLATFORM_PSP
+	if ((pad.pressed & (PLATFORM_TEXT_BACK | PLATFORM_TEXT_CLOSE | PLATFORM_TEXT_SHIFT)) != 0)
 	{
-		mc->gameSettings->saveOptions();
-		mc->displayGuiScreen(new GuiTexturePacks(this));
+		finish();
 		return;
 	}
-	if (button->id == 103)
-	{
-		mc->gameSettings->saveOptions();
-		mc->displayGuiScreen(new GuiOtherSettingsOF(this, guiGameSettings));
-		return;
-	}
-	if (button->id == 104)
-	{
-		mc->gameSettings->saveOptions();
-		mc->displayGuiScreen(new GuiPerformanceSettingsOF(this, guiGameSettings));
-		return;
-	}
-	if (button->id == 105)
-	{
-		mc->gameSettings->saveOptions();
-		mc->displayGuiScreen(new GuiQualitySettingsOF(this, guiGameSettings));
-		return;
-	}
-	// Brightness and AO Level sliders must NOT rebuild the resolution (nj.java).
-	if (button->id == EnumOptions::BRIGHTNESS->returnEnumOrdinal() ||
-	    button->id == EnumOptions::AO_LEVEL->returnEnumOrdinal())
-		return;
-	if (guiGameSettings->guiScale != previousGuiScale)
-	{
-		ScaledResolution sr(mc->gameSettings, mc->displayWidth, mc->displayHeight);
-		setWorldAndResolution(mc, sr.getScaledWidth(), sr.getScaledHeight());
-	}
+#endif
+	if ((pad.pressed & PLATFORM_TEXT_UP) != 0)
+		selectCategory(selectedCategory - 1);
+	else if ((pad.pressed & PLATFORM_TEXT_DOWN) != 0)
+		selectCategory(selectedCategory + 1);
+#if PLATFORM_PS2 || PLATFORM_PSP
+	if ((pad.pressed & PLATFORM_TEXT_TYPE) != 0)
+		openSelectedCategory();
+#elif PLATFORM_WII
+	if (!platformMenuPointerActive() && (pad.pressed & PLATFORM_TEXT_TYPE) != 0)
+		openSelectedCategory();
+	if ((pad.pressed & PLATFORM_TEXT_BACK) != 0)
+		finish();
+#endif
+#endif
 }
 
 void GuiVideoSettings::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 {
 	drawDefaultBackground();
 	drawCenteredString(fontRenderer, screenTitle, width / 2, 20, 0xffffff);
+	const int_t gridWidth = std::min<int_t>(420, std::max<int_t>(1, width - 20));
+	const int_t descriptionWidth = std::max<int_t>(1, gridWidth - 20);
+	const int_t gridTop = std::max<int_t>(50, (height - 183) / 2 + 20);
+	drawCenteredString(fontRenderer, uiText(VIDEO_CATEGORIES[selectedCategory].name),
+		width / 2, gridTop + 115, 0xFFFFFF);
+	drawCenteredString(fontRenderer,
+		fontRenderer->trimStringToWidth(uiText(VIDEO_CATEGORIES[selectedCategory].description), descriptionWidth),
+		width / 2, gridTop + 130, 0xB0B0B0);
 	GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }

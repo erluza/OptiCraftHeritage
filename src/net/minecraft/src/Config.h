@@ -52,6 +52,9 @@ public:
 	static bool isDynamicUpdates();
 	static bool isSmoothFps();
 	static bool isSmoothInput();
+	// Master runtime performance profile. On by default; see
+	// PocketOptimizations.h for the individual gates.
+	static bool isPocketOptimizations();
 	static bool isBackgroundChunkLoading();
 	static bool isFarView();
 
@@ -116,6 +119,7 @@ public:
 	static bool isDepthFog();
 	static bool isProfilerEnabled();
 	static bool isBetterSnow();
+	static bool isOpaqueIce();
 	static bool isSwampColors();
 	static bool isSmoothBiomes();
 	static bool isRandomMobs();

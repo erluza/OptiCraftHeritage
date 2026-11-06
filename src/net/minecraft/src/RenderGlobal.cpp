@@ -30,6 +30,7 @@
 #include "platform/RenderTerrainStaging.h"
 #include "client/Minecraft.h"
 #include "Config.h"
+#include "PocketOptimizations.h"
 #include "ActiveRenderInfo.h"
 #include "CustomColorizer.h"
 #include "Block.h"
@@ -703,8 +704,12 @@ void RenderGlobal::renderEntities(Vec3D *vec3d, ICamera *icamera, float f)
 		if (entity1->ignoreFrustumCheck)
 			platformProfileEntitySpecialBypass();
 #endif
-#if PLATFORM_LIMIT_ENTITY_RENDER_DISTANCE
-		if (entity1 != mc->renderViewEntity && !entity1->ignoreFrustumCheck && dynamic_cast<EntityLiving *>(entity1) != nullptr)
+		// The platform profile (when it has one) and Pocket Optimizations both
+		// contribute a radius; use whichever is tighter. On modern desktop the
+		// compile-time limit is disabled, so Pocket is the only active cap.
+		if ((PLATFORM_LIMIT_ENTITY_RENDER_DISTANCE || PocketOptimizations::enabled()) &&
+			entity1 != mc->renderViewEntity && !entity1->ignoreFrustumCheck &&
+			dynamic_cast<EntityLiving *>(entity1) != nullptr)
 		{
 			const float dx = static_cast<float>(entity1->posX - vec3d->xCoord);
 			const float dz = static_cast<float>(entity1->posZ - vec3d->zCoord);
@@ -712,9 +717,18 @@ void RenderGlobal::renderEntities(Vec3D *vec3d, ICamera *icamera, float f)
 			// full visible ring. Capping players with the mob radius hid them
 			// exactly where a server usually spawns them (20-48 blocks), which
 			// read as "other players are invisible" on PS2.
-			const float radius = entity1->isPlayer()
+			float radius = 1.0e9f;
+#if PLATFORM_LIMIT_ENTITY_RENDER_DISTANCE
+			radius = entity1->isPlayer()
 				? PLATFORM_PLAYER_RENDER_RADIUS_BLOCKS
 				: PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS;
+#endif
+			if (PocketOptimizations::enabled())
+			{
+				const float pocketRadius = PocketOptimizations::entityRenderRadius(entity1->isPlayer());
+				if (pocketRadius < radius)
+					radius = pocketRadius;
+			}
 			if (dx * dx + dz * dz > radius * radius)
 			{
 	#if PLATFORM_PS2 && MC_LOG_LEVEL > 2
@@ -724,7 +738,6 @@ void RenderGlobal::renderEntities(Vec3D *vec3d, ICamera *icamera, float f)
 				continue;
 			}
 		}
-#endif
 		if (!entity1->isInRangeToRenderVec3D(vec3d))
 		{
 #if PLATFORM_PS2 && MC_LOG_LEVEL > 2
@@ -853,6 +866,22 @@ void RenderGlobal::renderEntities(Vec3D *vec3d, ICamera *icamera, float f)
 		{
 			tileEntities.erase(tileEntities.begin() + k);
 			continue;
+		}
+
+		// Pocket's tile-entity radius is deliberately generous (64 blocks):
+		// it removes distant chests/signs from the per-frame TER path without
+		// touching anything the player is likely to read or interact with.
+		if (PocketOptimizations::enabled())
+		{
+			const float dx = static_cast<float>((double)tileEntity->xCoord + 0.5 - vec3d->xCoord);
+			const float dy = static_cast<float>((double)tileEntity->yCoord + 0.5 - vec3d->yCoord);
+			const float dz = static_cast<float>((double)tileEntity->zCoord + 0.5 - vec3d->zCoord);
+			const float radius = PocketOptimizations::tileEntityRenderRadius();
+			if (dx * dx + dy * dy + dz * dz > radius * radius)
+			{
+				++k;
+				continue;
+			}
 		}
 
 		// Frustum-cull tile entities before the distance/light/render setup

@@ -110,6 +110,9 @@ void GameSettings::setDefaults()
     limitFramerate = 1;
     fancyGraphics = true;
     ambientOcclusion = true;
+    // Owner call: the Pocket profile is the default on every platform. An
+    // options.txt carrying "pocketOptimizations:false" keeps the old choice.
+    pocketOptimizations = true;
     skin = "Default";
     keyBindAttack = new KeyBinding("key.attack", -100);
     keyBindUseItem = new KeyBinding("key.use", -99);
@@ -217,6 +220,7 @@ void GameSettings::setDefaults()
     ofDepthFog = true;
     ofProfiler = false;
     ofBetterSnow = false;
+    ofOpaqueIce = false;
     ofSwampColors = true;
     ofSmoothBiomes = true;
     ofRandomMobs = PLATFORM_OPTIFINE_RANDOM_MOBS != 0;
@@ -579,6 +583,15 @@ void GameSettings::setPocketTouch(bool enabled)
 
 void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
 {
+    if (enumoptions == EnumOptions::POCKET_OPTIMIZATIONS)
+    {
+        pocketOptimizations = !pocketOptimizations;
+        // The cap changes Config::getMaxRenderDistanceFine(), so the section
+        // grid and resident chunk window have to be rebuilt from the new
+        // value instead of waiting for a render-distance click.
+        reloadChunkRenderers();
+        platformViewDistanceApplyToWorld(mc);
+    }
     if (enumoptions == EnumOptions::INVERT_MOUSE)
         invertMouse = !invertMouse;
     if (enumoptions == EnumOptions::RENDER_DISTANCE)
@@ -851,6 +864,11 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
         ofBetterSnow = !ofBetterSnow;
         invalidateChunkMeshes();
     }
+    if (enumoptions == EnumOptions::OPAQUE_ICE)
+    {
+        ofOpaqueIce = !ofOpaqueIce;
+        invalidateChunkMeshes();
+    }
     if (enumoptions == EnumOptions::SWAMP_COLORS)
     {
         ofSwampColors = !ofSwampColors;
@@ -973,6 +991,10 @@ float GameSettings::getOptionFloatValue(const EnumOptions *enumoptions)
     {
         const int_t minFine = platformViewDistanceMinFineBlocks();
         const int_t maxFine = Config::getMaxRenderDistanceFine();
+        // Report the effective value, not the raw options.txt one, so the
+        // Pocket cap is visible on the slider and the knob cannot sit past
+        // the shortened track. Turning the toggle off restores the raw value.
+        const int_t effectiveFine = Config::getRenderDistanceFine();
         // On a fixed-grid backend (PS2/Wii/3DS) the range can collapse to a
         // single stop, leaving the slider no travel: report 0 instead of 0/0 so
         // the knob draws at the lowest position rather than at a NaN one. The
@@ -980,13 +1002,18 @@ float GameSettings::getOptionFloatValue(const EnumOptions *enumoptions)
         // over the full 0..1 travel.
         if (maxFine <= minFine)
             return 0.0f;
-        return (float)(ofRenderDistanceFine - minFine) / (float)(maxFine - minFine);
+        return (float)(effectiveFine - minFine) / (float)(maxFine - minFine);
     }
     return 0.0f;
 }
 
 bool GameSettings::getOptionOrdinalValue(const EnumOptions *enumoptions)
 {
+    // New ordinal beyond the vanilla mapping table; keep it out of that
+    // 13-entry array so the decompiler artifact stays untouched.
+    if (enumoptions == EnumOptions::POCKET_OPTIMIZATIONS)
+        return pocketOptimizations;
+
     switch (EnumOptionsMappingHelper::enumOptionsMappingHelperArray[enumoptions->returnEnumOrdinal()])
     {
         case 1:
@@ -1009,7 +1036,9 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
     ? uiText("Aspect Ratio") + ": "
     : (enumoptions == EnumOptions::SPLITSCREEN_LAYOUT
     ? uiText("Split Screen") + ": "
-    : uiText(translateKey(enumoptions->getEnumString())) + ": ");
+    : (enumoptions == EnumOptions::POCKET_OPTIMIZATIONS
+    ? std::string("Pocket Optimizations: ")
+    : uiText(translateKey(enumoptions->getEnumString())) + ": "));
     if (enumoptions->getEnumFloat())
     {
         float f = getOptionFloatValue(enumoptions);
@@ -1031,13 +1060,14 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
         }
         if (enumoptions == EnumOptions::RENDER_DISTANCE_FINE)
         {
+            const int_t effectiveFine = Config::getRenderDistanceFine();
             std::string label = uiText("Tiny");
             int_t baseDistance = 32;
-            if (ofRenderDistanceFine >= 64) { label = uiText("Short"); baseDistance = 64; }
-            if (ofRenderDistanceFine >= 128) { label = uiText("Normal"); baseDistance = 128; }
-            if (ofRenderDistanceFine >= 256) { label = uiText("Far"); baseDistance = 256; }
-            if (ofRenderDistanceFine >= 512) { label = uiText("Extreme"); baseDistance = 512; }
-            const int_t difference = ofRenderDistanceFine - baseDistance;
+            if (effectiveFine >= 64) { label = uiText("Short"); baseDistance = 64; }
+            if (effectiveFine >= 128) { label = uiText("Normal"); baseDistance = 128; }
+            if (effectiveFine >= 256) { label = uiText("Far"); baseDistance = 256; }
+            if (effectiveFine >= 512) { label = uiText("Extreme"); baseDistance = 512; }
+            const int_t difference = effectiveFine - baseDistance;
             if (difference == 0)
                 return s + label;
             // The PS2 ladder adds one rung below the desktop table (16 blocks),
@@ -1243,6 +1273,8 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
         return s + (ofProfiler ? uiText("ON") : uiText("OFF"));
     if (enumoptions == EnumOptions::BETTER_SNOW)
         return s + (ofBetterSnow ? uiText("ON") : uiText("OFF"));
+    if (enumoptions == EnumOptions::OPAQUE_ICE)
+        return s + (ofOpaqueIce ? uiText("ON") : uiText("OFF"));
     if (enumoptions == EnumOptions::SWAMP_COLORS)
         return s + (ofSwampColors ? uiText("ON") : uiText("OFF"));
     if (enumoptions == EnumOptions::SMOOTH_BIOMES)

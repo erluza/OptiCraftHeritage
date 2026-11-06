@@ -24,6 +24,8 @@
 #include "Minecraft.h"
 #include "StatFileWriter.h"
 #include "World.h"
+#include "EntityPlayer.h"
+#include "EntityPlayerSP.h"
 #include "SoundManager.h"
 #include "java/System.h"
 #include "pc/lwjgl/Keyboard.h"
@@ -62,7 +64,6 @@ void GuiIngameMenu::initGui()
 		const int_t stride = layout.buttonHeight + layout.buttonSpacing;
 		const float_t alpha = legacyPauseButtonOpacity();
 		int_t row = 0;
-
 		auto addLegacyButton = [&](int_t id, const std::string &label)
 		{
 			controlList.push_back(new LegacyGuiButton(id, layout.buttonX,
@@ -72,8 +73,6 @@ void GuiIngameMenu::initGui()
 
 		addLegacyButton(4, uiText("Resume Game"));
 #if defined(CTR_PLATFORM)
-		// 3DS-only: F3 has no physical key here, so the debug screen needs a
-		// menu entry.
 		addLegacyButton(7, uiText("Debug Options"));
 #else
 		addLegacyButton(7, uiText("Host Options"));
@@ -88,25 +87,27 @@ void GuiIngameMenu::initGui()
 		return;
 	}
 
-	int_t off = -16;
-	controlList.push_back(new GuiButton(1, width / 2 - 100, height / 4 + 120 + off, StatCollector::translateToLocal("menu.returnToMenu")));
-	if (mc->isMultiplayerWorld())
-		controlList[0]->displayString = StatCollector::translateToLocal("menu.disconnect");
-	controlList.push_back(new GuiButton(4, width / 2 - 100, height / 4 + 24 + off, StatCollector::translateToLocal("menu.returnToGame")));
-	controlList.push_back(new GuiButton(0, width / 2 - 100, height / 4 + 96 + off, StatCollector::translateToLocal("menu.options")));
+	const int_t off = -16;
+	const int_t centerX = width / 2;
+	controlList.push_back(new GuiButton(4, centerX - 100, height / 4 + 24 + off,
+		StatCollector::translateToLocal("menu.returnToGame")));
+	controlList.push_back(new GuiButton(5, centerX - 100, height / 4 + 48 + off, 98, 20,
+		StatCollector::translateToLocal("gui.achievements")));
+	controlList.push_back(new GuiButton(6, centerX + 2, height / 4 + 48 + off, 98, 20,
+		StatCollector::translateToLocal("gui.stats")));
 #if defined(CTR_PLATFORM)
-	controlList.push_back(new GuiButton(8, width / 2 + 2,   height / 4 + 72 + off, 98, 20, uiText("Change Skin")));
+	controlList.push_back(new GuiButton(7, centerX - 100, height / 4 + 72 + off,
+		uiText("Debug Options")));
+	controlList.push_back(new GuiButton(8, centerX + 2, height / 4 + 72 + off,
+		98, 20, uiText("Change Skin")));
 #else
-	controlList.push_back(new GuiButton(8, width / 2 - 100, height / 4 + 72 + off, uiText("Change Skin")));
+	controlList.push_back(new GuiButton(8, centerX - 100, height / 4 + 72 + off,
+		uiText("Change Skin")));
 #endif
-	controlList.push_back(new GuiButton(5, width / 2 - 100, height / 4 + 48 + off, 98, 20, StatCollector::translateToLocal("gui.achievements")));
-	controlList.push_back(new GuiButton(6, width / 2 + 2,   height / 4 + 48 + off, 98, 20, StatCollector::translateToLocal("gui.stats")));
-#if defined(CTR_PLATFORM)
-	// 3DS-only: F3 has no physical key here, so the debug screen needs a menu
-	// entry. The +72 row sits empty in the vanilla layout (24/48/96/120 are
-	// taken), so no other button moves.
-	controlList.push_back(new GuiButton(7, width / 2 - 100, height / 4 + 72 + off, uiText("Debug Options")));
-#endif
+	controlList.push_back(new GuiButton(0, centerX - 100, height / 4 + 96 + off,
+		StatCollector::translateToLocal("menu.options")));
+	controlList.push_back(new GuiButton(1, centerX - 100, height / 4 + 120 + off,
+		StatCollector::translateToLocal(mc->isMultiplayerWorld() ? "menu.disconnect" : "menu.returnToMenu")));
 }
 
 
@@ -342,5 +343,14 @@ void GuiIngameMenu::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 		drawString(fontRenderer, uiText("Saving level.."), 8, height - 16, k << 16 | k << 8 | k);
 	}
 	drawCenteredString(fontRenderer, uiText("Game menu"), width / 2, 40, 0xffffff);
+	if (mc->thePlayer != nullptr)
+	{
+		const std::string label = uiText("Score: ");
+		const std::string value = std::to_string(mc->thePlayer->getScore());
+		const int_t startX = width / 2 - (fontRenderer->getStringWidth(label) +
+			fontRenderer->getStringWidth(value)) / 2;
+		drawString(fontRenderer, label, startX, 54, 0xffffff);
+		drawString(fontRenderer, value, startX + fontRenderer->getStringWidth(label), 54, 0xffff00);
+	}
 	GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 }
