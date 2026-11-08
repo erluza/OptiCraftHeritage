@@ -57,7 +57,7 @@ void drawLegacyLoadingBackground(Minecraft *mc, int_t width, int_t height)
     bool drewPanorama = false;
 #if !defined(PS2_PLATFORM)
     if (mc != nullptr && mc->renderEngine != nullptr &&
-        mc->renderEngine->hasResource(legacyPanoramaResourcePath()))
+        mc->renderEngine->hasResource(legacyPanoramaResourcePath(mc->renderEngine)))
     {
         drewPanorama = legacyDrawPanorama(mc, width, height, legacyScenePanoramaTimer(), 0.0f, 0.0f);
     }

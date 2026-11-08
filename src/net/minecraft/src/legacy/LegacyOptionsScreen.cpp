@@ -32,7 +32,7 @@ void LegacyOptionsScreen::configureLegacyLayout(int_t rowCount, bool drawPanel, 
     hoveredControlIndex = -1;
     panoramaAvailable = backgroundMode == LegacyOptionsBackgroundMode::Panorama &&
         mc != nullptr && mc->renderEngine != nullptr &&
-        mc->renderEngine->hasResource(legacyPanoramaResourcePath());
+        mc->renderEngine->hasResource(legacyPanoramaResourcePath(mc->renderEngine));
 }
 
 

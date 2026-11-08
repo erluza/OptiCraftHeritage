@@ -19,6 +19,36 @@ void drawPanoramaQuad(int_t screenWidth, int_t screenHeight, float_t zLevel,
     tess->addVertexWithUV(0.0, 0.0, zLevel, uv.u0 + uOffset, uv.v0 + vOffset);
     tess->draw();
 }
+
+bool nightPanoramaAvailable(RenderEngine *renderEngine)
+{
+    if (renderEngine == nullptr)
+        return false;
+
+    // hasResource() goes through the active texture pack and can touch the
+    // filesystem, so only re-check it when the engine changes or once a minute.
+    constexpr std::time_t recheckSeconds = 60;
+    static RenderEngine *cachedEngine = nullptr;
+    static std::time_t lastCheck = 0;
+    static bool available = false;
+
+    const std::time_t now = std::time(nullptr);
+    if (renderEngine != cachedEngine || now < lastCheck ||
+        now - lastCheck >= recheckSeconds)
+    {
+        cachedEngine = renderEngine;
+        lastCheck = now;
+        available = renderEngine->hasResource(legacyNightPanoramaResourcePath());
+    }
+    return available;
+}
+}
+
+const char *legacyPanoramaResourcePath(RenderEngine *renderEngine)
+{
+    if (legacyPanoramaIsNight() && nightPanoramaAvailable(renderEngine))
+        return legacyNightPanoramaResourcePath();
+    return legacyDayPanoramaResourcePath();
 }
 
 bool legacyDrawPanorama(Minecraft *mc, int_t screenWidth, int_t screenHeight,
@@ -27,7 +57,7 @@ bool legacyDrawPanorama(Minecraft *mc, int_t screenWidth, int_t screenHeight,
     if (mc == nullptr || mc->renderEngine == nullptr || screenWidth <= 0 || screenHeight <= 0)
         return false;
 
-    const char *path = legacyPanoramaResourcePath();
+    const char *path = legacyPanoramaResourcePath(mc->renderEngine);
     const int_t texture = mc->renderEngine->getTexture(path);
     int_t textureWidth = 0;
     int_t textureHeight = 0;

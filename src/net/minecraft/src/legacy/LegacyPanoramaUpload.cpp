@@ -17,7 +17,8 @@ std::unique_ptr<BufferedImage> legacyPreparePanoramaForUpload(
 		return image;
 
 #if PLATFORM_PSP
-	if (name != "/legacy/panorama.png" && name != "/legacy/title.png")
+	if (name != "/legacy/panorama.png" && name != "/legacy/panorama-night.png" &&
+		name != "/legacy/title.png")
 		return image;
 
 	const int_t sourceWidth = image->getWidth();
@@ -28,7 +29,7 @@ std::unique_ptr<BufferedImage> legacyPreparePanoramaForUpload(
 	const int_t targetWidth = 512;
 	const int_t targetHeight = 128;
 #else
-	if (name != "/legacy/panorama.png")
+	if (name != "/legacy/panorama.png" && name != "/legacy/panorama-night.png")
 		return image;
 
 	int_t maxWidth = 0;

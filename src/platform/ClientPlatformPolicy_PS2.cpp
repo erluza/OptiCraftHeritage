@@ -72,6 +72,7 @@ void releaseWorldEntryAssets(RenderEngine* renderEngine)
         renderEngine->releaseTexture(
             "/title/bg/panorama" + std::to_string(face) + ".png");
     renderEngine->releaseTexture("/legacy/panorama.png");
+    renderEngine->releaseTexture("/legacy/panorama-night.png");
     renderEngine->releaseTexture("/title/mclogo.png");
 
     // readTextureImageData() keeps at most one decoded helper image on PS2 for

@@ -78,7 +78,7 @@ void LegacyCreateWorldScreen::initGui()
     configureLayout();
     hoveredControlIndex = -1;
     panoramaAvailable = mc != nullptr && mc->renderEngine != nullptr &&
-        mc->renderEngine->hasResource(legacyPanoramaResourcePath());
+        mc->renderEngine->hasResource(legacyPanoramaResourcePath(mc->renderEngine));
 
     controlList.push_back(new LegacyGuiButton(BUTTON_CREATE_WORLD, layout.contentX, layout.rowY(5),
         layout.contentWidth, layout.rowHeight, tr->translateKey("selectWorld.create")));

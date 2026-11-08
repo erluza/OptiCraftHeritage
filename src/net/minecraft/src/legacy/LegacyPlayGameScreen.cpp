@@ -224,7 +224,7 @@ void LegacyPlayGameScreen::initGui()
 {
     loadSaves();
     panoramaAvailable = mc != nullptr && mc->renderEngine != nullptr &&
-        mc->renderEngine->hasResource(legacyPanoramaResourcePath());
+        mc->renderEngine->hasResource(legacyPanoramaResourcePath(mc->renderEngine));
     rebuildButtons();
 }
 

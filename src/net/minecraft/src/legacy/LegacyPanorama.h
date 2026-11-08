@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 #include "java/Type.h"
 
 class Minecraft;
+class RenderEngine;
 
 struct LegacyPanoramaUv
 {
@@ -15,13 +17,39 @@ struct LegacyPanoramaUv
     float_t v1 = 1.0f;
 };
 
-inline const char *legacyPanoramaResourcePath()
+inline const char *legacyDayPanoramaResourcePath()
 {
     // Keep one source asset for every platform. RenderEngine downsizes this
     // texture at upload time on Wii/PS2, preserving the original aspect ratio
     // without requiring a second console-specific panorama resource.
     return "/legacy/panorama.png";
 }
+
+inline const char *legacyNightPanoramaResourcePath()
+{
+    return "/legacy/panorama-night.png";
+}
+
+inline bool legacyPanoramaIsNight()
+{
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    if (localtime_s(&local, &now) != 0)
+        return false;
+#else
+    if (localtime_r(&now, &local) == nullptr)
+        return false;
+#endif
+
+    // Night runs from 20:00 through 05:59 local time.
+    return local.tm_hour >= 20 || local.tm_hour < 6;
+}
+
+// Resolves the Legacy UI panorama for the current system time. The night
+// variant is only used when the render engine can actually load it, so a
+// missing panorama-night.png simply falls back to the daytime panorama.
+const char *legacyPanoramaResourcePath(RenderEngine *renderEngine);
 
 inline float_t legacyPanoramaLoopTicks()
 {
