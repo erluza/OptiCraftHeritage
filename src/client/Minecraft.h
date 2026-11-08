@@ -86,6 +86,12 @@ public:
 
     ISaveFormat *getSaveLoader();
 
+    // Rebuild the save format and cached data directory after the player picks
+    // a different save device (the PS2 importer does this when a world is too
+    // large for the Memory Card and is placed on USB instead). Settings and
+    // content directories already opened by their owners keep their old paths.
+    bool switchSaveStorage(const std::string &directory);
+
     bool isMultiplayerWorld();
     bool isDebugKeepInventoryEnabled();
 

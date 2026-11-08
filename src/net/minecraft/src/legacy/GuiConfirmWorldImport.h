@@ -23,4 +23,7 @@ private:
     WorldPackInfo worldInfo;
     std::string statusMessage;
     bool isError = false;
+    // PS2 only: the selected destination is USB (mass:) instead of the boot
+    // save target. Ignored on platforms that do not have two save devices.
+    bool useUsbDestination = false;
 };

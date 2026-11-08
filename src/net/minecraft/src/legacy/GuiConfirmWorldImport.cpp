@@ -11,6 +11,7 @@
 #include "platform/Storage.h"
 
 #if PLATFORM_PS2
+#include "ps2/storage/save/MassSavePS2.h"
 #include "ps2/storage/save/Ps2SaveStorage.h"
 #include "ps2/storage/save/Ps2MemoryCard.h"
 #endif
@@ -38,6 +39,28 @@ std::string formatWorldSize(std::int64_t bytes)
     const std::int64_t tenth = ((bytes % (1024 * 1024)) * 10) / (1024 * 1024);
     return std::to_string(megabytes) + "." + std::to_string(tenth) + " MB";
 }
+
+#if PLATFORM_PS2
+constexpr std::int64_t MEMORY_CARD_USABLE_BYTES = 7LL * 1024LL * 1024LL;
+
+// The card also holds the filesystem/directory overhead, so a world that fits
+// "by byte count" against the full 8 MB can still run out mid-extraction. Keep
+// the conservative 7 MB ceiling the warning already used, and honour a lower
+// free-space report when the card can provide one.
+bool worldFitsMemoryCard(std::int64_t worldBytes)
+{
+    if (worldBytes > MEMORY_CARD_USABLE_BYTES)
+        return false;
+    const std::int64_t freeBytes = Ps2MemoryCard::getFreeBytes();
+    return freeBytes < 0 || worldBytes <= freeBytes;
+}
+
+std::string destinationButtonLabel(bool useUsb)
+{
+    return useUsb ? "Destination: USB Drive (mass:)"
+                  : "Destination: Memory Card (mc0:)";
+}
+#endif
 }
 
 GuiConfirmWorldImport::GuiConfirmWorldImport(GuiScreen *parent, const WorldPackInfo &world)
@@ -49,6 +72,24 @@ GuiConfirmWorldImport::GuiConfirmWorldImport(GuiScreen *parent, const WorldPackI
 void GuiConfirmWorldImport::initGui()
 {
     clearControlList();
+    useUsbDestination = false;
+
+#if PLATFORM_PS2
+    if (Ps2SaveStorage::target() == Ps2SaveStorage::Target::MemoryCard && ps2_mass_connected())
+    {
+        // A world that does not fit is unusable on the card, so aim at USB by
+        // default. The selector still lets the player put a small world on the
+        // card (or deliberately override the recommendation).
+        useUsbDestination = !worldFitsMemoryCard(worldInfo.worldBytes);
+        controlList.push_back(new GuiButton(3, width / 2 - 155, height - 61, 310, 20,
+                                            destinationButtonLabel(useUsbDestination)));
+    }
+    else if (Ps2SaveStorage::target() == Ps2SaveStorage::Target::MassStorage)
+    {
+        useUsbDestination = true;
+    }
+#endif
+
     controlList.push_back(new GuiButton(1, width / 2 - 155, height - 35, 150, 20, "Import World"));
     controlList.push_back(new GuiButton(2, width / 2 + 5, height - 35, 150, 20, "Cancel"));
 }
@@ -63,28 +104,44 @@ void GuiConfirmWorldImport::actionPerformed(GuiButton *button)
         mc->displayGuiScreen(parentScreen);
         return;
     }
+
+#if PLATFORM_PS2
+    if (button->id == 3)
+    {
+        useUsbDestination = !useUsbDestination;
+        button->displayString = destinationButtonLabel(useUsbDestination);
+        statusMessage.clear();
+        isError = false;
+        return;
+    }
+#endif
+
     if (button->id != 1)
         return;
 
 #if PLATFORM_PS2
-    if (Ps2SaveStorage::target() == Ps2SaveStorage::Target::MemoryCard)
+    const Ps2SaveStorage::Target destination =
+        useUsbDestination ? Ps2SaveStorage::Target::MassStorage : Ps2SaveStorage::target();
+    if (destination == Ps2SaveStorage::Target::MemoryCard && !worldFitsMemoryCard(worldInfo.worldBytes))
     {
         const std::int64_t freeBytes = Ps2MemoryCard::getFreeBytes();
-        if (freeBytes >= 0 && worldInfo.worldBytes > freeBytes)
-        {
-            isError = true;
+        isError = true;
+        if (freeBytes >= 0)
             statusMessage = "Cannot import: World needs " + formatWorldSize(worldInfo.worldBytes) +
                             ", but Memory Card only has " + formatWorldSize(freeBytes) + " free.";
-            MC_LOG_WARN("worldimport", "Blocked import to mc0: needs %lld, free %lld\n",
-                        (long long)worldInfo.worldBytes, (long long)freeBytes);
-            return;
-        }
+        else
+            statusMessage = "Cannot import: World needs " + formatWorldSize(worldInfo.worldBytes) +
+                            ", which is too large for the PS2 Memory Card (8 MB). Choose USB Drive.";
+        MC_LOG_WARN("worldimport", "Blocked import to mc0: needs %lld, free %lld\n",
+                    (long long)worldInfo.worldBytes, (long long)freeBytes);
+        return;
     }
-#endif
-
+    std::string dataDir = Ps2SaveStorage::rootFor(destination);
+#else
     std::string dataDir;
     if (Minecraft::getMinecraftDir() != nullptr)
         dataDir = Minecraft::getMinecraftDir()->toString();
+#endif
     const std::string savesDir = WorldPackReader::savesDirectory(dataDir);
     const std::string desiredName = worldInfo.levelName.empty() ? worldInfo.name : worldInfo.levelName;
 
@@ -98,6 +155,23 @@ void GuiConfirmWorldImport::actionPerformed(GuiButton *button)
                      worldInfo.fileName.c_str(), statusMessage.c_str());
         return;
     }
+
+#if PLATFORM_PS2
+    if (destination != Ps2SaveStorage::target())
+    {
+        // Switch the save loader before recording the new target: if the
+        // switch fails the game must keep saving to the old device.
+        if (!mc->switchSaveStorage(dataDir))
+        {
+            isError = true;
+            statusMessage = "World imported, but the save storage could not be switched.";
+            MC_LOG_ERROR("worldimport", "Imported to '%s' but could not switch save storage\n",
+                         dataDir.c_str());
+            return;
+        }
+        Ps2SaveStorage::setTarget(destination);
+    }
+#endif
 
     if (mc->sndManager != nullptr)
         mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
@@ -153,18 +227,22 @@ void GuiConfirmWorldImport::drawScreen(int_t mouseX, int_t mouseY, float_t parti
         width / 2, 50, 0xFFFFFF);
 
     bool isMemoryCard = false;
+    bool usingUsb = false;
     std::string destLabel = "Save Storage";
     std::int64_t freeBytes = -1;
 
 #if PLATFORM_PS2
-    if (Ps2SaveStorage::target() == Ps2SaveStorage::Target::MemoryCard)
+    const Ps2SaveStorage::Target destination =
+        useUsbDestination ? Ps2SaveStorage::Target::MassStorage : Ps2SaveStorage::target();
+    if (destination == Ps2SaveStorage::Target::MemoryCard)
     {
         isMemoryCard = true;
         destLabel = "Memory Card (mc0:)";
         freeBytes = Ps2MemoryCard::getFreeBytes();
     }
-    else if (Ps2SaveStorage::target() == Ps2SaveStorage::Target::MassStorage)
+    else if (destination == Ps2SaveStorage::Target::MassStorage)
     {
+        usingUsb = true;
         destLabel = "USB Mass Storage (mass:)";
     }
 #endif
@@ -190,9 +268,12 @@ void GuiConfirmWorldImport::drawScreen(int_t mouseX, int_t mouseY, float_t parti
             drawCenteredString(fontRenderer,
                 SECTION + "eImporting to Memory Card may fail, corrupt, or exhaust storage.",
                 width / 2, 102, 0xFFFF55);
-            drawCenteredString(fontRenderer,
-                SECTION + "bSwitching save storage to USB (mass:) is strongly recommended.",
-                width / 2, 114, 0x55FFFF);
+            std::string hint = "Choose the USB Drive destination above (mass:) to keep this world.";
+#if PLATFORM_PS2
+            if (!ps2_mass_connected())
+                hint = "Connect a USB drive, then reopen Import World to use it.";
+#endif
+            drawCenteredString(fontRenderer, SECTION + "b" + hint, width / 2, 114, 0x55FFFF);
         }
         else
         {
@@ -212,9 +293,19 @@ void GuiConfirmWorldImport::drawScreen(int_t mouseX, int_t mouseY, float_t parti
         drawCenteredString(fontRenderer,
             SECTION + "aStorage device: " + destLabel,
             width / 2, 80, 0x55FF55);
-        drawCenteredString(fontRenderer,
-            SECTION + "7Ensure sufficient free storage is available (~" + neededStr + ").",
-            width / 2, 94, 0x888888);
+#if PLATFORM_PS2
+        const bool tooLargeForCard = usingUsb && worldInfo.worldBytes > MEMORY_CARD_USABLE_BYTES;
+#else
+        const bool tooLargeForCard = false;
+#endif
+        if (tooLargeForCard)
+            drawCenteredString(fontRenderer,
+                SECTION + "eThis world is too large for a Memory Card, so it will be saved to USB.",
+                width / 2, 94, 0xFFFF55);
+        else
+            drawCenteredString(fontRenderer,
+                SECTION + "7Ensure sufficient free storage is available (~" + neededStr + ").",
+                width / 2, 94, 0x888888);
         drawCenteredString(fontRenderer,
             SECTION + "7Existing worlds are never overwritten.",
             width / 2, 108, 0x888888);

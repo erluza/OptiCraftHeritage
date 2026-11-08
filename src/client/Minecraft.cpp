@@ -3244,6 +3244,35 @@ ISaveFormat *Minecraft::getSaveLoader()
     return saveLoader;
 }
 
+bool Minecraft::switchSaveStorage(const std::string &directory)
+{
+    if (directory.empty())
+        return false;
+
+    File *newDir = File::open(directory);
+    if (newDir == nullptr)
+        return false;
+    newDir->mkdirs();
+
+    // Build the replacement before releasing the old one so a failed
+    // allocation cannot leave the game without a save format.
+    ISaveFormat *newSaveLoader = new AnvilSaveConverter(directory);
+    delete saveLoader;
+    saveLoader = newSaveLoader;
+
+    // getMinecraftDir() and every later File::openWorkingDirectory() must see
+    // the new device too; the old File object is only referenced by these two
+    // members (their owners keep directory strings, not the pointer).
+    File *oldDir = minecraftDir;
+    minecraftDir = newDir;
+    mcDataDir = newDir;
+    delete oldDir;
+
+    WorldPackReader::ensureImportDirectories(directory);
+    MC_LOG_INFO("save", "Save storage switched to '%s'\n", directory.c_str());
+    return true;
+}
+
 std::string Minecraft::getDebugLine1() // func_6241_m
 {
     return renderGlobal->getDebugInfoRenders();
