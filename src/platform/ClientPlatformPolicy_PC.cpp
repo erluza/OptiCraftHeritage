@@ -3,6 +3,7 @@
 #include "net/minecraft/src/GameResources.h"
 #include "net/minecraft/src/GameSettings.h"
 #include "pc/CrashHandler.h"
+#include "pc/render/PcRenderBackend.h"
 #include "platform/PlatformConfig.h"
 
 #include <filesystem>
@@ -70,6 +71,8 @@ void releaseWorldEntryAssets(RenderEngine*)
 
 int panoramaSampleGrid()
 {
+    if (pcRenderBackendIsSoftware())
+        return 1;
     return 8;
 }
 

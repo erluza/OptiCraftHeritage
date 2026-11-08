@@ -41,6 +41,9 @@
 #include "platform/RenderAPI.h"
 #include "platform/PlatformTuning.h"
 #include "platform/ClientPlatformPolicy.h"
+#if PLATFORM_PC
+#include "pc/render/PcRenderBackend.h"
+#endif
 #ifdef PS2_PLATFORM
 #include "java/Resource.h"
 #endif
@@ -540,6 +543,18 @@ void GuiMainMenu::rotateAndBlurSkybox(float_t, bool copyFramebuffer)
 
 void GuiMainMenu::renderSkybox(int_t mouseX, int_t mouseY, float_t partialTick)
 {
+#if PLATFORM_PC
+    if (pcRenderBackendIsSoftware())
+    {
+        renderViewport(0, 0, mc->displayWidth, mc->displayHeight);
+        const float_t aspect = mc->displayHeight > 0
+            ? static_cast<float_t>(mc->displayWidth) / static_cast<float_t>(mc->displayHeight)
+            : 1.0f;
+        drawPanorama(mouseX, mouseY, partialTick, aspect);
+        return;
+    }
+#endif
+
     bool canBlur = viewportTexture >= 0;
 
     if (canBlur)

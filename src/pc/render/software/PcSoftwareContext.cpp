@@ -50,8 +50,8 @@ void updateBufferSize()
         if (g_blitTexture != 0)
         {
             glBindTexture(GL_TEXTURE_2D, g_blitTexture);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, g_bufferWidth, g_bufferHeight,
-                         0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, g_bufferWidth, g_bufferHeight,
+                         0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
         }
 #endif
     }
@@ -70,8 +70,8 @@ bool pcSoftwareInitialize(GLFWwindow* window)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, g_bufferWidth, g_bufferHeight,
-                 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, g_bufferWidth, g_bufferHeight,
+                 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
 #endif
 
     return true;
@@ -138,7 +138,7 @@ bool pcSoftwarePresent()
 
     // Reset pipeline state for presentation blit
     glDisable(GL_SCISSOR_TEST);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     glViewport(0, 0, winWidth, winHeight);
 

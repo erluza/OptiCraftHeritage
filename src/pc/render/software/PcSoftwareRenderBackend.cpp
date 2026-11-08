@@ -332,10 +332,10 @@ void renderClear(unsigned int mask)
 
     if (mask & RenderClearMask::Color)
     {
-        const std::uint32_t c = (static_cast<std::uint32_t>(std::clamp(s.clearColor[3] * 255.0f, 0.0f, 255.0f)) << 24) |
-                                (static_cast<std::uint32_t>(std::clamp(s.clearColor[0] * 255.0f, 0.0f, 255.0f)) << 16) |
-                                (static_cast<std::uint32_t>(std::clamp(s.clearColor[1] * 255.0f, 0.0f, 255.0f)) << 8) |
-                                static_cast<std::uint32_t>(std::clamp(s.clearColor[2] * 255.0f, 0.0f, 255.0f));
+        const std::uint32_t ur = static_cast<std::uint32_t>(std::clamp(s.clearColor[0] * 255.0f, 0.0f, 255.0f));
+        const std::uint32_t ug = static_cast<std::uint32_t>(std::clamp(s.clearColor[1] * 255.0f, 0.0f, 255.0f));
+        const std::uint32_t ub = static_cast<std::uint32_t>(std::clamp(s.clearColor[2] * 255.0f, 0.0f, 255.0f));
+        const std::uint32_t c = 0xFF000000u | (ur << 16) | (ug << 8) | ub;
         std::fill(colorBuf.begin(), colorBuf.end(), c);
     }
     if (mask & RenderClearMask::Depth)
