@@ -171,7 +171,7 @@ int main(int argc, char *argv[])
 	pcRenderBackendSetRequested(requestedBackend);
 	lwjgl::GLContext::setRequestedSamples(loadOptiFineAaLevel());
 	lwjgl::GLContext::instantiate();
-#if PLATFORM_PC_LEGACY
+#if PLATFORM_PC
 	Tessellator::convertQuadsToTriangles = !pcRenderBackendIsDirect3D9();
 #endif
 

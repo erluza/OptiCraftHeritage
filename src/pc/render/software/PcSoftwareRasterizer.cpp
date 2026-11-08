@@ -179,132 +179,139 @@ void pcSoftwareDrawTriangle(const PcSoftwareVertex& v0, const PcSoftwareVertex& 
     if (minX > maxX || minY > maxY)
         return;
 
-    // Helper lambda for plane derivatives: dq/dx and dq/dy
-    auto setupDerivatives = [&](float q0, float q1, float q2, float& dq_dx, float& dq_dy)
-    {
-        dq_dx = ((q1 - q0) * (v2.sy - v0.sy) - (q2 - q0) * (v1.sy - v0.sy)) * invArea;
-        dq_dy = ((q2 - q0) * (v1.sx - v0.sx) - (q1 - q0) * (v2.sx - v0.sx)) * invArea;
-    };
-
-    float dInvW_dx, dInvW_dy;
-    setupDerivatives(v0.invW, v1.invW, v2.invW, dInvW_dx, dInvW_dy);
-
-    float dSz_dx, dSz_dy;
-    setupDerivatives(v0.sz, v1.sz, v2.sz, dSz_dx, dSz_dy);
-
-    float dU0_dx = 0.0f, dU0_dy = 0.0f, dV0_dx = 0.0f, dV0_dy = 0.0f;
-    if (state.textureEnabled[0])
-    {
-        setupDerivatives(v0.u0 * v0.invW, v1.u0 * v1.invW, v2.u0 * v2.invW, dU0_dx, dU0_dy);
-        setupDerivatives(v0.v0 * v0.invW, v1.v0 * v1.invW, v2.v0 * v2.invW, dV0_dx, dV0_dy);
-    }
-
-    float dU1_dx = 0.0f, dU1_dy = 0.0f, dV1_dx = 0.0f, dV1_dy = 0.0f;
-    if (state.textureEnabled[1])
-    {
-        setupDerivatives(v0.u1 * v0.invW, v1.u1 * v1.invW, v2.u1 * v2.invW, dU1_dx, dU1_dy);
-        setupDerivatives(v0.v1 * v0.invW, v1.v1 * v1.invW, v2.v1 * v2.invW, dV1_dx, dV1_dy);
-    }
-
-    float dR_dx, dR_dy, dG_dx, dG_dy, dB_dx, dB_dy, dA_dx, dA_dy;
-    setupDerivatives(v0.r * v0.invW, v1.r * v1.invW, v2.r * v2.invW, dR_dx, dR_dy);
-    setupDerivatives(v0.g * v0.invW, v1.g * v1.invW, v2.g * v2.invW, dG_dx, dG_dy);
-    setupDerivatives(v0.b * v0.invW, v1.b * v1.invW, v2.b * v2.invW, dB_dx, dB_dy);
-    setupDerivatives(v0.a * v0.invW, v1.a * v1.invW, v2.a * v2.invW, dA_dx, dA_dy);
-
-    const float de0_dx = v2.sy - v1.sy;
-    const float de1_dx = v0.sy - v2.sy;
-    const float de2_dx = v1.sy - v0.sy;
-
-    const float de0_dy = -(v2.sx - v1.sx);
-    const float de1_dy = -(v0.sx - v2.sx);
-    const float de2_dy = -(v1.sx - v0.sx);
+    const float dw0_dx = (v1.sy - v2.sy) * invArea;
+    const float dw0_dy = (v2.sx - v1.sx) * invArea;
+    const float dw1_dx = (v2.sy - v0.sy) * invArea;
+    const float dw1_dy = (v0.sx - v2.sx) * invArea;
+    const float dw2_dx = (v0.sy - v1.sy) * invArea;
+    const float dw2_dy = (v1.sx - v0.sx) * invArea;
 
     const float startX = minX + 0.5f;
     const float startY = minY + 0.5f;
 
-    float rowE0 = (startX - v1.sx) * (v2.sy - v1.sy) - (startY - v1.sy) * (v2.sx - v1.sx);
-    float rowE1 = (startX - v2.sx) * (v0.sy - v2.sy) - (startY - v2.sy) * (v0.sx - v2.sx);
-    float rowE2 = (startX - v0.sx) * (v1.sy - v0.sy) - (startY - v0.sy) * (v1.sx - v0.sx);
+    float rowW0 = ((startX - v1.sx) * (v1.sy - v2.sy) - (startY - v1.sy) * (v1.sx - v2.sx)) * invArea;
+    float rowW1 = ((startX - v2.sx) * (v2.sy - v0.sy) - (startY - v2.sy) * (v2.sx - v0.sx)) * invArea;
+    float rowW2 = ((startX - v0.sx) * (v0.sy - v1.sy) - (startY - v0.sy) * (v0.sx - v1.sx)) * invArea;
 
-    const float dx = startX - v0.sx;
-    const float dy = startY - v0.sy;
+    // Pre-multiply attributes by invW for perspective-correct interpolation
+    const float pR_0 = v0.r * v0.invW, pR_1 = v1.r * v1.invW, pR_2 = v2.r * v2.invW;
+    const float pG_0 = v0.g * v0.invW, pG_1 = v1.g * v1.invW, pG_2 = v2.g * v2.invW;
+    const float pB_0 = v0.b * v0.invW, pB_1 = v1.b * v1.invW, pB_2 = v2.b * v2.invW;
+    const float pA_0 = v0.a * v0.invW, pA_1 = v1.a * v1.invW, pA_2 = v2.a * v2.invW;
 
-    float rowInvW = v0.invW + dx * dInvW_dx + dy * dInvW_dy;
-    float rowSz   = v0.sz   + dx * dSz_dx   + dy * dSz_dy;
-    float rowU0   = (v0.u0 * v0.invW) + dx * dU0_dx + dy * dU0_dy;
-    float rowV0   = (v0.v0 * v0.invW) + dx * dV0_dx + dy * dV0_dy;
-    float rowU1   = (v0.u1 * v0.invW) + dx * dU1_dx + dy * dU1_dy;
-    float rowV1   = (v0.v1 * v0.invW) + dx * dV1_dx + dy * dV1_dy;
-    float rowR    = (v0.r  * v0.invW) + dx * dR_dx  + dy * dR_dy;
-    float rowG    = (v0.g  * v0.invW) + dx * dG_dx  + dy * dG_dy;
-    float rowB    = (v0.b  * v0.invW) + dx * dB_dx  + dy * dB_dy;
-    float rowA    = (v0.a  * v0.invW) + dx * dA_dx  + dy * dA_dy;
+    const float pU0_0 = v0.u0 * v0.invW, pU0_1 = v1.u0 * v1.invW, pU0_2 = v2.u0 * v2.invW;
+    const float pV0_0 = v0.v0 * v0.invW, pV0_1 = v1.v0 * v1.invW, pV0_2 = v2.v0 * v2.invW;
 
-    const bool tex0 = state.textureEnabled[0];
-    const bool tex1 = state.textureEnabled[1];
+    const float pU1_0 = v0.u1 * v0.invW, pU1_1 = v1.u1 * v1.invW, pU1_2 = v2.u1 * v2.invW;
+    const float pV1_0 = v0.v1 * v0.invW, pV1_1 = v1.v1 * v1.invW, pV1_2 = v2.v1 * v2.invW;
+
+    // Cache texture pointers once per triangle
+    const PcSoftwareTextureRecord* texRec0 = nullptr;
+    if (state.textureEnabled[0])
+    {
+        texRec0 = pcSoftwareGetTextureRecord(pcSoftwareGetBoundTexture(0));
+        if (texRec0 != nullptr && (texRec0->pixels.empty() || texRec0->width <= 0 || texRec0->height <= 0))
+            texRec0 = nullptr;
+    }
+
+    const PcSoftwareTextureRecord* texRec1 = nullptr;
+    if (state.textureEnabled[1])
+    {
+        texRec1 = pcSoftwareGetTextureRecord(pcSoftwareGetBoundTexture(1));
+        if (texRec1 != nullptr && (texRec1->pixels.empty() || texRec1->width <= 0 || texRec1->height <= 0))
+            texRec1 = nullptr;
+    }
+
     const bool depthTest = state.depthTestEnabled;
     const bool depthMask = state.depthMaskEnabled;
     const bool alphaTest = state.alphaTestEnabled;
     const bool blend = state.blendEnabled;
     const bool fog = state.fogEnabled;
 
+    constexpr float edgeTolerance = -0.0001f;
+
     for (int y = minY; y <= maxY; ++y)
     {
-        float e0 = rowE0;
-        float e1 = rowE1;
-        float e2 = rowE2;
-
-        float curInvW = rowInvW;
-        float curSz   = rowSz;
-        float curU0   = rowU0;
-        float curV0   = rowV0;
-        float curU1   = rowU1;
-        float curV1   = rowV1;
-        float curR    = rowR;
-        float curG    = rowG;
-        float curB    = rowB;
-        float curA    = rowA;
-
+        float w0 = rowW0;
+        float w1 = rowW1;
+        float w2 = rowW2;
         const std::size_t rowOffset = static_cast<std::size_t>(y) * fbW;
 
         for (int x = minX; x <= maxX; ++x)
         {
-            const bool inside = (area > 0.0f) ? (e0 >= 0.0f && e1 >= 0.0f && e2 >= 0.0f)
-                                              : (e0 <= 0.0f && e1 <= 0.0f && e2 <= 0.0f);
-            if (inside)
+            if (w0 >= edgeTolerance && w1 >= edgeTolerance && w2 >= edgeTolerance)
             {
                 const std::size_t idx = rowOffset + x;
+                float sz = w0 * v0.sz + w1 * v1.sz + w2 * v2.sz;
+                if (state.polygonOffsetEnabled)
+                    sz = std::clamp(sz + state.polygonOffsetUnits * 0.00005f, 0.0f, 1.0f);
 
                 // 1. Depth test
-                if (!depthTest || depthPass(state.depthFunc, curSz, depthBuf[idx]))
+                if (!depthTest || depthPass(state.depthFunc, sz, depthBuf[idx]))
                 {
                     // 2. Perspective recovery
+                    const float curInvW = w0 * v0.invW + w1 * v1.invW + w2 * v2.invW;
                     const float w = (curInvW != 0.0f) ? (1.0f / curInvW) : 1.0f;
-                    float r = curR * w;
-                    float g = curG * w;
-                    float b = curB * w;
-                    float a = curA * w;
+                    float r = (w0 * pR_0 + w1 * pR_1 + w2 * pR_2) * w;
+                    float g = (w0 * pG_0 + w1 * pG_1 + w2 * pG_2) * w;
+                    float b = (w0 * pB_0 + w1 * pB_1 + w2 * pB_2) * w;
+                    float a = (w0 * pA_0 + w1 * pA_1 + w2 * pA_2) * w;
 
                     // 3. Texture Unit 0
-                    if (tex0)
+                    if (texRec0 != nullptr)
                     {
-                        float tr, tg, tb, ta;
-                        pcSoftwareSampleTexture(0, curU0 * w, curV0 * w, tr, tg, tb, ta);
-                        r *= tr;
-                        g *= tg;
-                        b *= tb;
-                        a *= ta;
+                        float u = (w0 * pU0_0 + w1 * pU0_1 + w2 * pU0_2) * w;
+                        float v = (w0 * pV0_0 + w1 * pV0_1 + w2 * pV0_2) * w;
+                        if (texRec0->clamp)
+                        {
+                            u = std::clamp(u, 0.0f, 1.0f);
+                            v = std::clamp(v, 0.0f, 1.0f);
+                        }
+                        else
+                        {
+                            u = u - std::floor(u);
+                            v = v - std::floor(v);
+                            if (u < 0.0f) u += 1.0f;
+                            if (v < 0.0f) v += 1.0f;
+                        }
+                        int px = static_cast<int>(u * texRec0->width);
+                        int py = static_cast<int>(v * texRec0->height);
+                        if (px < 0) px = 0; else if (px >= texRec0->width) px = texRec0->width - 1;
+                        if (py < 0) py = 0; else if (py >= texRec0->height) py = texRec0->height - 1;
+
+                        const std::uint32_t val = texRec0->pixels[static_cast<std::size_t>(py) * texRec0->width + px];
+                        r *= static_cast<float>((val >> 16) & 0xFF) * (1.0f / 255.0f);
+                        g *= static_cast<float>((val >> 8) & 0xFF) * (1.0f / 255.0f);
+                        b *= static_cast<float>(val & 0xFF) * (1.0f / 255.0f);
+                        a *= static_cast<float>((val >> 24) & 0xFF) * (1.0f / 255.0f);
                     }
 
                     // 4. Texture Unit 1 (Lightmap)
-                    if (tex1)
+                    if (texRec1 != nullptr)
                     {
-                        float lr, lg, lb, la;
-                        pcSoftwareSampleTexture(1, curU1 * w, curV1 * w, lr, lg, lb, la);
-                        r *= lr;
-                        g *= lg;
-                        b *= lb;
+                        float u = (w0 * pU1_0 + w1 * pU1_1 + w2 * pU1_2) * w;
+                        float v = (w0 * pV1_0 + w1 * pV1_1 + w2 * pV1_2) * w;
+                        if (texRec1->clamp)
+                        {
+                            u = std::clamp(u, 0.0f, 1.0f);
+                            v = std::clamp(v, 0.0f, 1.0f);
+                        }
+                        else
+                        {
+                            u = u - std::floor(u);
+                            v = v - std::floor(v);
+                            if (u < 0.0f) u += 1.0f;
+                            if (v < 0.0f) v += 1.0f;
+                        }
+                        int px = static_cast<int>(u * texRec1->width);
+                        int py = static_cast<int>(v * texRec1->height);
+                        if (px < 0) px = 0; else if (px >= texRec1->width) px = texRec1->width - 1;
+                        if (py < 0) py = 0; else if (py >= texRec1->height) py = texRec1->height - 1;
+
+                        const std::uint32_t val = texRec1->pixels[static_cast<std::size_t>(py) * texRec1->width + px];
+                        r *= static_cast<float>((val >> 16) & 0xFF) * (1.0f / 255.0f);
+                        g *= static_cast<float>((val >> 8) & 0xFF) * (1.0f / 255.0f);
+                        b *= static_cast<float>(val & 0xFF) * (1.0f / 255.0f);
                     }
 
                     // 5. Alpha test
@@ -312,7 +319,7 @@ void pcSoftwareDrawTriangle(const PcSoftwareVertex& v0, const PcSoftwareVertex& 
                     {
                         // 6. Fog
                         if (fog)
-                            applyFog(state, curSz, r, g, b);
+                            applyFog(state, sz, r, g, b);
 
                         // 7. Blending
                         if (blend)
@@ -342,7 +349,7 @@ void pcSoftwareDrawTriangle(const PcSoftwareVertex& v0, const PcSoftwareVertex& 
 
                         // 9. Write Depth
                         if (depthMask)
-                            depthBuf[idx] = curSz;
+                            depthBuf[idx] = sz;
 
                         if (state.activeOcclusionQuery > 0)
                             pcSoftwareState().occlusionSamples++;
@@ -350,36 +357,14 @@ void pcSoftwareDrawTriangle(const PcSoftwareVertex& v0, const PcSoftwareVertex& 
                 }
             }
 
-            e0 += de0_dx;
-            e1 += de1_dx;
-            e2 += de2_dx;
-
-            curInvW += dInvW_dx;
-            curSz   += dSz_dx;
-            curU0   += dU0_dx;
-            curV0   += dV0_dx;
-            curU1   += dU1_dx;
-            curV1   += dV1_dx;
-            curR    += dR_dx;
-            curG    += dG_dx;
-            curB    += dB_dx;
-            curA    += dA_dx;
+            w0 += dw0_dx;
+            w1 += dw1_dx;
+            w2 += dw2_dx;
         }
 
-        rowE0 += de0_dy;
-        rowE1 += de1_dy;
-        rowE2 += de2_dy;
-
-        rowInvW += dInvW_dy;
-        rowSz   += dSz_dy;
-        rowU0   += dU0_dy;
-        rowV0   += dV0_dy;
-        rowU1   += dU1_dy;
-        rowV1   += dV1_dy;
-        rowR    += dR_dy;
-        rowG    += dG_dy;
-        rowB    += dB_dy;
-        rowA    += dA_dy;
+        rowW0 += dw0_dy;
+        rowW1 += dw1_dy;
+        rowW2 += dw2_dy;
     }
 }
 

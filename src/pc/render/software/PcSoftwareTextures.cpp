@@ -7,11 +7,19 @@
 #include <cstring>
 #include <unordered_map>
 
+#include "pc/render/software/PcSoftwareInternal.h"
+
 namespace
 {
 std::unordered_map<int, PcSoftwareTextureRecord> g_textures;
 int g_nextTextureId = 1;
 int g_boundTextures[2] = {0, 0};
+
+inline int getActiveBoundTextureId()
+{
+    const int unit = pcSoftwareState().activeTextureUnit;
+    return (unit >= 0 && unit < 2) ? g_boundTextures[unit] : g_boundTextures[0];
+}
 }
 
 void pcSoftwareGenerateTextures(int count, int* textures)
@@ -68,7 +76,7 @@ PcSoftwareTextureRecord* pcSoftwareGetTextureRecord(int texture)
 void pcSoftwareTextureImageRgba(int level, int width, int height, const void* pixels)
 {
     (void)level;
-    const int currentId = g_boundTextures[0];
+    const int currentId = getActiveBoundTextureId();
     if (currentId <= 0 || width <= 0 || height <= 0)
         return;
 
@@ -99,7 +107,7 @@ void pcSoftwareTextureImageRgba(int level, int width, int height, const void* pi
 void pcSoftwareTextureSubImageRgba(int level, int x, int y, int width, int height, const void* pixels)
 {
     (void)level;
-    const int currentId = g_boundTextures[0];
+    const int currentId = getActiveBoundTextureId();
     if (currentId <= 0 || pixels == nullptr || width <= 0 || height <= 0)
         return;
 
@@ -138,7 +146,7 @@ void pcSoftwareTextureSubImageRgba(int level, int x, int y, int width, int heigh
 void pcSoftwareTextureParameters(bool blur, bool mipmaps, bool clamp)
 {
     (void)mipmaps;
-    const int currentId = g_boundTextures[0];
+    const int currentId = getActiveBoundTextureId();
     auto it = g_textures.find(currentId);
     if (it != g_textures.end())
     {

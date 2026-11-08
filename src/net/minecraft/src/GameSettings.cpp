@@ -735,7 +735,7 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
         PcRenderBackendType next = PcRenderBackendType::OpenGL;
         if (current == PcRenderBackendType::OpenGL)
         {
-#if PLATFORM_PC_LEGACY && defined(MC_WIN32)
+#if defined(MC_WIN32)
             next = PcRenderBackendType::Direct3D9;
 #else
             next = PcRenderBackendType::Software;

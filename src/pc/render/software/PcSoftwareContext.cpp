@@ -51,7 +51,7 @@ void updateBufferSize()
         {
             glBindTexture(GL_TEXTURE_2D, g_blitTexture);
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, g_bufferWidth, g_bufferHeight,
-                         0, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
+                         0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         }
 #endif
     }
@@ -71,7 +71,7 @@ bool pcSoftwareInitialize(GLFWwindow* window)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, g_bufferWidth, g_bufferHeight,
-                 0, GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
+                 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
 #endif
 
     return true;
@@ -118,6 +118,7 @@ bool pcSoftwarePresent()
     bmi.bmiHeader.biBitCount = 32;
     bmi.bmiHeader.biCompression = BI_RGB;
 
+    SetStretchBltMode(hdc, COLORONCOLOR);
     StretchDIBits(hdc,
                   0, 0, winWidth, winHeight,
                   0, 0, g_bufferWidth, g_bufferHeight,
@@ -129,6 +130,18 @@ bool pcSoftwarePresent()
     ReleaseDC(hwnd, hdc);
     return true;
 #else
+    int winWidth = 0;
+    int winHeight = 0;
+    glfwGetFramebufferSize(g_window, &winWidth, &winHeight);
+    if (winWidth <= 0) winWidth = g_bufferWidth;
+    if (winHeight <= 0) winHeight = g_bufferHeight;
+
+    // Reset pipeline state for presentation blit
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glViewport(0, 0, winWidth, winHeight);
+
     glBindTexture(GL_TEXTURE_2D, g_blitTexture);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, g_bufferWidth, g_bufferHeight,
                     GL_BGRA, GL_UNSIGNED_BYTE, g_colorBuffer.data());
