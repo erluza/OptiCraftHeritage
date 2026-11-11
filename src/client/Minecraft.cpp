@@ -303,8 +303,6 @@ Minecraft::Minecraft(int_t width, int_t height, bool flag) :
     timer(nullptr),
     downloadResourcesThread(nullptr),
     timerHackThread(nullptr),
-    leftClickCounter(0),
-    rightClickDelayTimer(0),
     tempDisplayWidth(width),
     tempDisplayHeight(height),
     mcDataDir(nullptr),
@@ -319,6 +317,8 @@ Minecraft::Minecraft(int_t width, int_t height, bool flag) :
     mouseTicksRan(0),
     systemTime(System::currentTimeMillis()),
     joinPlayerCounter(0)
+    // leftClickCounter / rightClickDelayTimer are per-player arrays with default
+    // member initializers ({0, 0}); do not initialize them here again.
 {
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " ctor: static init begin\n");
     Material::initialize();
@@ -835,7 +835,7 @@ void Minecraft::setIngameFocus()
     inGameHasFocus = true;
     mouseHelper->grabMouseCursor();
     displayGuiScreen(nullptr);
-    leftClickCounter  = 10000;
+    leftClickCounter[0]  = 10000;
     mouseTicksRan     = ticksRan + 10000;
 }
 
@@ -1611,9 +1611,13 @@ void Minecraft::resetPlayerCursor(int playerIndex, float defaultX, float default
 
 void Minecraft::clickMouse(int_t i, bool flag)
 {
+    // Split-screen shares one Minecraft/playerController, so each player tracks
+    // their own click cooldown. thePlayer is temporarily swapped to thePlayer2
+    // while Player 2's input is processed in Ps2SplitScreen::tick.
+    const int_t pIdx = (thePlayer == thePlayer2) ? 1 : 0;
     if (!flag)
-        leftClickCounter = 0;
-    if (i == 0 && leftClickCounter > 0)
+        leftClickCounter[pIdx] = 0;
+    if (i == 0 && leftClickCounter[pIdx] > 0)
         return;
 
     if (flag && objectMouseOver != nullptr &&
@@ -1637,18 +1641,19 @@ void Minecraft::clickMouse(int_t i, bool flag)
 
 void Minecraft::clickMouse(int_t i)
 {
-    if (i == 0 && leftClickCounter > 0)
+    const int_t pIdx = (thePlayer == thePlayer2) ? 1 : 0;
+    if (i == 0 && leftClickCounter[pIdx] > 0)
         return;
     if (i == 0)
         thePlayer->swingItem();
     if (i == 1)
-        rightClickDelayTimer = 4;
+        rightClickDelayTimer[pIdx] = 4;
 
     bool flag = true;
     if (objectMouseOver == nullptr)
     {
         if (i == 0 && playerController->isNotCreative())
-            leftClickCounter = 10;
+            leftClickCounter[pIdx] = 10;
     }
     else if (objectMouseOver->typeOfHit == EnumMovingObjectType::ENTITY)
     {
@@ -1820,8 +1825,10 @@ void Minecraft::startCheckHasPaidThread()
 
 void Minecraft::runTick()
 {
-    if (rightClickDelayTimer > 0)
-        --rightClickDelayTimer;
+    if (rightClickDelayTimer[0] > 0)
+        --rightClickDelayTimer[0];
+    if (rightClickDelayTimer[1] > 0)
+        --rightClickDelayTimer[1];
 
     ModManager::getInstance().onTick();
 
@@ -1997,7 +2004,7 @@ void Minecraft::runTick()
 
     if (currentScreen != nullptr)
     {
-        leftClickCounter = 10000;
+        leftClickCounter[0] = 10000;
         mouseTicksRan    = ticksRan + 10000;
     }
 
@@ -2109,8 +2116,10 @@ void Minecraft::runTick()
             }
         }
 
-        if (leftClickCounter > 0)
-            --leftClickCounter;
+        if (leftClickCounter[0] > 0)
+            --leftClickCounter[0];
+        if (leftClickCounter[1] > 0)
+            --leftClickCounter[1];
 
         while (lwjgl::Keyboard::next())
         {
@@ -2261,7 +2270,7 @@ void Minecraft::runTick()
             if (!gameSettings->keyBindUseItem->pressed)
             {
                 playerController->onStoppedUsingItem(thePlayer);
-                rightClickDelayTimer = 4;
+                rightClickDelayTimer[0] = 4;
             }
 
             while (gameSettings->keyBindAttack->isPressed()) {}
@@ -2287,7 +2296,7 @@ void Minecraft::runTick()
             }
         }
 
-        if (gameSettings->keyBindUseItem->pressed && rightClickDelayTimer == 0 && !thePlayer->isUsingItem() && !isPlayerScreenActive(0))
+        if (gameSettings->keyBindUseItem->pressed && rightClickDelayTimer[0] == 0 && !thePlayer->isUsingItem() && !isPlayerScreenActive(0))
             clickMouse(1);
 
         clickMouse(0, currentScreen == nullptr && !isPlayerScreenActive(0) && !thePlayer->isUsingItem() && gameSettings->keyBindAttack->pressed && inGameHasFocus);

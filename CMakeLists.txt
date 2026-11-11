@@ -195,6 +195,11 @@ add_subdirectory(external/zlib EXCLUDE_FROM_ALL)
 # tests/examples/install rules.
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
+# SDL3 is gamepad-input only here (SDL_INIT_GAMEPAD); it never opens a
+# Wayland display, so disable its Wayland backend. Keeps SDL3 from emitting
+# the same wp_fractional_scale_manager_v1_interface symbols GLFW already
+# provides, which otherwise collide at static link time.
+set(SDL_WAYLAND OFF CACHE BOOL "" FORCE)
 set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)

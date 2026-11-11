@@ -33,10 +33,12 @@ std::vector<uint8_t> makeSection189(int id, int meta, uint8_t light, uint8_t sky
 {
 	std::vector<uint8_t> out;
 	const uint16_t v = static_cast<uint16_t>((id << 4) | meta);
+	// 1.8 section block states are little-endian (id = v >> 4, meta = v & 0xF),
+	// matching convertChunkSections' reader.
 	for (int i = 0; i < 4096; i++)
 	{
-		out.push_back(static_cast<uint8_t>(v >> 8));
 		out.push_back(static_cast<uint8_t>(v & 0xFF));
+		out.push_back(static_cast<uint8_t>(v >> 8));
 	}
 	out.insert(out.end(), 2048, light);
 	out.insert(out.end(), 2048, sky);
@@ -228,12 +230,11 @@ int main()
 		chunk.raw(data);
 		T::ClientboundOut out;
 		T::translateClientbound(s, T::kChunkData, chunk.b.data(), chunk.b.size(), out);
-		check(out.packets.size() == 1 && out.packets[0].id == T::kNPreChunk && out.hasChunk,
-		      "chunk -> prechunk + converted");
-		check(out.chunk.primary == 1 && out.chunk.raw.size() == 4096 + 2048 + 2048 + 2048 &&
-		      out.chunk.biome.size() == 256,
+		check(out.chunks.size() == 1, "chunk -> converted column");
+		check(out.chunks[0].primary == 1 && out.chunks[0].raw.size() == 4096 + 2048 + 2048 + 2048 &&
+		      out.chunks[0].biome.size() == 256,
 		      "chunk raw sizes");
-		check(out.chunk.raw[0] == 1, "chunk raw content");
+		check(out.chunks[0].raw[0] == 1, "chunk raw content");
 	}
 	{
 		T::Session189 s;

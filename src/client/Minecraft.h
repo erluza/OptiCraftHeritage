@@ -264,8 +264,13 @@ private:
     Timer *timer;
     ThreadDownloadResources *downloadResourcesThread;
     ThreadSleepForever *timerHackThread;
-    int_t leftClickCounter;
-    int_t rightClickDelayTimer;
+    // Per-player action cooldowns. Split-screen shares a single Minecraft instance
+    // (and therefore a single playerController), but each player must track their
+    // own "click cooldown" / "use-item delay"; otherwise Player 1 clicking air or
+    // using an item would block Player 2's attacks and block placement for up to
+    // ten ticks -- the "P2 can't break blocks / use items" split-screen bug.
+    int_t leftClickCounter[2] = {0, 0};
+    int_t rightClickDelayTimer[2] = {0, 0};
     int_t tempDisplayWidth;
     int_t tempDisplayHeight;
     File *mcDataDir;
