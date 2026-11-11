@@ -104,6 +104,7 @@
 #include "net/minecraft/src/MovementInputFromOptions.h"
 #include "net/minecraft/src/MovingObjectPosition.h"
 #include "client/Ps2SplitScreen.h"
+#include "client/WiiSplitScreen.h"
 #if defined(PS2_PLATFORM)
 #include "ps2/input/Ps2InputMapper.h"
 #endif
@@ -2306,6 +2307,9 @@ void Minecraft::runTick()
 #if defined(PS2_PLATFORM)
     Ps2SplitScreen::tick(this);
 #endif
+#if defined(WII_PLATFORM)
+    WiiSplitScreen::tick(this);
+#endif
 
     if (theWorld != nullptr)
     {
@@ -2344,6 +2348,9 @@ void Minecraft::runTick()
             ClientProfiler::tickPhase("entities", System::nanoTime() - clientPhaseStartNs);
 #if defined(PS2_PLATFORM)
             Ps2SplitScreen::postTick(this);
+#endif
+#if defined(WII_PLATFORM)
+            WiiSplitScreen::postTick(this);
 #endif
         }
         if (!isGamePaused || isMultiplayerWorld())

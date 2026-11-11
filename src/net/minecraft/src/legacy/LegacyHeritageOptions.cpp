@@ -71,7 +71,7 @@ void LegacyHeritageOptions::initGui()
         settings->getKeyBinding(EnumOptions::ASPECT_RATIO)));
 #endif
 
-#if PLATFORM_PS2
+#if PLATFORM_PS2 || PLATFORM_WII
     controlList.push_back(new LegacyGuiButton(BUTTON_SPLITSCREEN_LAYOUT, leftX, legacyLayout.rowY(3), colW, h,
         settings->getKeyBinding(EnumOptions::SPLITSCREEN_LAYOUT)));
 #endif

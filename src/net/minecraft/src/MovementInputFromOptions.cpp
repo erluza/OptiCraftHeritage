@@ -28,6 +28,61 @@ float clampMovement(float value)
     if (value > 1.0f) return 1.0f;
     return value;
 }
+
+#ifdef WII_PLATFORM
+#include <gccore.h>
+#include <wiiuse/wpad.h>
+
+// Reads the left-stick of the Nunchuk or Classic Controller attached to the
+// second Wii Remote (WPAD_CHAN_1), mirroring WiiRemote::readJoystick().
+static bool readWiiPad2Stick(u32 expType, const WPADData &wd, float &outX, float &outY)
+{
+    outX = 0.0f;
+    outY = 0.0f;
+    const joystick_t *js = nullptr;
+    if (expType == WPAD_EXP_NUNCHUK)
+        js = &wd.exp.nunchuk.js;
+    else if (expType == WPAD_EXP_CLASSIC)
+        js = &wd.exp.classic.ljs;
+    if (js == nullptr)
+        return false;
+
+    const float magnitude = js->mag > 1.0f ? 1.0f : js->mag;
+    if (magnitude > 0.0f && std::isfinite(magnitude) && std::isfinite(js->ang))
+    {
+        const float radians = js->ang * 0.017453292519943295f;
+        outX = std::sin(radians) * magnitude;
+        outY = std::cos(radians) * magnitude;
+        return true;
+    }
+
+    const int centerX = js->center.x;
+    const int centerY = js->center.y;
+    if (centerX == 0 && centerY == 0)
+        return false;
+
+    const float rangeX = js->max.x > js->min.x ? (js->max.x - js->min.x) * 0.5f : 100.0f;
+    const float rangeY = js->max.y > js->min.y ? (js->max.y - js->min.y) * 0.5f : 100.0f;
+
+    outX = (static_cast<float>(js->pos.x) - static_cast<float>(centerX)) / rangeX;
+    outY = (static_cast<float>(js->pos.y) - static_cast<float>(centerY)) / rangeY;
+
+    if (outX > 1.0f) outX = 1.0f; else if (outX < -1.0f) outX = -1.0f;
+    if (outY > 1.0f) outY = 1.0f; else if (outY < -1.0f) outY = -1.0f;
+    return true;
+}
+
+static float applyStickDeadzone(float value, float deadzone)
+{
+    if (value > -deadzone && value < deadzone)
+        return 0.0f;
+    const float sign = value < 0.0f ? -1.0f : 1.0f;
+    float output = sign * ((std::fabs(value) - deadzone) / (1.0f - deadzone));
+    if (output > 1.0f) output = 1.0f;
+    if (output < -1.0f) output = -1.0f;
+    return output;
+}
+#endif // WII_PLATFORM
 }
 
 MovementInputFromOptions::MovementInputFromOptions(GameSettings *gamesettings, int port)
@@ -86,6 +141,42 @@ void MovementInputFromOptions::updatePlayerMoveState(EntityPlayer *entityplayer)
         {
             jump = false;
             sneak = false;
+        }
+#elif defined(WII_PLATFORM)
+        {
+            WPADData *wd2 = WPAD_Data(WPAD_CHAN_1);
+            u32 expType = WPAD_EXP_NONE;
+            bool connected = false;
+            if (wd2 != nullptr)
+            {
+                if (WPAD_Probe(WPAD_CHAN_1, &expType) != WPAD_ERR_NONE)
+                    expType = WPAD_EXP_NONE;
+                if (expType == WPAD_EXP_NONE)
+                    expType = (u32)wd2->exp.type;
+                connected = (wd2->err == WPAD_ERR_NONE);
+            }
+            if (connected && !(minecraft != nullptr && minecraft->isPlayerScreenActive(1)))
+            {
+                float stickX = 0.0f, stickY = 0.0f;
+                if (readWiiPad2Stick(expType, *wd2, stickX, stickY))
+                {
+                    // Match WiiRemote's proven convention for P1: stickY > 0
+                    // moves forward, stickX > 0 moves right (positive strafe-left
+                    // is Minecraft's left, hence the negation on X only).
+                    moveStrafe += -stickX * 1.0f;
+                    moveForward += stickY * 1.0f;
+                    moveStrafe = clampMovement(moveStrafe);
+                    moveForward = clampMovement(moveForward);
+                }
+                // Nunchuk C = jump, Nunchuk Z = sneak (bare Wii Remote has neither).
+                jump = (wd2->btns_h & WPAD_NUNCHUK_BUTTON_C) != 0;
+                sneak = (wd2->btns_h & WPAD_NUNCHUK_BUTTON_Z) != 0;
+            }
+            else
+            {
+                jump = false;
+                sneak = false;
+            }
         }
 #else
         jump = false;

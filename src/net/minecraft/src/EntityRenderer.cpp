@@ -1027,7 +1027,7 @@ void EntityRenderer::setupCameraTransform(float partialTicks, int anaglyphPass)
     double projectionAspect = ConsoleAspectRatio::getProjectionAspect(
         mc->displayWidth, mc->displayHeight, mc->gameSettings->widescreen);
 #endif
-#if defined(PS2_PLATFORM)
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
     if (mc->isSplitScreenActive() && mc->thePlayer2 != nullptr)
     {
         const bool verticalSplit = mc->gameSettings != nullptr && mc->gameSettings->splitscreenVertical;
