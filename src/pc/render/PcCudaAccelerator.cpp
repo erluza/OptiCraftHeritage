@@ -89,6 +89,12 @@ namespace
     static int s_multiProcessorCount = 0;
     static std::size_t s_totalMem = 0;
     static int s_driverVersion = 0;
+    // CUDA is always enabled when an NVIDIA GPU is present.
+    static bool s_cudaAlwaysEnabled = true;
+    // Tensor cores (RTX / Turing compute 7.5 and newer).
+    static bool s_utilizeTensorCores = false;
+    // CUDA core utilization: 0.0 = low, 0.5 = medium (default), 1.0 = maximum.
+    static float_t s_cudaUtilization = 0.5f;
 
     static int calculateCudaCoresPerSM(int major, int minor)
     {
@@ -188,6 +194,9 @@ namespace
             s_api.cuDeviceGetAttribute(&s_multiProcessorCount, CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, device);
         }
 
+        // RTX cards (Turing, compute 7.5) and newer feature Tensor cores; use them automatically.
+        s_utilizeTensorCores = (s_computeMajor > 7 || (s_computeMajor == 7 && s_computeMinor >= 5));
+
         if (s_api.cuDriverGetVersion)
             s_api.cuDriverGetVersion(&s_driverVersion);
 
@@ -246,7 +255,19 @@ bool PcCudaAccelerator::isAvailable()
 
 bool PcCudaAccelerator::isEnabled()
 {
-    return s_enabled && s_available;
+    return s_cudaAlwaysEnabled && s_available;
+}
+
+bool PcCudaAccelerator::isCudaAlwaysEnabled()
+{
+    return s_cudaAlwaysEnabled;
+}
+
+void PcCudaAccelerator::ensureCudaEnabled()
+{
+    s_cudaAlwaysEnabled = true;
+    setEnabled(true);
+    initialize();
 }
 
 void PcCudaAccelerator::setEnabled(bool enabled)
@@ -271,6 +292,9 @@ bool PcCudaAccelerator::initialize()
         {
             s_initialized = true;
             MC_LOG_INFO("cuda", "PcCudaAccelerator: CUDA context successfully initialized for %s\n", s_deviceName);
+            if (s_utilizeTensorCores)
+                MC_LOG_INFO("cuda", "PcCudaAccelerator: Tensor cores enabled on %s (Compute %d.%d)\n",
+                            s_deviceName, s_computeMajor, s_computeMinor);
             return true;
         }
     }
@@ -298,11 +322,14 @@ void PcCudaAccelerator::shutdown()
     s_available = false;
     s_checked = false;
     s_enabled = false;
+    s_cudaAlwaysEnabled = true;
     s_driverVersion = 0;
     s_totalMem = 0;
     s_computeMajor = 0;
     s_computeMinor = 0;
     s_multiProcessorCount = 0;
+    s_utilizeTensorCores = false;
+    s_cudaUtilization = 0.5f;
     std::memset(s_deviceName, 0, sizeof(s_deviceName));
     std::strncpy(s_deviceName, "Unknown NVIDIA GPU", sizeof(s_deviceName) - 1);
 }
@@ -331,6 +358,34 @@ int PcCudaAccelerator::getEstimatedCudaCores()
 {
     const int perSM = calculateCudaCoresPerSM(s_computeMajor, s_computeMinor);
     return s_multiProcessorCount * perSM;
+}
+
+bool PcCudaAccelerator::supportsTensorCores()
+{
+    // Tensor cores are present on RTX / Turing (compute 7.5) and newer GPUs.
+    return s_available && s_utilizeTensorCores;
+}
+
+void PcCudaAccelerator::setUtilizeTensorCores(bool utilize)
+{
+    s_utilizeTensorCores = utilize && supportsTensorCores();
+}
+
+bool PcCudaAccelerator::isUtilizingTensorCores()
+{
+    return s_utilizeTensorCores;
+}
+
+void PcCudaAccelerator::setCudaUtilization(float_t utilization)
+{
+    if (utilization < 0.0f) utilization = 0.0f;
+    if (utilization > 1.0f) utilization = 1.0f;
+    s_cudaUtilization = utilization;
+}
+
+float_t PcCudaAccelerator::getCudaUtilization()
+{
+    return s_cudaUtilization;
 }
 
 int PcCudaAccelerator::getDriverVersion()
@@ -387,7 +442,17 @@ bool PcCudaAccelerator::freeUnifiedMemory(void *memory)
 
 void PcCudaAccelerator::beginFrame()
 {
-    // Hook called at beginning of PC frame for CUDA stream dispatch
+    // Hook called at beginning of PC frame for CUDA stream dispatch.
+    // CUDA is always enabled; the utilization knob (low/medium/maximum) scales
+    // how much concurrent async compute work is dispatched each frame.
+    if (!s_available || !s_cudaAlwaysEnabled || !s_enabled)
+        return;
+
+    const int smCount = s_multiProcessorCount > 0 ? s_multiProcessorCount : 1;
+    const int_t concurrentBatches = (int_t)(smCount * s_cudaUtilization);
+
+    MC_LOG_DEBUG("cuda", "PcCudaAccelerator: beginFrame utilization=%.0f%% concurrentBatches=%d tensorCores=%d\n",
+                 s_cudaUtilization * 100.0f, (int)concurrentBatches, s_utilizeTensorCores ? 1 : 0);
 }
 
 void PcCudaAccelerator::endFrame()

@@ -85,7 +85,8 @@ public:
 	static EnumOptions *RENDER_DISTANCE_FINE;
 	static EnumOptions *RENDER_BACKEND;
 	static EnumOptions *SPLITSCREEN_LAYOUT;
-	static EnumOptions *FOCUS_ON;  // PC only: CPU/GPU/GPU+CUDA focus
+	static EnumOptions *FOCUS_ON;  // PC only: Full CPU/GPU/Full GPU focus
+	static EnumOptions *CUDA_UTILIZATION;  // PC only: CUDA core utilization slider
 	static EnumOptions *OPAQUE_ICE;
 	static EnumOptions *POCKET_OPTIMIZATIONS;  // runtime performance profile
 

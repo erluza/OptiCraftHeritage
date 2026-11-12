@@ -8,12 +8,17 @@
 
 // PC-only "Focus On" performance mode.
 //
-// Mode 0 (CPU, default): Baseline settings with minor CPU optimizations
-//   for low-end processors (e.g. i3-2120).
-// Mode 1 (GPU): GPU-biased workload -- increased chunk mesh throughput
-//   and budget, pushing more geometry work to the GPU driver/pipeline.
-// Mode 2 (GPU+CUDA): Like mode 1, plus CUDA-based async compute offload
-//   for NVIDIA cards via PcCudaAccelerator. Only selectable when isCudaAvailable() returns true.
+// Mode 0 (Full CPU, default): CPU-prioritized baseline. Keeps chunk mesh work
+//   tight so game logic gets headroom on weak processors.
+// Mode 1 (GPU): GPU-biased workload -- increased chunk mesh throughput and
+//   budget, prioritizing the GPU over the CPU. Best when your CPU is weaker
+//   than your GPU.
+// Mode 2 (Full GPU): Maximum GPU priority -- the most aggressive chunk mesh
+//   throughput and budget, saturating the GPU pipeline.
+//
+// CUDA acceleration is now ALWAYS enabled when an NVIDIA GPU is present (via
+// PcCudaAccelerator), independent of the Focus On mode. The mode only biases
+// the CPU/GPU chunk scheduling balance.
 //
 // The settings this module exports are consumed by:
 //   - PcLegacyMeshScheduler (chunk build counts/budget)

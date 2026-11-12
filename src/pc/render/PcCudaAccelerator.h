@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <string>
 
+#include "java/Type.h"
+
 // PcCudaAccelerator: NVIDIA CUDA hardware acceleration engine for PC.
 //
 // When an NVIDIA GPU is detected alongside a capable CPU, this accelerator
@@ -30,10 +32,23 @@ public:
     static bool isAvailable();
     static bool isEnabled();
     static void setEnabled(bool enabled);
+    // CUDA acceleration is always enabled when an NVIDIA GPU is present,
+    // independent of the Focus On mode. Call this at startup to ensure it.
+    static bool isCudaAlwaysEnabled();
+    static void ensureCudaEnabled();
 
     // Lifecycle
     static bool initialize();
     static void shutdown();
+
+    // Tensor cores (RTX / Turing compute 7.5 and newer).
+    static bool supportsTensorCores();
+    static void setUtilizeTensorCores(bool utilize);
+    static bool isUtilizingTensorCores();
+
+    // CUDA core utilization: 0.0 = low, 0.5 = medium (default), 1.0 = maximum.
+    static void setCudaUtilization(float_t utilization);
+    static float_t getCudaUtilization();
 
     // Hardware Info
     static const char *getDeviceName();

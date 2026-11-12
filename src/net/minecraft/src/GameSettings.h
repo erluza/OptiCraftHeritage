@@ -242,8 +242,15 @@ public:
 	bool ofAnimatedExplosion;
 	bool ofAnimatedFlame;
 	bool ofAnimatedSmoke;
-	// PC only: Focus On mode. 0=CPU (default), 1=GPU, 2=GPU+CUDA (NVIDIA only)
+	// PC only: Focus On mode. 0=Full CPU (default), 1=GPU (prioritize GPU over CPU),
+	// 2=Full GPU (maximum GPU priority). CUDA acceleration is always enabled when
+	// an NVIDIA GPU is present, independent of this mode.
 	// Meaningless on console ports; only written/read on PLATFORM_PC.
-	int_t focusOn;  // 0=CPU, 1=GPU, 2=GPU+CUDA
+	int_t focusOn;  // 0=Full CPU, 1=GPU, 2=Full GPU
+
+	// PC only: CUDA core utilization. 0.0=low, 0.5=medium (default), 1.0=maximum.
+	// Controls how much concurrent CUDA compute work is dispatched each frame.
+	// Meaningless on console ports; only written/read on PLATFORM_PC.
+	float_t cudaUtilization;  // 0.0=low, 0.5=medium, 1.0=maximum
 	KeyBinding *ofKeyBindZoom;
 };

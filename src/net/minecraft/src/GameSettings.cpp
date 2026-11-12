@@ -42,6 +42,7 @@
 #if PLATFORM_PC
 #include "pc/render/PcRenderBackend.h"
 #include "pc/PcFocusOn.h"
+#include "pc/render/PcCudaAccelerator.h"
 #endif
 
 const char *GameSettings::RENDER_DISTANCES[4] = {
@@ -251,6 +252,7 @@ void GameSettings::setDefaults()
     ofAnimatedSmoke = true;
 #if PLATFORM_PC
     focusOn = 0;
+    cudaUtilization = 0.5f;
 #endif
     ofKeyBindZoom = new KeyBinding("Zoom", 46);
     keyBindings.push_back(ofKeyBindZoom);
@@ -539,6 +541,13 @@ void GameSettings::setOptionFloatValue(const EnumOptions *enumoptions, float f)
             platformViewDistanceApplyToWorld(mc);
         }
     }
+#if PLATFORM_PC
+    if (enumoptions == EnumOptions::CUDA_UTILIZATION)
+    {
+        cudaUtilization = f;
+        PcCudaAccelerator::setCudaUtilization(cudaUtilization);
+    }
+#endif
     saveOptions();
 }
 
@@ -977,10 +986,7 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
     if (enumoptions == EnumOptions::FOCUS_ON)
     {
         int_t next = focusOn + 1;
-        // Skip CUDA mode (2) if CUDA is not available
-        if (next == 2 && !PcFocusOn::isCudaAvailable())
-            next = 0;
-        else if (next > 2)
+        if (next > 2)
             next = 0;
         focusOn = next;
         PcFocusOn::setActiveFocusMode(focusOn);
@@ -1093,6 +1099,16 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
             return s + label + (difference > 0 ? " +" : " -")
             + std::to_string(difference > 0 ? difference : -difference);
         }
+#if PLATFORM_PC
+        if (enumoptions == EnumOptions::CUDA_UTILIZATION)
+        {
+            if (f < 0.34f)
+                return s + uiText("Low");
+            if (f < 0.67f)
+                return s + uiText("Medium");
+            return s + uiText("Maximum");
+        }
+#endif
         if (f == 0.0f)
             return s + translateKey("options.off");
         return s + std::to_string((int_t)(f * 100.0f)) + "%";
@@ -1342,9 +1358,10 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
     {
         switch (focusOn)
         {
+            case 0: return s + uiText("Full CPU");
             case 1: return s + uiText("GPU");
-            case 2: return s + uiText("GPU (CUDA)");
-            default: return s + uiText("CPU");
+            case 2: return s + uiText("Full GPU");
+            default: return s + uiText("Full CPU");
         }
     }
 #endif

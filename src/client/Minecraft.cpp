@@ -37,6 +37,9 @@
 #include "pc/lwjgl/Display.h"
 #include "pc/lwjgl/Keyboard.h"
 #include "pc/lwjgl/Mouse.h"
+#if PLATFORM_PC
+#include "pc/render/PcCudaAccelerator.h"
+#endif
 
 #include "java/File.h"
 #include "java/String.h"
@@ -978,6 +981,9 @@ void Minecraft::run()
                 const long_t clientFrameStartNs = System::nanoTime();
                 long_t clientRenderNs = 0;
                 ClientProfiler::frameBegin();
+#if PLATFORM_PC
+                PcCudaAccelerator::beginFrame();
+#endif
                 PlatformStreamingFrameBudget::beginFrame();
                 AxisAlignedBB::clearBoundingBoxPool();
                 Vec3D::initialize();

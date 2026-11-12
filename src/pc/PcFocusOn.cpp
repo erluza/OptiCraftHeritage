@@ -14,15 +14,15 @@ static int_t s_activeFocusMode = 0;
 void setActiveFocusMode(int_t mode)
 {
     s_activeFocusMode = mode;
-    if (mode == 2)
+    // CUDA acceleration is always enabled independently of Focus On
+    // (see PcCudaAccelerator::ensureCudaEnabled). This mode only biases
+    // the CPU/GPU chunk scheduling balance.
+    switch (mode)
     {
-        PcCudaAccelerator::setEnabled(true);
-        PcCudaAccelerator::initialize();
-        MC_LOG_INFO("focuson", "Focus On: GPU (CUDA) mode active\n");
-    }
-    else
-    {
-        PcCudaAccelerator::setEnabled(false);
+        case 0: MC_LOG_INFO("focuson", "Focus On: Full CPU (CPU-prioritized)\n"); break;
+        case 1: MC_LOG_INFO("focuson", "Focus On: GPU (GPU prioritized over CPU)\n"); break;
+        case 2: MC_LOG_INFO("focuson", "Focus On: Full GPU (maximum GPU priority)\n"); break;
+        default: MC_LOG_INFO("focuson", "Focus On: Full CPU (CPU-prioritized)\n"); break;
     }
 }
 
@@ -44,10 +44,11 @@ int_t getMaxStepsPerFrame(int_t focusOn)
 {
     switch (focusOn)
     {
-        case 2: // GPU+CUDA: accelerated throughput for NVIDIA GPUs
-        case 1: // GPU: allow more chunk builds per frame so the GPU pipeline stays fed
+        case 2: // Full GPU: saturate the GPU pipeline with the most chunk builds per frame
+            return PC_LEGACY_SCHEDULER_MAX_STEPS_PER_FRAME * 3;
+        case 1: // GPU: allow more chunk builds per frame so the GPU pipeline stays fed (prioritizes GPU over CPU)
             return PC_LEGACY_SCHEDULER_MAX_STEPS_PER_FRAME * 2;
-        case 0: // CPU: slight uplift for low-end CPUs to amortize scheduler overhead
+        case 0: // Full CPU: slight uplift for low-end CPUs to amortize scheduler overhead
         default:
             return PC_LEGACY_SCHEDULER_MAX_STEPS_PER_FRAME + 2;
     }
@@ -57,11 +58,12 @@ int_t getCandidatesPerFrame(int_t focusOn)
 {
     switch (focusOn)
     {
-        case 2:
+        case 2: // Full GPU: consider the most dirty sections each frame
+            return PC_LEGACY_RENDERER_UPDATE_CANDIDATES_PER_FRAME * 3;
         case 1: // GPU: consider more dirty sections each frame
             return PC_LEGACY_RENDERER_UPDATE_CANDIDATES_PER_FRAME * 2;
         case 0:
-        default: // CPU: keep default candidate window
+        default: // Full CPU: keep default candidate window
             return PC_LEGACY_RENDERER_UPDATE_CANDIDATES_PER_FRAME;
     }
 }
@@ -70,11 +72,12 @@ int_t getChunkBuildBudgetMs(int_t focusOn)
 {
     switch (focusOn)
     {
-        case 2:
+        case 2: // Full GPU: give the most wall-clock time to chunk building
+            return PC_LEGACY_CHUNK_BUILD_BUDGET_MS * 3;
         case 1: // GPU: give more wall-clock time to chunk building
             return PC_LEGACY_CHUNK_BUILD_BUDGET_MS * 2;
         case 0:
-        default: // CPU: tighter budget to leave headroom for game logic
+        default: // Full CPU: tighter budget to leave headroom for game logic
             return PC_LEGACY_CHUNK_BUILD_BUDGET_MS;
     }
 }
@@ -83,7 +86,8 @@ int_t getChunkUpdates(int_t focusOn, int_t ofChunkUpdates)
 {
     switch (focusOn)
     {
-        case 2:
+        case 2: // Full GPU: honour at least 3 chunk updates per tick
+            return (ofChunkUpdates < 3) ? 3 : ofChunkUpdates;
         case 1: // GPU: honour at least 2 chunk updates per tick
             return (ofChunkUpdates < 2) ? 2 : ofChunkUpdates;
         case 0:

@@ -32,6 +32,7 @@
 #include "skin/SkinManager.h"
 #if PLATFORM_PC
 #include "pc/PcFocusOn.h"
+#include "pc/render/PcCudaAccelerator.h"
 #endif
 
 #ifdef PS2_PLATFORM
@@ -386,6 +387,8 @@ void GameSettings::loadOptions()
 #if PLATFORM_PC
 				if (key == "focusOn")
 					focusOn = Config::limit(parseIntJava(value), 0, 2);
+				if (key == "cudaUtilization")
+					cudaUtilization = Config::limit(parseFloat(value), 0.0f, 1.0f);
 #endif
 			}
 			catch (...)
@@ -419,6 +422,10 @@ void GameSettings::loadOptions()
 	PlatformUserSettings::setControllerDeadzone(controllerDeadzone);
 #if PLATFORM_PC
 	PcFocusOn::setActiveFocusMode(focusOn);
+	// CUDA acceleration is always enabled when an NVIDIA GPU is present,
+	// independent of the Focus On mode.
+	PcCudaAccelerator::ensureCudaEnabled();
+	PcCudaAccelerator::setCudaUtilization(cudaUtilization);
 #endif
 	syncKeyBindingsToPlatform();
 	syncControllerBindingsToPlatform();
@@ -484,6 +491,7 @@ void GameSettings::saveOptions()
 	};
 #if PLATFORM_PC
 	knownKeys.insert("focusOn");
+	knownKeys.insert("cudaUtilization");
 #endif
 	#if PLATFORM_HAS_ASPECT_RATIO_OPTION
 	knownKeys.insert("widescreen");
@@ -638,6 +646,7 @@ void GameSettings::saveOptions()
 	printwriter << "ofAnimatedTextures:" << (ofAnimatedTextures ? "true" : "false") << "\n";
 #if PLATFORM_PC
 	printwriter << "focusOn:" << focusOn << "\n";
+	printwriter << "cudaUtilization:" << cudaUtilization << "\n";
 #endif
 
 	const std::string output = printwriter.str();
