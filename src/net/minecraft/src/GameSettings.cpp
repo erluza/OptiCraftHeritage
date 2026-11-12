@@ -43,6 +43,7 @@
 #include "pc/render/PcRenderBackend.h"
 #include "pc/PcFocusOn.h"
 #include "pc/render/PcCudaAccelerator.h"
+#include "pc/render/PcMultiGpuDetector.h"
 #endif
 
 const char *GameSettings::RENDER_DISTANCES[4] = {
@@ -253,6 +254,7 @@ void GameSettings::setDefaults()
 #if PLATFORM_PC
     focusOn = 0;
     cudaUtilization = 0.5f;
+    multiGpu = 0;
 #endif
     ofKeyBindZoom = new KeyBinding("Zoom", 46);
     keyBindings.push_back(ofKeyBindZoom);
@@ -991,6 +993,14 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
         focusOn = next;
         PcFocusOn::setActiveFocusMode(focusOn);
     }
+    if (enumoptions == EnumOptions::MULTI_GPU)
+    {
+        if (PcMultiGpuDetector::isAvailable())
+        {
+            multiGpu = multiGpu ? 0 : 1;
+            PcMultiGpuDetector::setEnabled(multiGpu != 0);
+        }
+    }
 #endif
     saveOptions();
 }
@@ -1363,6 +1373,17 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
             case 2: return s + uiText("Full GPU");
             default: return s + uiText("Full CPU");
         }
+    }
+    if (enumoptions == EnumOptions::MULTI_GPU)
+    {
+        if (!PcMultiGpuDetector::isAvailable())
+            return s + uiText("N/A");
+        if (multiGpu)
+        {
+            const char* modeName = PcMultiGpuDetector::getModeName(PcMultiGpuDetector::getDetectedMode());
+            return s + uiText("ON") + " (" + modeName + ")";
+        }
+        return s + uiText("OFF");
     }
 #endif
     return s;

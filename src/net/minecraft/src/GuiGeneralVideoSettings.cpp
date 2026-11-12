@@ -42,6 +42,7 @@ void GuiGeneralVideoSettings::initGui()
 #if PLATFORM_PC
         , EnumOptions::FOCUS_ON
         , EnumOptions::CUDA_UTILIZATION
+        , EnumOptions::MULTI_GPU
 #endif
 #endif
     };

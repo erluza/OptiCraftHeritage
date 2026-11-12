@@ -39,6 +39,7 @@
 #include "pc/lwjgl/Mouse.h"
 #if PLATFORM_PC
 #include "pc/render/PcCudaAccelerator.h"
+#include "pc/render/PcMultiGpuDetector.h"
 #endif
 
 #include "java/File.h"
@@ -983,6 +984,8 @@ void Minecraft::run()
                 ClientProfiler::frameBegin();
 #if PLATFORM_PC
                 PcCudaAccelerator::beginFrame();
+                static int_t multiGpuFrameNumber = 0;
+                PcMultiGpuDetector::beginFrame(multiGpuFrameNumber++);
 #endif
                 PlatformStreamingFrameBudget::beginFrame();
                 AxisAlignedBB::clearBoundingBoxPool();
@@ -1116,6 +1119,10 @@ void Minecraft::run()
                     System::nanoTime() - clientFrameStartNs,
                     l2, clientRenderNs, clientTicksThisFrame,
                     WorldRenderer::chunksUpdated, theWorld, renderGlobal);
+
+#if PLATFORM_PC
+                PcMultiGpuDetector::endFrame();
+#endif
 
                 if (!lwjgl::Display::isActive())
                 {

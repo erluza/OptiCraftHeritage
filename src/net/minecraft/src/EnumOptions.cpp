@@ -44,6 +44,7 @@ EnumOptions *EnumOptions::RENDER_BACKEND = new EnumOptions(73, "Render", false, 
 EnumOptions *EnumOptions::SPLITSCREEN_LAYOUT = new EnumOptions(74, "options.splitscreen", false, false);
 EnumOptions *EnumOptions::FOCUS_ON = new EnumOptions(75, "Focus On", false, false);
 EnumOptions *EnumOptions::CUDA_UTILIZATION = new EnumOptions(78, "CUDA Utilization", true, false);
+EnumOptions *EnumOptions::MULTI_GPU = new EnumOptions(79, "Multi-GPU", false, false);
 EnumOptions *EnumOptions::OPAQUE_ICE = new EnumOptions(76, "Opaque Ice", false, false);
 EnumOptions *EnumOptions::POCKET_OPTIMIZATIONS = new EnumOptions(77, "Pocket Optimizations", false, true);
 
@@ -110,7 +111,7 @@ static EnumOptions *s_allOptions[] = {
 	EnumOptions::MIPMAP_LEVEL, EnumOptions::MIPMAP_TYPE, EnumOptions::CUSTOM_FONTS,
 	EnumOptions::AA_LEVEL, EnumOptions::AF_LEVEL, EnumOptions::RENDER_DISTANCE_FINE, EnumOptions::RENDER_BACKEND,
 	EnumOptions::SPLITSCREEN_LAYOUT,
-    EnumOptions::FOCUS_ON, EnumOptions::CUDA_UTILIZATION, EnumOptions::OPAQUE_ICE,
+    EnumOptions::FOCUS_ON, EnumOptions::CUDA_UTILIZATION, EnumOptions::MULTI_GPU, EnumOptions::OPAQUE_ICE,
 	EnumOptions::POCKET_OPTIMIZATIONS
 };
 

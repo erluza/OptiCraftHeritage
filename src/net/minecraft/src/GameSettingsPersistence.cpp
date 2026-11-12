@@ -33,6 +33,7 @@
 #if PLATFORM_PC
 #include "pc/PcFocusOn.h"
 #include "pc/render/PcCudaAccelerator.h"
+#include "pc/render/PcMultiGpuDetector.h"
 #endif
 
 #ifdef PS2_PLATFORM
@@ -389,6 +390,8 @@ void GameSettings::loadOptions()
 					focusOn = Config::limit(parseIntJava(value), 0, 2);
 				if (key == "cudaUtilization")
 					cudaUtilization = Config::limit(parseFloat(value), 0.0f, 1.0f);
+				if (key == "multiGpu")
+					multiGpu = Config::limit(parseIntJava(value), 0, 1);
 #endif
 			}
 			catch (...)
@@ -426,6 +429,8 @@ void GameSettings::loadOptions()
 	// independent of the Focus On mode.
 	PcCudaAccelerator::ensureCudaEnabled();
 	PcCudaAccelerator::setCudaUtilization(cudaUtilization);
+	PcMultiGpuDetector::initialize();
+	PcMultiGpuDetector::setEnabled(multiGpu != 0);
 #endif
 	syncKeyBindingsToPlatform();
 	syncControllerBindingsToPlatform();
@@ -492,6 +497,7 @@ void GameSettings::saveOptions()
 #if PLATFORM_PC
 	knownKeys.insert("focusOn");
 	knownKeys.insert("cudaUtilization");
+	knownKeys.insert("multiGpu");
 #endif
 	#if PLATFORM_HAS_ASPECT_RATIO_OPTION
 	knownKeys.insert("widescreen");
@@ -647,6 +653,7 @@ void GameSettings::saveOptions()
 #if PLATFORM_PC
 	printwriter << "focusOn:" << focusOn << "\n";
 	printwriter << "cudaUtilization:" << cudaUtilization << "\n";
+	printwriter << "multiGpu:" << multiGpu << "\n";
 #endif
 
 	const std::string output = printwriter.str();

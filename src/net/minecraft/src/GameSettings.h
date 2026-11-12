@@ -252,5 +252,10 @@ public:
 	// Controls how much concurrent CUDA compute work is dispatched each frame.
 	// Meaningless on console ports; only written/read on PLATFORM_PC.
 	float_t cudaUtilization;  // 0.0=low, 0.5=medium, 1.0=maximum
+
+	// PC only: Multi-GPU mode. 0=OFF, 1=ON.
+	// Enables SLI/CrossFire/NVLink dual-GPU rendering when a compatible
+	// multi-GPU configuration is detected. Meaningless on console ports.
+	int_t multiGpu;  // 0=OFF, 1=ON
 	KeyBinding *ofKeyBindZoom;
 };

@@ -39,6 +39,11 @@ namespace PcFocusOn
     int_t getChunkBuildBudgetMs(int_t baseFocusOn);    // replaces PC_LEGACY_CHUNK_BUILD_BUDGET_MS
     int_t getChunkUpdates(int_t baseFocusOn, int_t ofChunkUpdates); // effective ofChunkUpdates
 
+    // Multi-GPU awareness: when a dual-GPU setup is detected and enabled,
+    // Full GPU mode (mode 2) further boosts scheduling to saturate both GPUs.
+    bool isMultiGpuBoosted();
+    int_t getMultiGpuStepMultiplier();
+
 } // namespace PcFocusOn
 
 #endif // PLATFORM_PC
