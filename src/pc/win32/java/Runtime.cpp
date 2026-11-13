@@ -3,8 +3,14 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+
+#if defined(__MINGW32__) || defined(__MINGW64__)
+#include <windows.h>
+#include <psapi.h>
+#elif defined(_WIN32) || defined(_WIN64)
 #include <Windows.h>
 #include <Psapi.h>
+#endif
 
 Runtime Runtime::instance;
 
