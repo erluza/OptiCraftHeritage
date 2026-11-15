@@ -257,5 +257,10 @@ public:
 	// Enables SLI/CrossFire/NVLink dual-GPU rendering when a compatible
 	// multi-GPU configuration is detected. Meaningless on console ports.
 	int_t multiGpu;  // 0=OFF, 1=ON
+
+	// PC only: Discord Rich Presence. When on, the game publishes the current
+	// world name and dimension to the local Discord desktop client over IPC.
+	// Meaningless on console ports; only written/read on PLATFORM_PC.
+	bool discordRichPresence;
 	KeyBinding *ofKeyBindZoom;
 };

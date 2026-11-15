@@ -44,6 +44,7 @@
 #include "pc/PcFocusOn.h"
 #include "pc/render/PcCudaAccelerator.h"
 #include "pc/render/PcMultiGpuDetector.h"
+#include "pc/DiscordRichPresence.h"
 #endif
 
 const char *GameSettings::RENDER_DISTANCES[4] = {
@@ -251,6 +252,7 @@ void GameSettings::setDefaults()
     ofAnimatedExplosion = true;
     ofAnimatedFlame = true;
     ofAnimatedSmoke = true;
+    discordRichPresence = false;
 #if PLATFORM_PC
     focusOn = 0;
     cudaUtilization = 0.5f;
@@ -1001,6 +1003,11 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
             PcMultiGpuDetector::setEnabled(multiGpu != 0);
         }
     }
+    if (enumoptions == EnumOptions::DISCORD_RICH_PRESENCE)
+    {
+        discordRichPresence = !discordRichPresence;
+        DiscordRichPresence::setEnabled(discordRichPresence);
+    }
 #endif
     saveOptions();
 }
@@ -1047,6 +1054,8 @@ bool GameSettings::getOptionOrdinalValue(const EnumOptions *enumoptions)
     // 13-entry array so the decompiler artifact stays untouched.
     if (enumoptions == EnumOptions::POCKET_OPTIMIZATIONS)
         return pocketOptimizations;
+    if (enumoptions == EnumOptions::DISCORD_RICH_PRESENCE)
+        return discordRichPresence;
 
     switch (EnumOptionsMappingHelper::enumOptionsMappingHelperArray[enumoptions->returnEnumOrdinal()])
     {

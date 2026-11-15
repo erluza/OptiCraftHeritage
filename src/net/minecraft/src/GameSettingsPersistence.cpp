@@ -34,6 +34,7 @@
 #include "pc/PcFocusOn.h"
 #include "pc/render/PcCudaAccelerator.h"
 #include "pc/render/PcMultiGpuDetector.h"
+#include "pc/DiscordRichPresence.h"
 #endif
 
 #ifdef PS2_PLATFORM
@@ -392,6 +393,8 @@ void GameSettings::loadOptions()
 					cudaUtilization = Config::limit(parseFloat(value), 0.0f, 1.0f);
 				if (key == "multiGpu")
 					multiGpu = Config::limit(parseIntJava(value), 0, 1);
+				if (key == "discordRichPresence")
+					discordRichPresence = value == "true";
 #endif
 			}
 			catch (...)
@@ -431,6 +434,7 @@ void GameSettings::loadOptions()
 	PcCudaAccelerator::setCudaUtilization(cudaUtilization);
 	PcMultiGpuDetector::initialize();
 	PcMultiGpuDetector::setEnabled(multiGpu != 0);
+	DiscordRichPresence::setEnabled(discordRichPresence);
 #endif
 	syncKeyBindingsToPlatform();
 	syncControllerBindingsToPlatform();
@@ -498,6 +502,7 @@ void GameSettings::saveOptions()
 	knownKeys.insert("focusOn");
 	knownKeys.insert("cudaUtilization");
 	knownKeys.insert("multiGpu");
+	knownKeys.insert("discordRichPresence");
 #endif
 	#if PLATFORM_HAS_ASPECT_RATIO_OPTION
 	knownKeys.insert("widescreen");
@@ -654,6 +659,7 @@ void GameSettings::saveOptions()
 	printwriter << "focusOn:" << focusOn << "\n";
 	printwriter << "cudaUtilization:" << cudaUtilization << "\n";
 	printwriter << "multiGpu:" << multiGpu << "\n";
+	printwriter << "discordRichPresence:" << (discordRichPresence ? "true" : "false") << "\n";
 #endif
 
 	const std::string output = printwriter.str();

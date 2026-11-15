@@ -40,6 +40,7 @@
 #if PLATFORM_PC
 #include "pc/render/PcCudaAccelerator.h"
 #include "pc/render/PcMultiGpuDetector.h"
+#include "pc/DiscordRichPresence.h"
 #endif
 
 #include "java/File.h"
@@ -883,6 +884,10 @@ void Minecraft::shutdownMinecraftApplet()
         catch (...) {}
 
         MC_LOG_INFO("client", "Stopping!\n");
+
+#if PLATFORM_PC
+        DiscordRichPresence::shutdown();
+#endif
 
         try { changeWorld1(nullptr); } catch (...) {}
         // No habra mas runTick que vacie la cola diferida: borrar el jugador y
@@ -2401,6 +2406,10 @@ void Minecraft::runTick()
             sndManager->playRandomMusicIfReady();
     }
 
+#if PLATFORM_PC
+    DiscordRichPresence::tick();
+#endif
+
     systemTime = System::currentTimeMillis();
 }
 
@@ -3029,6 +3038,19 @@ void Minecraft::changeWorld(World *world, const std::string &s, EntityPlayerSP *
         sndManager->triggerMusicNow();
     }
 
+#if PLATFORM_PC
+    // Publish the active world/dimension to Discord. changeWorld() is the single
+    // funnel for both world loads and in-place dimension changes.
+    if (world != nullptr && world->getWorldInfo() != nullptr)
+    {
+        const int_t dimension = world->worldProvider != nullptr ? world->worldProvider->worldType : 0;
+        DiscordRichPresence::setWorld(world->getWorldInfo()->getWorldName(), dimension);
+    }
+    else
+    {
+        DiscordRichPresence::clearWorld();
+    }
+#endif
 
     systemTime = 0L;
 }

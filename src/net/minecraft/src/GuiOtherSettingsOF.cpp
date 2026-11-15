@@ -13,6 +13,9 @@
 #include <vector>
 #include "platform/PlatformCompat.h"
 #include "platform/PlatformConfig.h"
+#if PLATFORM_PC
+#include "pc/DiscordRichPresence.h"
+#endif
 
 GuiOtherSettingsOF::GuiOtherSettingsOF(GuiScreen *parent, GameSettings *gamesettings)
 	: prevScreen(parent)
@@ -36,6 +39,13 @@ void GuiOtherSettingsOF::initGui()
 	enumOptions.push_back(EnumOptions::WEATHER);
 	enumOptions.push_back(EnumOptions::TIME);
 	enumOptions.push_back(EnumOptions::AUTOSAVE_TICKS);
+#if PLATFORM_PC
+	// Only offer the toggle when an application id was compiled in (or supplied
+	// at runtime); otherwise the feature is a no-op and the button would just
+	// clutter the menu.
+	if (DiscordRichPresence::isConfigured())
+		enumOptions.push_back(EnumOptions::DISCORD_RICH_PRESENCE);
+#endif
 
 	StringTranslate *tr = StringTranslate::getInstance();
 	int_t i = 0;
@@ -140,5 +150,7 @@ std::vector<std::string> GuiOtherSettingsOF::getTooltipLines(const std::string &
 		return {uiText("Autosave interval"), uiText("Default autosave interval (2s) is NOT RECOMMENDED."), uiText("Autosave causes the famous Lag Spike of Death.")};
 	if (btnName == uiText("Fast Debug Info"))
 		return {uiText("Fast Debug Info"), " OFF - default debug info screen, slower", " ON - debug info screen without lagometer, faster", uiText("Removes the lagometer from the debug screen (F3).")};
+	if (btnName == uiText("Discord Rich Presence"))
+		return {uiText("Shows your current world on your Discord profile"), " OFF - Rich Presence disabled", " ON - publish world name, dimension and play time", uiText("PC only. Requires the Discord desktop client.")};
 	return {};
 }

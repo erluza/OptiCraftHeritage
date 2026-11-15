@@ -271,6 +271,16 @@ endif()
 # own allowlisted id, or an empty string to leave the login UI hidden (the
 # transport still compiles in).
 set(OPTICRAFT_MSA_CLIENT_ID "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb" CACHE STRING "Microsoft identity platform client id for the login flow (empty = login unavailable)")
+
+# --- Discord Rich Presence ---------------------------------------------------
+# PC-only optional feature (src/pc/DiscordRichPresence.*). Empty by default, so
+# the build is a harmless no-op until an id is supplied: the in-game "Discord
+# Rich Presence" toggle still appears, but enabling it logs a warning and does
+# nothing. Register an application at https://discord.com/developers/applications,
+# upload resources/discord/dirt.png under the Rich Presence asset key "dirt",
+# then configure with -DOPTICRAFT_DISCORD_CLIENT_ID=<id> (or set the same
+# environment variable at runtime).
+set(OPTICRAFT_DISCORD_CLIENT_ID "" CACHE STRING "Discord application (client) id for Rich Presence (empty = feature unavailable)")
 set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
 set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
 set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
@@ -410,6 +420,7 @@ target_sources(OptiCraft PRIVATE "${OPTICRAFT_CA_BUNDLE_DIR}/PcCaBundle.cpp")
 target_compile_definitions(OptiCraft PRIVATE
     PLATFORM_MSAUTH=1
     OPTICRAFT_MSA_CLIENT_ID="${OPTICRAFT_MSA_CLIENT_ID}"
+    OPTICRAFT_DISCORD_CLIENT_ID="${OPTICRAFT_DISCORD_CLIENT_ID}"
 )
 target_link_libraries(OptiCraft PRIVATE mbedtls mbedx509 mbedcrypto)
 
