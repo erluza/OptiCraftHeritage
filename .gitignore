@@ -409,3 +409,8 @@ bin/psp/
 
 # Local commit patch exports
 /patches/
+
+# New Features: los recursos crudos solo sirven para regenerar newfeatures.pak
+# (el juego carga el pak, no la carpeta). Se mantienen locales.
+resources/newfeatures/*
+!resources/newfeatures/README.md
