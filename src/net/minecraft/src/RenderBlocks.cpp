@@ -1,8 +1,12 @@
 #include "RenderBlocks.h"
+
+#include <cstring>
 #include "ChestItemRenderHelper.h"
 #include "java/Arithmetic.h"
 
 #include "Block.h"
+#include "NewFeatures.h"
+#include "XRayMode.h"
 #include "BlockBed.h"
 #include "BlockDoor.h"
 #include "BlockFire.h"
@@ -41,7 +45,6 @@
 
 #if PLATFORM_REUSE_AO_SCRATCH
 #include <cstdint>
-#include <cstring>
 #endif
 
 bool RenderBlocks::fancyGrass = true;
@@ -259,6 +262,11 @@ bool RenderBlocks::accessIsAirBlock(int_t i, int_t j, int_t k)
 
 bool RenderBlocks::shouldRenderFace(Block *block, int_t i, int_t j, int_t k, int_t side)
 {
+	// X-Ray: ores keep every face against stone, but not against another
+	// visible ore (that shared face would only z-fight).
+	if (block != nullptr && XRayMode::active() && XRayMode::isVisibleBlock(block->blockID))
+		return !XRayMode::isVisibleBlock(accessGetBlockId(i, j, k));
+
 #ifdef WII_PLATFORM
 	if (wiiFaceMaskActive && side >= 0 && side < 6)
 	{
@@ -763,6 +771,13 @@ void RenderBlocks::renderBlockAllFaces(Block *block, int_t i, int_t j, int_t k)
 
 bool RenderBlocks::renderBlockByRenderType(Block *block, int_t i, int_t j, int_t k)
 {
+	if (block == nullptr)
+		return false;
+	// X-Ray: every block that is not an ore/ancient debris is skipped. The
+	// visible ones are forced through the full-cube face test above.
+	if (XRayMode::active() && !XRayMode::isVisibleBlock(block->blockID))
+		return false;
+
 #if PLATFORM_PC_LEGACY
 	const PcLegacyBlockRenderInfo &legacyInfo = pcLegacyGetBlockRenderInfo(block->blockID);
 	int_t l = legacyInfo.renderType;
@@ -895,6 +910,8 @@ bool RenderBlocks::renderBlockByRenderType(Block *block, int_t i, int_t j, int_t
 bool RenderBlocks::renderBlockBed(Block *block, int_t i, int_t j, int_t k)
 {
 	Tessellator *tessellator = &Tessellator::instance;
+	if (block != nullptr && NewFeatures::isBedBlock(block->blockID) && NewFeatures::bedTextureId() > 0)
+		tessellator = Tessellator::instance.getSubTessellator(NewFeatures::bedTextureId());
 	int_t l = accessGetBlockMetadata(i, j, k);
 	int_t i1 = BlockBed::getDirectionFromMetadata(l);
 	bool flag = BlockBed::isBlockFootOfBed(l);
@@ -3981,6 +3998,13 @@ Tessellator *RenderBlocks::resolveFaceTexture(Block *block, int_t side, int_t x,
 	if (overrideBlockTexture >= 0 || blockAccess == nullptr || block == nullptr)
 		return tessellator;
 
+	// External-atlas blocks are meshed into their own texture group, the same
+	// way Connected Textures routes its alternate atlas. WorldRenderer captures
+	// the groups and replays each under its own bind, so a chunk is still one
+	// static mesh while the new blocks keep a texture that no texture pack owns.
+	if (NewFeatures::available() && std::strcmp(block->getTextureFile(), "/terrain.png") != 0)
+		return Tessellator::instance.getSubTessellator(NewFeatures::textureIdForBlock(block));
+
 	int_t textureId = 0;
 	if (Config::isConnectedTextures())
 	{
@@ -4815,32 +4839,32 @@ void RenderBlocks::renderBlockOnInventory(Block *block, int_t i, float f)
 			tessellator->startDrawingQuads();
 			tessellator->setNormal(0.0f, -1.0f, 0.0f);
 			tessellator->setColorOpaque_F(baseR * 0.50f, baseG * 0.50f, baseB * 0.50f);
-			renderBottomFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSide(0));
+			renderBottomFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSideAndMetadata(0, i));
 			tessellator->draw();
 			tessellator->startDrawingQuads();
 			tessellator->setNormal(0.0f, 1.0f, 0.0f);
 			tessellator->setColorOpaque_F(baseR * 1.00f, baseG * 1.00f, baseB * 1.00f);
-			renderTopFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSide(1));
+			renderTopFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSideAndMetadata(1, i));
 			tessellator->draw();
 			tessellator->startDrawingQuads();
 			tessellator->setNormal(0.0f, 0.0f, -1.0f);
 			tessellator->setColorOpaque_F(baseR * 0.80f, baseG * 0.80f, baseB * 0.80f);
-			renderEastFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSide(2));
+			renderEastFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSideAndMetadata(2, i));
 			tessellator->draw();
 			tessellator->startDrawingQuads();
 			tessellator->setNormal(0.0f, 0.0f, 1.0f);
 			tessellator->setColorOpaque_F(baseR * 0.80f, baseG * 0.80f, baseB * 0.80f);
-			renderWestFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSide(3));
+			renderWestFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSideAndMetadata(3, i));
 			tessellator->draw();
 			tessellator->startDrawingQuads();
 			tessellator->setNormal(-1.0f, 0.0f, 0.0f);
 			tessellator->setColorOpaque_F(baseR * 0.60f, baseG * 0.60f, baseB * 0.60f);
-			renderNorthFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSide(4));
+			renderNorthFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSideAndMetadata(4, i));
 			tessellator->draw();
 			tessellator->startDrawingQuads();
 			tessellator->setNormal(1.0f, 0.0f, 0.0f);
 			tessellator->setColorOpaque_F(baseR * 0.60f, baseG * 0.60f, baseB * 0.60f);
-			renderSouthFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSide(5));
+			renderSouthFace(block, 0.0, 0.0, 0.0, block->getBlockTextureFromSideAndMetadata(5, i));
 			tessellator->draw();
 			renderTranslate(0.5f, 0.5f, 0.5f);
 		}

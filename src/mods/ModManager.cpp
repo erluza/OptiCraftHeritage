@@ -11,6 +11,7 @@
 #include "strongholdlocator/StrongholdLocatorMod.h"
 #include "autologin/AutoLoginMod.h"
 #include "serverutils/ServerUtilsMod.h"
+#include "xray/XRayMod.h"
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
 #include "oomtest/OomTestMod.h"
 #endif
@@ -35,6 +36,8 @@ std::unique_ptr<IMod> createCompiledMod(const std::string &id)
         return std::make_unique<AutoLoginMod>();
     if (id == "serverutils")
         return std::make_unique<ServerUtilsMod>();
+    if (id == "xray_compiled")
+        return std::make_unique<XRayMod>();
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
     if (id == "oomtest")
         return std::make_unique<OomTestMod>();
@@ -49,7 +52,7 @@ std::unique_ptr<IMod> createCompiledMod(const std::string &id)
 const std::vector<std::string> &compiledModIds()
 {
     static const std::vector<std::string> ids = {
-        "toomanyitems", "reiminimap", "strongholdlocator", "autologin", "serverutils",
+        "toomanyitems", "reiminimap", "strongholdlocator", "autologin", "serverutils", "xray_compiled",
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
         "oomtest",
 #endif
@@ -227,6 +230,9 @@ bool ModManager::removeCompiledMod(const std::string &id)
 
         if (createCompiledMod(id) == nullptr)
             return false;
+        // Let the mod clear its runtime state (X-Ray turns itself off and
+        // releases the shoulder chord) before the object is destroyed.
+        (*it)->setEnabled(false);
         mods.erase(it);
         save();
         return true;

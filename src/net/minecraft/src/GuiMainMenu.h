@@ -42,6 +42,7 @@ private:
     void renderSkybox(int_t mouseX, int_t mouseY, float_t partialTick);
     void syncLegacySelection();
     void moveLegacySelection(int_t direction);
+    void moveLegacyHorizontal(int_t direction);
     void activateLegacySelection();
     // Panorama + banner + splash half of the title screen, laid out in the
     // current width/height space: the whole screen on every port, the top

@@ -9,12 +9,14 @@ class WorldSettings
 {
 public:
 	WorldSettings(int64_t seed, int_t gameType, bool mapFeaturesEnabled,
-	              bool hardcoreEnabled, WorldType *terrainType, int_t worldSizeType = 0);
+	              bool hardcoreEnabled, WorldType *terrainType, int_t worldSizeType = 0,
+	              bool newFeaturesEnabled = false);
 
 	int64_t getSeed() const;
 	int_t getGameType() const;
 	bool getHardcoreEnabled() const;
 	bool isMapFeaturesEnabled() const;
+	bool isNewFeaturesEnabled() const;
 	WorldType *getTerrainType() const;
 	bool isLimitedWorld() const;
 	int_t getWorldSizeType() const;
@@ -23,6 +25,7 @@ private:
 	int64_t seed;
 	int_t gameType;
 	bool mapFeaturesEnabled;
+	bool newFeaturesEnabled;
 	bool hardcoreEnabled;
 	WorldType *terrainType;
 	int_t worldSizeType;

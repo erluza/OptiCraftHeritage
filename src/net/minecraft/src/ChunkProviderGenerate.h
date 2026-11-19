@@ -113,6 +113,7 @@ private:
 	Chunk *buildGeneratedChunk(int_t chunkX, int_t chunkZ, const byte_t biomeIds[256],
 	                           const byte_t *blocks, std::size_t blockCount,
 	                           const byte_t *metadata = nullptr);
+	void generateCopperOre(Chunk *chunk, int_t chunkX, int_t chunkZ);
 	void finishGeneratedChunkLighting(Chunk *chunk);
 	WorldChunkManager *generationWorldChunkManager() const;
 

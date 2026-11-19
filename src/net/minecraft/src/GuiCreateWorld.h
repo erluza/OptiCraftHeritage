@@ -39,12 +39,14 @@ protected:
     std::string folderName;
     std::string gameMode;
     bool generateStructures;
+    bool newFeatures;
     bool hardcore;
     bool createClicked;
     bool moreOptions;
     GuiButton *gameModeButton;
     GuiButton *moreWorldOptionsButton;
     GuiButton *generateStructuresButton;
+    GuiButton *newFeaturesButton;
     GuiButton *worldTypeButton;
     GuiButton *worldSizeButton;
     bool limitedWorld;

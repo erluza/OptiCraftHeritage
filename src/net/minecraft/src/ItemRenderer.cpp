@@ -1,4 +1,5 @@
 #include "ItemRenderer.h"
+#include "NewFeatures.h"
 #include "Minecraft.h"
 #include "ItemStack.h"
 #include "Item.h"
@@ -89,11 +90,21 @@ void ItemRenderer::renderItem(EntityLiving* entityliving, ItemStack* itemstack, 
     }
 
     renderPushMatrix();
-    if (itemstack->itemID >= 0 && itemstack->itemID < 256 && Block::blocksList[itemstack->itemID] != nullptr && RenderBlocks::renderItemIn3d(Block::blocksList[itemstack->itemID]->getRenderType())) {
+    const int blockId = item->getBlockIDForRender();
+    if (blockId >= 0 && blockId < Block::BLOCK_REGISTRY_SIZE && Block::blocksList[blockId] != nullptr &&
+        RenderBlocks::renderItemIn3d(Block::blocksList[blockId]->getRenderType())) {
+        Block* block = Block::blocksList[blockId];
+        const int blockTexture = NewFeatures::textureForBlock(mc->renderEngine, block);
+        renderBindTexture(blockTexture > 0 ? blockTexture : mc->renderEngine->getTexture("/terrain.png"));
+        renderBlocksInstance->renderBlockAsItem(block, itemstack->getItemDamage(), 1.0f);
         renderBindTexture(mc->renderEngine->getTexture("/terrain.png"));
-        renderBlocksInstance->renderBlockAsItem(Block::blocksList[itemstack->itemID], itemstack->getItemDamage(), 1.0f);
     } else {
-        renderBindTexture(mc->renderEngine->getTexture(itemstack->itemID < 256 ? "/terrain.png" : "/gui/items.png"));
+        if (itemstack->itemID < 256) {
+            renderBindTexture(mc->renderEngine->getTexture("/terrain.png"));
+        } else {
+            const int itemTexture = NewFeatures::textureForItem(mc->renderEngine, item);
+            renderBindTexture(itemTexture > 0 ? itemTexture : mc->renderEngine->getTexture("/gui/items.png"));
+        }
         Tessellator* tessellator = &Tessellator::instance;
         int icon = entityliving->getItemIcon(itemstack, renderPass);
         float minU = (static_cast<float>((icon % 16) * 16) + 0.0f) / 256.0f;

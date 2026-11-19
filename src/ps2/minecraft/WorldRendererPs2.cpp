@@ -10,6 +10,8 @@
 #include "net/minecraft/src/Config.h"
 #include "net/minecraft/src/ConnectedTextures.h"
 #include "net/minecraft/src/Block.h"
+#include "net/minecraft/src/NewFeatures.h"
+#include "net/minecraft/src/XRayMode.h"
 #ifdef PS2_MERGE_WATER_TOPS
 #include "net/minecraft/src/CustomColorizer.h"
 #endif
@@ -727,6 +729,7 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 		const long long ps2ProfileMeshPassStartNs = (long long)(PlatformCompat::getMonotonicMicros() * 1000ULL);
 #endif
 		int_t margin = 1;
+		const bool xray = XRayMode::active();
 #if MC_LOG_LEVEL >= 2
 		const std::uint32_t ps2CacheSetupStart = platformProfileRenderPhaseBegin();
 #endif
@@ -760,7 +763,7 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 #if MC_LOG_LEVEL >= 2
 			const std::uint32_t ps2GreedyWorkStart = platformProfileRenderPhaseBegin();
 #endif
-			if (ps2BuildSectionCache != nullptr &&
+			if (!xray && ps2BuildSectionCache != nullptr &&
 				(!ps2BuildSectionCache->valid ||
 				 ps2BuildSectionCache->originX != x0 ||
 				 ps2BuildSectionCache->originY != y0 ||
@@ -812,7 +815,7 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 					greedyX1 = x0 + sliceEnd;
 				}
 
-				const int_t sliceVerts = ps2BuildSectionCache != nullptr && ps2BuildSectionCache->valid
+				const int_t sliceVerts = !xray && ps2BuildSectionCache != nullptr && ps2BuildSectionCache->valid
 					? ps2_greedy_mesh_face_raw(chunkcache, ps2BuildGreedyFace,
 					                                 greedyX0, greedyY0, greedyZ0,
 					                                 greedyX1, greedyY1, greedyZ1,
@@ -908,7 +911,7 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 			int_t z = z0 + lz;
 
 			int_t id = 0;
-			if (ps2BuildSectionCache != nullptr && ps2BuildSectionCache->valid)
+			if (!xray && ps2BuildSectionCache != nullptr && ps2BuildSectionCache->valid)
 				id = ps2BuildSectionCache->blockIds[static_cast<std::size_t>(local)];
 			else if (ps2BuildBlockLsb != nullptr && static_cast<std::size_t>(local) < ps2BuildBlockLsb->size())
 				id = (*ps2BuildBlockLsb)[static_cast<std::size_t>(local)] & 0xff;
@@ -921,6 +924,11 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 
 			Block *block = Block::blocksList[id];
 			if (block == nullptr)
+				continue;
+
+			// X-Ray: hide every block except ores and ancient debris. The
+			// greedy pass (above) emits those; this loop no longer sees them.
+			if (xray && !XRayMode::isVisibleBlock(id))
 				continue;
 
 			const Ps2BlockRenderInfo &renderInfo = ps2GetBlockRenderInfo(id);

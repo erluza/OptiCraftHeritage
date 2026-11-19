@@ -7,6 +7,7 @@
 #include "Entity.h"
 #include "EntityFX.h"
 #include "EntityDiggingFX.h"
+#include "NewFeatures.h"
 #include "Block.h"
 #include "MathHelper.h"
 #include "RenderEngine.h"
@@ -25,7 +26,7 @@ EffectRenderer::EffectRenderer(World *world, RenderEngine *renderengine)
     if (world != nullptr)
         worldObj = world;
 
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 7; i++)
     {
         fxEvictCursor[i] = 0;
         fxLayers[i].clear();
@@ -76,7 +77,7 @@ void EffectRenderer::updateEffects()
         fxLayers[i].clear();
     return;
 #endif
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 6; i++)
     {
         for (int j = 0; j < (int)fxLayers[i].size(); j++)
         {
@@ -113,8 +114,16 @@ void EffectRenderer::renderParticles(Entity *entity, float_t f)
     const float pocketDistance = PocketOptimizations::particleRenderDistance();
     const float pocketDistanceSq = pocketDistance * pocketDistance;
 
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 7; i++)
     {
+        if (i == 3)
+            continue;
+        if (i == 4 && NewFeatures::textureId() <= 0)
+            continue;
+        if (i == 5 && NewFeatures::bedTextureId() <= 0)
+            continue;
+        if (i == 6 && NewFeatures::textureId2() <= 0)
+            continue;
         if (fxLayers[i].empty())
             continue;
 
@@ -122,6 +131,9 @@ void EffectRenderer::renderParticles(Entity *entity, float_t f)
         if (i == 0) j = renderer->getTexture("/particles.png");
         if (i == 1) j = renderer->getTexture("/terrain.png");
         if (i == 2) j = renderer->getTexture("/gui/items.png");
+        if (i == 4) j = NewFeatures::textureId();
+        if (i == 5) j = NewFeatures::bedTextureId();
+        if (i == 6) j = NewFeatures::textureId2();
 
         renderBindTexture(j);
 
@@ -183,7 +195,7 @@ void EffectRenderer::renderLitParticles(Entity *entity, float_t f)
 void EffectRenderer::clearEffects(World *world)
 {
     worldObj = world;
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 6; i++)
     {
         fxEvictCursor[i] = 0;
         fxLayers[i].clear();
@@ -264,6 +276,6 @@ void EffectRenderer::addBlockHitEffects(int_t i, int_t j, int_t k, int_t l)
 std::string EffectRenderer::getStatistics()
 {
     std::ostringstream oss;
-    oss << (fxLayers[0].size() + fxLayers[1].size() + fxLayers[2].size());
+    oss << (fxLayers[0].size() + fxLayers[1].size() + fxLayers[2].size() + fxLayers[4].size() + fxLayers[5].size());
     return oss.str();
 }

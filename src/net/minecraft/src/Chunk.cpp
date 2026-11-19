@@ -1940,6 +1940,10 @@ void Chunk::remapBlocks()
 		ExtendedBlockStorage *storage = storageArrays[section];
 		if (storage == nullptr)
 			continue;
+		// Sectors with an Add nibble contain 12-bit ids; remapping their low
+		// bytes through the legacy 0..255 map would corrupt them.
+		if (storage->getBlockMSBArray() != nullptr)
+			continue;
 		std::vector<byte_t> &blocks = storage->func_48692_g();
 		ChunkBlockMap::remapBlockArray(blocks.data(), (int_t)blocks.size());
 		storage->func_48708_d();

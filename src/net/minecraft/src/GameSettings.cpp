@@ -116,6 +116,9 @@ void GameSettings::setDefaults()
     // Owner call: the Pocket profile is the default on every platform. An
     // options.txt carrying "pocketOptimizations:false" keeps the old choice.
     pocketOptimizations = true;
+    // Dynamic Lights ships enabled, like the 1.6.2 mod. An options.txt with
+    // "dynamicLights:false" keeps the previous choice.
+    dynamicLights = true;
     skin = "Default";
     keyBindAttack = new KeyBinding("key.attack", -100);
     keyBindUseItem = new KeyBinding("key.use", -99);
@@ -605,6 +608,8 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
         reloadChunkRenderers();
         platformViewDistanceApplyToWorld(mc);
     }
+    if (enumoptions == EnumOptions::DYNAMIC_LIGHTS)
+        dynamicLights = !dynamicLights;
     if (enumoptions == EnumOptions::INVERT_MOUSE)
         invertMouse = !invertMouse;
     if (enumoptions == EnumOptions::RENDER_DISTANCE)
@@ -1054,6 +1059,8 @@ bool GameSettings::getOptionOrdinalValue(const EnumOptions *enumoptions)
     // 13-entry array so the decompiler artifact stays untouched.
     if (enumoptions == EnumOptions::POCKET_OPTIMIZATIONS)
         return pocketOptimizations;
+    if (enumoptions == EnumOptions::DYNAMIC_LIGHTS)
+        return dynamicLights;
     if (enumoptions == EnumOptions::DISCORD_RICH_PRESENCE)
         return discordRichPresence;
 

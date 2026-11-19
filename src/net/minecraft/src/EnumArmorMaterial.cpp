@@ -15,6 +15,8 @@ int EnumArmorMaterialHelper::getDurability(EnumArmorMaterial material, int armor
     case EnumArmorMaterial::IRON: factor = 15; break;
     case EnumArmorMaterial::GOLD: factor = 7; break;
     case EnumArmorMaterial::DIAMOND: factor = 33; break;
+    case EnumArmorMaterial::COPPER: factor = 11; break;
+    case EnumArmorMaterial::NETHERITE: factor = 37; break;
     }
     return kBaseDurability[armorType] * factor;
 }
@@ -26,6 +28,8 @@ int EnumArmorMaterialHelper::getDamageReductionAmount(EnumArmorMaterial material
     static const int iron[4] = { 2, 6, 5, 2 };
     static const int gold[4] = { 2, 5, 3, 1 };
     static const int diamond[4] = { 3, 8, 6, 3 };
+    static const int copper[4] = { 2, 4, 3, 1 };
+    static const int netherite[4] = { 3, 8, 6, 3 };
     const int *values = cloth;
     switch (material)
     {
@@ -34,6 +38,8 @@ int EnumArmorMaterialHelper::getDamageReductionAmount(EnumArmorMaterial material
     case EnumArmorMaterial::IRON: values = iron; break;
     case EnumArmorMaterial::GOLD: values = gold; break;
     case EnumArmorMaterial::DIAMOND: values = diamond; break;
+    case EnumArmorMaterial::COPPER: values = copper; break;
+    case EnumArmorMaterial::NETHERITE: values = netherite; break;
     }
     return values[armorType];
 }
@@ -47,6 +53,8 @@ int EnumArmorMaterialHelper::getEnchantability(EnumArmorMaterial material)
     case EnumArmorMaterial::IRON: return 9;
     case EnumArmorMaterial::GOLD: return 25;
     case EnumArmorMaterial::DIAMOND: return 10;
+    case EnumArmorMaterial::COPPER: return 13;
+    case EnumArmorMaterial::NETHERITE: return 15;
     }
     return 0;
 }

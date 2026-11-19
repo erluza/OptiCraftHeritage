@@ -41,6 +41,7 @@ public:
 private:
 	TerrainNoiseBuffer &generateNoiseField(TerrainNoiseBuffer &ad, int_t i, int_t j, int_t k,
 	                                        int_t l, int_t i1, int_t j1); // func_4057_a
+	void generateAncientDebris(int_t chunkX, int_t chunkZ, byte_t *blocks);
 
 	// C++ constructs members in declaration order. Keep the Java RNG/noise order:
 	// every NoiseGeneratorOctaves constructor consumes hellRNG immediately.

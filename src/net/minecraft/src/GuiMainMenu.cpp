@@ -70,7 +70,7 @@ Random g_mainMenuRand;
 // version, and they show it in both the classic and the Legacy layouts. The
 // build numbers are the owner's call: they stay put until they say otherwise.
 #if PLATFORM_PS2
-#define OCH_PS2_BUILD "97B"
+#define OCH_PS2_BUILD "101.0"
 constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_PS2_BUILD;
 #undef OCH_PS2_BUILD
 #elif PLATFORM_WII
@@ -210,6 +210,14 @@ void GuiMainMenu::updateScreen()
         moveLegacySelection(-1);
     else if ((pad.pressed & PLATFORM_TEXT_DOWN) != 0)
         moveLegacySelection(1);
+#if PLATFORM_PS2
+    // The last row is split into Options... / Quit Game. Horizontal input
+    // moves between the two halves without changing the up/down column order.
+    if ((pad.pressed & PLATFORM_TEXT_LEFT) != 0)
+        moveLegacyHorizontal(-1);
+    else if ((pad.pressed & PLATFORM_TEXT_RIGHT) != 0)
+        moveLegacyHorizontal(1);
+#endif
 #if PLATFORM_PS2 || PLATFORM_PSP
     if ((pad.pressed & PLATFORM_TEXT_TYPE) != 0)
         activateLegacySelection();
@@ -282,6 +290,42 @@ void GuiMainMenu::moveLegacySelection(int_t direction)
     selectedControlIndex = legacyNextSelectableButton(controlList, selectedControlIndex, direction);
     legacyApplyMenuSelection(controlList, selectedControlIndex);
     if (selectedControlIndex != previous && mc != nullptr && mc->sndManager != nullptr)
+        mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
+}
+
+void GuiMainMenu::moveLegacyHorizontal(int_t direction)
+{
+    if (direction == 0 || hoveredControlIndex >= 0 || selectedControlIndex < 0 ||
+        selectedControlIndex >= static_cast<int_t>(controlList.size()))
+        return;
+
+    GuiButton *current = controlList[selectedControlIndex];
+    if (current == nullptr)
+        return;
+
+    // Only the split Options/Quit row has horizontal neighbours. Help & Options
+    // is id 0 and Quit is id 4 on the title screen.
+    int_t target = -1;
+    if (current->id == 0 && direction > 0)
+    {
+        for (int_t i = 0; i < static_cast<int_t>(controlList.size()); ++i)
+            if (controlList[i] != nullptr && controlList[i]->id == 4)
+                target = i;
+    }
+    else if (current->id == 4 && direction < 0)
+    {
+        for (int_t i = 0; i < static_cast<int_t>(controlList.size()); ++i)
+            if (controlList[i] != nullptr && controlList[i]->id == 0)
+                target = i;
+    }
+
+    if (target < 0 || controlList[target] == nullptr ||
+        !controlList[target]->enabled || !controlList[target]->enabled2)
+        return;
+
+    selectedControlIndex = target;
+    legacyApplyMenuSelection(controlList, selectedControlIndex);
+    if (mc != nullptr && mc->sndManager != nullptr)
         mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
 }
 

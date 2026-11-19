@@ -44,6 +44,7 @@
 #include "Material.h"
 #include "EntityPlayer.h"
 #include "Block.h"
+#include "XRayMode.h"
 #include "BlockLeaves.h"
 #include "EntityPlayerSP.h"
 #include "MouseHelper.h"
@@ -1337,7 +1338,9 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
             if (pad2.connected && !mc->isPlayerScreenActive(1))
             {
                 const float rx2 = pad2.rightX;
-                const float ry2 = pad2.rightY;
+                // Match the player-one path: pad Y is down-positive, while
+                // turnEntity wants positive mouse Y to look upward.
+                const float ry2 = -pad2.rightY;
                 if (rx2 != 0.0f || ry2 != 0.0f)
                 {
                     float sensitivity = mc->gameSettings->mouseSensitivity * 0.6f + 0.2f;
@@ -1809,6 +1812,25 @@ void EntityRenderer::renderSplitScreen(float partialTicks, int64_t renderTimeLim
 #endif
 }
 
+namespace
+{
+// X-Ray hides blocks; drawing the selection/breaking box on an invisible
+// block would reveal exactly what the mode is meant to hide. Only outline
+// ores and ancient debris.
+bool xrayHidesSelection(Minecraft *mc)
+{
+    if (!XRayMode::active() || mc == nullptr || mc->theWorld == nullptr ||
+        mc->objectMouseOver == nullptr ||
+        mc->objectMouseOver->typeOfHit != EnumMovingObjectType::TILE)
+        return false;
+
+    const int_t id = mc->theWorld->getBlockId(mc->objectMouseOver->blockX,
+                                               mc->objectMouseOver->blockY,
+                                               mc->objectMouseOver->blockZ);
+    return !XRayMode::isVisibleBlock(id);
+}
+}
+
 void EntityRenderer::renderWorld(float partialTicks, int64_t renderTimeLimitNano)
 {
     renderEnable(RenderCapability::CullFace);
@@ -2052,8 +2074,9 @@ void EntityRenderer::renderWorld(float partialTicks, int64_t renderTimeLimitNano
         
         // Seleccion de bloque bajo agua
 #if !PLATFORM_SKIP_BLOCK_SELECTION_BOX || PLATFORM_ENABLE_BLOCK_BREAK_OVERLAY
-        if (mc->objectMouseOver != nullptr && 
-            entityliving->isInsideOfMaterial(Material::water) && 
+        if (mc->objectMouseOver != nullptr &&
+            !xrayHidesSelection(mc) &&
+            entityliving->isInsideOfMaterial(Material::water) &&
             entityliving->isPlayer())
         {
             EntityPlayer* entityplayer = static_cast<EntityPlayer*>(entityliving);
@@ -2222,9 +2245,10 @@ void EntityRenderer::renderWorld(float partialTicks, int64_t renderTimeLimitNano
 
         // Seleccion de bloque (fuera de agua)
 #if !PLATFORM_SKIP_BLOCK_SELECTION_BOX || PLATFORM_ENABLE_BLOCK_BREAK_OVERLAY
-        if (cameraZoom == 1.0 && 
+        if (cameraZoom == 1.0 &&
             entityliving->isPlayer() &&
             mc->objectMouseOver != nullptr &&
+            !xrayHidesSelection(mc) &&
             !entityliving->isInsideOfMaterial(Material::water))
         {
             EntityPlayer* entityplayer1 = (EntityPlayer*)entityliving;

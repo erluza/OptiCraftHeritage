@@ -90,6 +90,7 @@ public:
 	static EnumOptions *MULTI_GPU;  // PC only: Multi-GPU mode (SLI/CrossFire/NVLink)
 	static EnumOptions *OPAQUE_ICE;
 	static EnumOptions *POCKET_OPTIMIZATIONS;  // runtime performance profile
+	static EnumOptions *DYNAMIC_LIGHTS;  // native held/dropped/entity lights
 	static EnumOptions *DISCORD_RICH_PRESENCE;  // PC only: Discord Rich Presence toggle
 
 	static EnumOptions *getEnumOptions(int_t i);

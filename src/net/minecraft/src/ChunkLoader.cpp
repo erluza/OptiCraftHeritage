@@ -53,6 +53,12 @@ namespace
 	static const std::size_t kLegacyBlockCount = 16u * 16u * (std::size_t)kLegacyHeight;
 	static const std::size_t kLegacyNibbleCount = kLegacyBlockCount / 2u;
 
+	inline int_t legacyNibbleAt(const std::vector<byte_t> &bytes, std::size_t index)
+	{
+		const byte_t packed = bytes[index >> 1];
+		return (index & 1u) == 0u ? (packed & 0xf) : ((packed >> 4) & 0xf);
+	}
+
 	enum LegacyNibblePlane
 	{
 		LegacyMetadata,
@@ -72,6 +78,71 @@ namespace
 			}
 		}
 		return out;
+	}
+
+	// Legacy McRegion is a 128-block byte array. The 4-bit "Add" sibling is
+	// the same extension Anvil uses for ids above 255; it is only written when
+	// the chunk actually contains one, so old saves keep their exact layout.
+	std::vector<byte_t> flattenLegacyBlockAdd(Chunk *chunk, bool &hasAdd)
+	{
+		hasAdd = false;
+		bool anyMsb = false;
+		for (int_t section = 0; section < Chunk::SECTION_COUNT && !anyMsb; ++section)
+		{
+			const ExtendedBlockStorage *storage = chunk->getBlockStorage(section);
+			anyMsb = storage != nullptr && storage->getBlockMSBArray() != nullptr;
+		}
+		if (!anyMsb)
+			return {};
+
+		std::vector<byte_t> out(kLegacyNibbleCount, 0);
+		for (int_t x = 0; x < 16; ++x)
+		{
+			for (int_t z = 0; z < 16; ++z)
+			{
+				for (int_t y = 0; y < kLegacyHeight; ++y)
+				{
+					const int_t high = (chunk->getBlockID(x, y, z) >> 8) & 0xf;
+					if (high == 0)
+						continue;
+					hasAdd = true;
+					const int_t index = x << 11 | z << 7 | y;
+					byte_t &packed = out[(std::size_t)(index >> 1)];
+					if ((index & 1) == 0)
+						packed = (byte_t)((packed & 0xf0) | high);
+					else
+						packed = (byte_t)((packed & 0x0f) | (high << 4));
+				}
+			}
+		}
+		return out;
+	}
+
+	void applyLegacyBlockAdd(Chunk *chunk, const std::vector<byte_t> &add)
+	{
+		if (chunk == nullptr || add.size() != (std::size_t)kLegacyNibbleCount)
+			return;
+		for (int_t x = 0; x < 16; ++x)
+		{
+			for (int_t z = 0; z < 16; ++z)
+			{
+				for (int_t y = 0; y < kLegacyHeight; ++y)
+				{
+					const std::size_t sourceIndex = (std::size_t)(x << 11 | z << 7 | y);
+					const int_t high = legacyNibbleAt(add, sourceIndex);
+					if (high == 0)
+						continue;
+					ExtendedBlockStorage *section = chunk->getBlockStorage(y >> 4);
+					if (section == nullptr)
+						continue;
+					const int_t blockId = (high << 8) | (chunk->getBlockID(x, y, z) & 0xff);
+					if (blockId <= 0 || blockId >= Block::BLOCK_REGISTRY_SIZE ||
+					    Block::blocksList[blockId] == nullptr)
+						continue;
+					section->setExtBlockID(x, y & 15, z, blockId);
+				}
+			}
+		}
 	}
 
 	std::vector<byte_t> flattenLegacyNibble(Chunk *chunk, LegacyNibblePlane plane)
@@ -155,6 +226,7 @@ namespace
 
 	Chunk *loadLegacyChunkFast(World *world, int_t chunkX, int_t chunkZ,
 	                           const std::vector<byte_t> &blocks,
+	                           const std::vector<byte_t> *add,
 	                           const std::vector<byte_t> *metadata,
 	                           const std::vector<byte_t> *skyLight,
 	                           const std::vector<byte_t> *blockLight)
@@ -165,6 +237,7 @@ namespace
 		std::unique_ptr<Chunk> chunk(new Chunk(world, chunkX, chunkZ));
 		ExtendedBlockStorage **storage = chunk->getBlockStorageArray();
 		std::vector<byte_t> *sectionBlocks[Chunk::SECTION_COUNT] = {};
+		NibbleArray *sectionAdd[Chunk::SECTION_COUNT] = {};
 		int_t blockCounts[Chunk::SECTION_COUNT] = {};
 		int_t randomTickCounts[Chunk::SECTION_COUNT] = {};
 
@@ -176,7 +249,8 @@ namespace
 				{
 					const std::size_t sourceIndex = (std::size_t)(x << 11 | z << 7 | y);
 					const byte_t sourceBlock = blocks[sourceIndex];
-					if ((sourceBlock & 0xff) == 0)
+					const int_t addBits = add != nullptr ? readPackedNibble(*add, sourceIndex) : 0;
+					if ((sourceBlock & 0xff) == 0 && addBits == 0)
 						continue;
 
 					const int_t sectionIndex = y >> 4;
@@ -186,19 +260,34 @@ namespace
 						sectionBlocks[sectionIndex] = &storage[sectionIndex]->func_48692_g();
 					}
 
-					const byte_t mappedBlock = ChunkBlockMap::remapBlock(sourceBlock);
-					const int_t blockId = mappedBlock & 0xff;
-					if (blockId == 0)
+					int_t blockId;
+					if (addBits != 0)
+					{
+						// Do not remap a 12-bit id: its low byte is not the
+						// legacy block it would otherwise name.
+						blockId = (addBits << 8) | (sourceBlock & 0xff);
+					}
+					else
+					{
+						blockId = ChunkBlockMap::remapBlock(sourceBlock) & 0xff;
+					}
+					if (blockId <= 0 || blockId >= Block::BLOCK_REGISTRY_SIZE ||
+					    Block::blocksList[blockId] == nullptr)
+					{
 						continue;
+					}
 
 					const std::size_t storageIndex = (std::size_t)(((y & 15) << 8) | (z << 4) | x);
-					(*sectionBlocks[sectionIndex])[storageIndex] = mappedBlock;
-					++blockCounts[sectionIndex];
-					if (blockId < Block::BLOCK_REGISTRY_SIZE && Block::blocksList[blockId] != nullptr &&
-					    Block::tickOnLoad[blockId])
+					(*sectionBlocks[sectionIndex])[storageIndex] = (byte_t)(blockId & 0xff);
+					if (blockId > 255)
 					{
-						++randomTickCounts[sectionIndex];
+						if (sectionAdd[sectionIndex] == nullptr)
+							sectionAdd[sectionIndex] = storage[sectionIndex]->createBlockMSBArray();
+						sectionAdd[sectionIndex]->set(x, y & 15, z, (blockId >> 8) & 0xf);
 					}
+					++blockCounts[sectionIndex];
+					if (Block::tickOnLoad[blockId])
+						++randomTickCounts[sectionIndex];
 				}
 			}
 		}
@@ -402,6 +491,10 @@ void ChunkLoader::storeChunkInCompound(Chunk *chunk, World *world, NBTTagCompoun
 	nbttagcompound->setInteger("zPos", chunk->zPosition);
 	nbttagcompound->setLong("LastUpdate", world->getWorldTime());
 	nbttagcompound->setByteArray("Blocks", flattenLegacyBlocks(chunk));
+	bool hasAdd = false;
+	std::vector<byte_t> add = flattenLegacyBlockAdd(chunk, hasAdd);
+	if (hasAdd)
+		nbttagcompound->setByteArray("Add", add);
 	nbttagcompound->setByteArray("Data", flattenLegacyNibble(chunk, LegacyMetadata));
 	nbttagcompound->setByteArray("SkyLight", flattenLegacyNibble(chunk, LegacySkyLight));
 	nbttagcompound->setByteArray("BlockLight", flattenLegacyNibble(chunk, LegacyBlockLight));
@@ -498,7 +591,14 @@ Chunk *ChunkLoader::loadChunkBlocksFromCompound(World *world, NBTTagCompound *nb
 		MC_LOG_INFO("chunk", "Invalid BlockLight size in chunk %d,%d: %zu bytes; expected %zu. Resetting block light.\n",
 			i, j, blockLightBytes.size(), NIBBLE_SIZE);
 
+	const std::vector<byte_t> &addBytes = nbttagcompound->getByteArrayRef("Add");
+	const bool validAdd = addBytes.size() == NIBBLE_SIZE;
+	if (!addBytes.empty() && !validAdd)
+		MC_LOG_INFO("chunk", "Invalid Add size in chunk %d,%d: %zu bytes; expected %zu. Ignoring high block ids.\n",
+			i, j, addBytes.size(), NIBBLE_SIZE);
+
 	Chunk *chunk = loadLegacyChunkFast(world, i, j, blocks,
+	                                  validAdd ? &addBytes : nullptr,
 	                                  validData ? &dataBytes : nullptr,
 	                                  validSkyLight ? &skyBytes : nullptr,
 	                                  validBlockLight ? &blockLightBytes : nullptr);
@@ -506,6 +606,12 @@ Chunk *ChunkLoader::loadChunkBlocksFromCompound(World *world, NBTTagCompound *nb
 		chunk->initBlockLight();
 #else
 	Chunk *chunk = new Chunk(world, std::move(blocks), i, j);
+	const std::vector<byte_t> addBytes = nbttagcompound->getByteArray("Add");
+	if (addBytes.size() == NIBBLE_SIZE)
+		applyLegacyBlockAdd(chunk, addBytes);
+	else if (!addBytes.empty())
+		MC_LOG_INFO("chunk", "Invalid Add size in chunk %d,%d: %zu bytes; expected %zu. Ignoring high block ids.\n",
+			i, j, addBytes.size(), NIBBLE_SIZE);
 
 	std::vector<byte_t> dataBytes = nbttagcompound->getByteArray("Data");
 	if (dataBytes.size() == NIBBLE_SIZE)

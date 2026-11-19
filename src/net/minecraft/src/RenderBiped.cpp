@@ -23,7 +23,9 @@ void RenderBiped::renderEquippedItems(EntityLiving* entityLiving, float f) {
         modelBipedMain->bipedRightArm->postRender(0.0625f);
         renderTranslate(-0.0625f, 0.4375f, 0.0625f);
 
-        if (itemStack->itemID >= 0 && itemStack->itemID < 256 && Block::blocksList[itemStack->itemID] != nullptr && RenderBlocks::renderItemIn3d(Block::blocksList[itemStack->itemID]->getRenderType())) {
+        const int blockId = item->getBlockIDForRender();
+        if (blockId >= 0 && blockId < Block::BLOCK_REGISTRY_SIZE && Block::blocksList[blockId] != nullptr &&
+            RenderBlocks::renderItemIn3d(Block::blocksList[blockId]->getRenderType())) {
             float f1 = 0.5f;
             renderTranslate(0.0f, 0.1875f, -0.3125f);
             f1 *= 0.75f;

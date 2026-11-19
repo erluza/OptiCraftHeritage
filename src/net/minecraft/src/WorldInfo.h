@@ -65,6 +65,7 @@ public:
 	int_t getGameType();
 	void setGameType(int_t gameType);
 	bool isMapFeaturesEnabled();
+	bool isNewFeaturesEnabled();
 	bool isHardcoreModeEnabled();
 	WorldType *getTerrainType();
 	void setTerrainType(WorldType *type);
@@ -92,6 +93,8 @@ private:
 	int_t saveVersion;
 	int_t gameType;
 	bool mapFeaturesEnabled;
+	bool newFeaturesEnabled;
+	bool newFeaturesEligible; // world was created by a 101+ build
 	bool hardcore;
 	bool raining;
 	int_t rainTime;

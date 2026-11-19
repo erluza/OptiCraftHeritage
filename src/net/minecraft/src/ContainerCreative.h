@@ -27,6 +27,9 @@ public:
 
     bool isUsableByPlayer(EntityPlayer *player) override;
     void scrollTo(float_t scroll);
+    // Highest first-row index that still fills the 9-row grid. Scrolling past
+    // this used to leave blank rows at the bottom of the legacy creative menu.
+    int_t getMaxFirstRow() const;
 
     void setCategory(int_t tabIndex);
     int_t getCategory() const { return currentTab; }

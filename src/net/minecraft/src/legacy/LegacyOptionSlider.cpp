@@ -162,8 +162,10 @@ void LegacyOptionSlider::drawButton(Minecraft *mc, int_t mouseX, int_t mouseY)
     renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     legacyDrawVanillaSliderKnob(knobX, yPosition, knobWidth, height, zLevel);
 
+    // Track is the gray Heritage art with the green knob: dark gray label
+    // while idle, white while it is the selected/active control.
     const int_t textColor = !enabled ? theme.disabledTextColor
-        : (active ? theme.selectedTextColor : static_cast<int_t>(0xffffffffu));
+        : (active ? static_cast<int_t>(0xffffffffu) : static_cast<int_t>(0xff303030u));
     legacyDrawCenteredOptionText(mc->fontRenderer, displayString, xPosition + width / 2,
         legacyOptionTextY(yPosition, height), textColor);
 

@@ -8,6 +8,7 @@
 #include "ISaveFormat.h"
 #include "WorldInfo.h"
 #include "WorldSettings.h"
+#include "NewFeatures.h"
 #include "WorldType.h"
 #include "PlayerControllerSP.h"
 #include "PlayerControllerCreative.h"
@@ -25,12 +26,14 @@ GuiCreateWorld::GuiCreateWorld(GuiScreen *parent)
     , textboxSeed(nullptr)
     , gameMode("survival")
     , generateStructures(true)
+    , newFeatures(false)
     , hardcore(false)
     , createClicked(false)
     , moreOptions(false)
     , gameModeButton(nullptr)
     , moreWorldOptionsButton(nullptr)
     , generateStructuresButton(nullptr)
+    , newFeaturesButton(nullptr)
     , worldTypeButton(nullptr)
     , worldSizeButton(nullptr)
     , limitedWorld(
@@ -98,6 +101,10 @@ void GuiCreateWorld::initGui()
     controlList.push_back(generateStructuresButton = new GuiButton(4, width / 2 - 155, 100, 150, 20,
         tr->translateKey("selectWorld.mapFeatures")));
     generateStructuresButton->enabled2 = false;
+    controlList.push_back(newFeaturesButton = new GuiButton(8, width / 2 - 75, 147, 150, 20,
+        "New features: OFF"));
+    newFeaturesButton->enabled = NewFeatures::available();
+    newFeaturesButton->enabled2 = false;
     controlList.push_back(worldTypeButton = new GuiButton(5, width / 2 + 5, 100, 150, 20,
         tr->translateKey("selectWorld.mapType")));
     worldTypeButton->enabled2 = false;
@@ -138,6 +145,10 @@ void GuiCreateWorld::updateButtonText()
 
     generateStructuresButton->displayString = tr->translateKey("selectWorld.mapFeatures") + " " +
         tr->translateKey(generateStructures ? "options.on" : "options.off");
+
+    if (newFeaturesButton != nullptr)
+        newFeaturesButton->displayString = std::string("New features: ") +
+            std::string(newFeatures ? "ON" : "OFF");
 
     WorldType *type = nullptr;
     if (worldTypeIndex >= 0 && worldTypeIndex < WorldType::WORLD_TYPE_COUNT)
@@ -249,7 +260,7 @@ void GuiCreateWorld::actionPerformed(GuiButton *button)
             type = WorldType::worldTypes[worldTypeIndex];
         }
 
-        WorldSettings settings(worldSeed, gameType, generateStructures, hardcore, type, worldSizeType);
+        WorldSettings settings(worldSeed, gameType, generateStructures, hardcore, type, worldSizeType, newFeatures);
         mc->startWorld(folderName, textboxWorldName->getText(), &settings);
         mc->displayGuiScreen(nullptr);
     }
@@ -258,6 +269,7 @@ void GuiCreateWorld::actionPerformed(GuiButton *button)
         moreOptions = !moreOptions;
         gameModeButton->enabled2 = !moreOptions;
         generateStructuresButton->enabled2 = moreOptions;
+        newFeaturesButton->enabled2 = moreOptions;
         worldTypeButton->enabled2 = moreOptions;
         if (worldSizeButton != nullptr)
             worldSizeButton->enabled2 = moreOptions;
@@ -297,6 +309,11 @@ void GuiCreateWorld::actionPerformed(GuiButton *button)
         generateStructures = !generateStructures;
         updateButtonText();
     }
+    else if (button->id == 8)
+    {
+        newFeatures = !newFeatures;
+        updateButtonText();
+    }
     else if (button->id == 5)
     {
 #if !PLATFORM_PSP
@@ -321,6 +338,7 @@ void GuiCreateWorld::keyTyped(char_t c, int_t key)
         moreOptions = false;
         gameModeButton->enabled2 = true;
         generateStructuresButton->enabled2 = false;
+        newFeaturesButton->enabled2 = false;
         worldTypeButton->enabled2 = false;
         if (worldSizeButton != nullptr)
             worldSizeButton->enabled2 = false;

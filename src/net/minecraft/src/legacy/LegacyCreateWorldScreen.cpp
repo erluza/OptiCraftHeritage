@@ -22,6 +22,7 @@
 #include "net/minecraft/src/SoundManager.h"
 #include "net/minecraft/src/StringTranslate.h"
 #include "net/minecraft/src/WorldType.h"
+#include "net/minecraft/src/NewFeatures.h"
 #include "pc/lwjgl/Keyboard.h"
 #include "platform/Input.h"
 #include "platform/PlatformConfig.h"
@@ -36,10 +37,11 @@ enum LegacyCreateButtonId
     BUTTON_GENERATE_STRUCTURES = 4,
     BUTTON_WORLD_TYPE = 5,
     BUTTON_DIFFICULTY = 6,
-    BUTTON_WORLD_SIZE = 7
+    BUTTON_WORLD_SIZE = 7,
+    BUTTON_NEW_FEATURES = 8
 };
 
-constexpr int_t CREATE_SELECTION_COUNT = 6;
+constexpr int_t CREATE_SELECTION_COUNT = 7;
 bool pointInside(int_t x, int_t y, int_t left, int_t top, int_t width, int_t height)
 {
     return x >= left && y >= top && x < left + width && y < top + height;
@@ -67,7 +69,10 @@ void LegacyCreateWorldScreen::configureLayout()
 {
     layout = legacyOptionsLayout(width, height, CREATE_SELECTION_COUNT, LegacyOptionsLayoutPreset::Form);
     textFieldHeight = layout.rowHeight;
-    labelOffsetY = std::max<int_t>(1, layout.rowHeight / 2);
+    // Keep the label fully above row 0 even when the form rows are compressed.
+    // At 14 px a half-row offset was 7 px, leaving the 8 px glyph one pixel
+    // inside the text field; 8 px is the smallest clean separation.
+    labelOffsetY = std::max<int_t>(8, layout.rowHeight / 2);
 }
 
 void LegacyCreateWorldScreen::initGui()
@@ -80,7 +85,7 @@ void LegacyCreateWorldScreen::initGui()
     panoramaAvailable = mc != nullptr && mc->renderEngine != nullptr &&
         mc->renderEngine->hasResource(legacyPanoramaResourcePath(mc->renderEngine));
 
-    controlList.push_back(new LegacyGuiButton(BUTTON_CREATE_WORLD, layout.contentX, layout.rowY(5),
+    controlList.push_back(new LegacyGuiButton(BUTTON_CREATE_WORLD, layout.contentX, layout.rowY(6),
         layout.contentWidth, layout.rowHeight, tr->translateKey("selectWorld.create")));
     controlList.push_back(gameModeButton = new LegacyGuiButton(BUTTON_GAME_MODE, layout.contentX, layout.rowY(1),
         layout.contentWidth, layout.rowHeight, tr->translateKey("selectWorld.gameMode")));
@@ -89,8 +94,11 @@ void LegacyCreateWorldScreen::initGui()
     controlList.push_back(legacyWorldSizeButton = new LegacyGuiButton(BUTTON_WORLD_SIZE, layout.contentX,
         layout.rowY(3), layout.contentWidth, layout.rowHeight, ""));
     worldSizeButton = legacyWorldSizeButton;
+    controlList.push_back(newFeaturesButton = new LegacyGuiButton(BUTTON_NEW_FEATURES, layout.contentX,
+        layout.rowY(4), layout.contentWidth, layout.rowHeight, "New features: OFF"));
+    newFeaturesButton->enabled = NewFeatures::available();
     controlList.push_back(moreWorldOptionsButton = new LegacyGuiButton(BUTTON_MORE_OPTIONS, layout.contentX,
-        layout.rowY(4), layout.contentWidth, layout.rowHeight, tr->translateKey("selectWorld.moreWorldOptions")));
+        layout.rowY(5), layout.contentWidth, layout.rowHeight, tr->translateKey("selectWorld.moreWorldOptions")));
     controlList.push_back(generateStructuresButton = new LegacyGuiButton(BUTTON_GENERATE_STRUCTURES,
         layout.contentX, layout.rowY(1), layout.contentWidth, layout.rowHeight,
         tr->translateKey("selectWorld.mapFeatures")));
@@ -129,6 +137,8 @@ void LegacyCreateWorldScreen::updateControlVisibility()
     difficultySlider->enabled2 = !moreOptions;
     generateStructuresButton->enabled2 = moreOptions;
     worldTypeButton->enabled2 = moreOptions;
+    if (newFeaturesButton != nullptr)
+        newFeaturesButton->enabled2 = true;
     if (worldSizeButton != nullptr)
         worldSizeButton->enabled2 = true;
 }
@@ -151,8 +161,9 @@ GuiButton *LegacyCreateWorldScreen::buttonForSelection(int_t index) const
     case 1: return moreOptions ? generateStructuresButton : gameModeButton;
     case 2: return moreOptions ? worldTypeButton : static_cast<GuiButton *>(difficultySlider);
     case 3: return worldSizeButton;
-    case 4: return moreWorldOptionsButton;
-    case 5: return !controlList.empty() ? controlList[0] : nullptr;
+    case 4: return newFeaturesButton;
+    case 5: return moreWorldOptionsButton;
+    case 6: return !controlList.empty() ? controlList[0] : nullptr;
     default: return nullptr;
     }
 }
@@ -167,10 +178,12 @@ int_t LegacyCreateWorldScreen::selectionForButton(const GuiButton *button) const
         return 2;
     if (button == worldSizeButton)
         return 3;
-    if (button == moreWorldOptionsButton)
+    if (button == newFeaturesButton)
         return 4;
-    if (!controlList.empty() && button == controlList[0])
+    if (button == moreWorldOptionsButton)
         return 5;
+    if (!controlList.empty() && button == controlList[0])
+        return 6;
     return -1;
 }
 
@@ -288,6 +301,13 @@ bool LegacyCreateWorldScreen::adjustSelection(int_t direction)
         mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
         return true;
 #endif
+    }
+    if (selectedControlIndex == 4)
+    {
+        newFeatures = !newFeatures;
+        updateButtonText();
+        mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
+        return true;
     }
     GuiButton *button = buttonForSelection(selectedControlIndex);
     if (button == nullptr || !button->enabled || !button->enabled2)
@@ -417,7 +437,7 @@ void LegacyCreateWorldScreen::actionPerformed(GuiButton *button)
     if (id == BUTTON_MORE_OPTIONS)
     {
         updateControlVisibility();
-        selectControl(4);
+        selectControl(5);
     }
     else if (id == BUTTON_WORLD_SIZE)
     {

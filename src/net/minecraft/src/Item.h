@@ -21,6 +21,13 @@ public:
     virtual ~Item() = default;
 
     virtual Item* setIconIndex(int icon);
+    // Item icon atlas. Vanilla uses /gui/items.png; the external New features
+    // items use their own item atlas.
+    virtual const char *getTextureFile() const { return textureFile; }
+    // Block items above the legacy 0..255 item range identify their block here
+    // so the item renderers can still draw them as 3D blocks.
+    virtual int getBlockIDForRender() const { return -1; }
+    Item* setTextureFile(const char *path) { textureFile = path; return this; }
     virtual Item* setMaxStackSize(int size);
     virtual Item* setIconCoord(int x, int y);
     virtual int getIconFromDamage(int damage);
@@ -235,6 +242,7 @@ protected:
     int maxStackSize;
     int maxDamage;
     int iconIndex = 0;
+    const char *textureFile = "/gui/items.png";
     bool bFull3D;
     bool hasSubtypes;
     Item* containerItem;

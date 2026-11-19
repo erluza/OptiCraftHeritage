@@ -16,6 +16,7 @@
 #include "InventoryPlayer.h"
 #include "Item.h"
 #include "ItemStack.h"
+#include "NewFeatures.h"
 #include "Slot.h"
 #include "Minecraft.h"
 #include "GameSettings.h"
@@ -28,6 +29,17 @@ static int_t getCreativeCategory(ItemStack *stack)
         return CREATIVE_TAB_MATERIALS;
 
     const int_t id = stack->itemID;
+    if (NewFeatures::isBedItem(id) || NewFeatures::isSignItem(id))
+        return CREATIVE_TAB_DECORATION;
+    if (NewFeatures::isStairDisplayBlock(id))
+        return CREATIVE_TAB_BUILDING;
+    // New features plain cubes (legacy ids and the Atlas-2 range above 255)
+    // belong with the building blocks.
+    if (NewFeatures::isPlainFeatureBlock(id))
+        return CREATIVE_TAB_BUILDING;
+    if (NewFeatures::isCraftItem(id))
+        return NewFeatures::craftItemIsEquipment(id) ? CREATIVE_TAB_COMBAT_TOOLS
+                                                     : CREATIVE_TAB_MATERIALS;
 
     if (id < 256)
     {
@@ -274,11 +286,43 @@ ContainerCreative::ContainerCreative(EntityPlayer *player)
         addItemStack(new ItemStack(block, 1, meta));
     }
 
+    // New features sit directly behind the last vanilla block, before the
+    // item-only entries, so the creative grid keeps the block section together.
+    if (NewFeatures::available() && NewFeatures::enabledForCurrentWorld())
+    {
+        for (Block *block : NewFeatures::blocks())
+            if (NewFeatures::isPlainFeatureBlock(block->blockID))
+                addItemStack(new ItemStack(block, 1, 0));
+
+        // Stairs are real blocks above 255, but their inventory entry is a
+        // display block in the legacy item range plus a variant damage.
+        for (int displayId = 166; displayId <= 169; ++displayId)
+        {
+            for (int damage = 0; damage < 16; ++damage)
+            {
+                if (NewFeatures::stairBlockForDisplay(displayId, damage) >= 0)
+                    addItemStack(new ItemStack(displayId, 1, damage));
+            }
+        }
+    }
+
     for (int_t id = 256; id < Item::ITEM_LIST_SIZE; ++id)
     {
         Item *item = Item::itemsList[id];
-        if (item != nullptr && item != Item::potion && item != Item::monsterPlacer && item != Item::dyePowder)
-            addItemStack(new ItemStack(item));
+        if (item == nullptr || item == Item::potion || item == Item::monsterPlacer || item == Item::dyePowder)
+            continue;
+        // Block items are added by the block section above (including the
+        // Atlas-2 blocks whose item ids are above 255); do not list them twice.
+        if (item->getBlockIDForRender() >= 0)
+            continue;
+        if (NewFeatures::isNewFeatureItem(id) &&
+            (!NewFeatures::available() || !NewFeatures::enabledForCurrentWorld()))
+            continue;
+        // Beds are temporarily hidden from the creative pages; the blocks and
+        // their items remain registered for existing worlds and crafting.
+        if (NewFeatures::isBedItem(id))
+            continue;
+        addItemStack(new ItemStack(item));
     }
 
     if (Item::dyePowder != nullptr)
@@ -367,14 +411,24 @@ bool ContainerCreative::isUsableByPlayer(EntityPlayer *)
     return true;
 }
 
+int_t ContainerCreative::getMaxFirstRow() const
+{
+    const int_t totalRows = ((int_t)itemList.size() + 7) / 8;
+    return totalRows > 9 ? totalRows - 9 : 0;
+}
+
 void ContainerCreative::scrollTo(float_t scroll)
 {
-    int_t rows = (int_t)itemList.size() / 8 - 8 + 1;
-    if (rows < 0)
-        rows = 0;
-    int_t firstRow = (int_t)((double)(scroll * (float_t)rows) + 0.5);
+    const int_t maxFirstRow = getMaxFirstRow();
+    if (scroll < 0.0f)
+        scroll = 0.0f;
+    if (scroll > 1.0f)
+        scroll = 1.0f;
+    int_t firstRow = (int_t)((double)(scroll * (float_t)maxFirstRow) + 0.5);
     if (firstRow < 0)
         firstRow = 0;
+    if (firstRow > maxFirstRow)
+        firstRow = maxFirstRow;
 
     InventoryBasic *creativeInventory = GuiContainerCreative::getInventory();
     for (int_t row = 0; row < 9; ++row)

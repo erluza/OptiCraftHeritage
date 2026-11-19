@@ -2,6 +2,8 @@
 #include "LegacyMainMenu.h"
 
 #include "platform/PlatformConfig.h"
+
+#include <algorithm>
 #include "LegacyGuiButton.h"
 #include "LegacyMainMenuLayout.h"
 #include "net/minecraft/src/GuiButton.h"
@@ -12,6 +14,40 @@
 void legacyCreateMainMenuButtons(std::vector<GuiButton *> &controlList, GuiButton *&multiplayerButton,
     int_t screenWidth, int_t screenHeight, bool hideQuitButton)
 {
+#if PLATFORM_PS2
+    // Console reference composition: four full-width rows and the last row
+    // split into Options... / Quit Game. The layout carries five rows, not
+    // six buttons, so the column height and centring match the reference.
+    const LegacyMainMenuLayout ps2Layout = legacyMainMenuLayout(screenWidth, screenHeight, 5, true);
+    const int_t ps2Stride = ps2Layout.buttonHeight + ps2Layout.buttonSpacing;
+    StringTranslate *ps2Tr = StringTranslate::getInstance();
+    auto addPs2Button = [&](int_t id, const std::string &label, int_t x, int_t y, int_t w) -> GuiButton *
+    {
+        GuiButton *button = new LegacyGuiButton(id, x, y, w, ps2Layout.buttonHeight, label);
+        controlList.push_back(button);
+        return button;
+    };
+
+    addPs2Button(1, uiText("Play Game"), ps2Layout.buttonX, ps2Layout.firstButtonY,
+        ps2Layout.buttonWidth);
+    multiplayerButton = addPs2Button(2, ps2Tr->translateKey("menu.multiplayer"),
+        ps2Layout.buttonX, ps2Layout.firstButtonY + ps2Stride, ps2Layout.buttonWidth);
+    addPs2Button(3, uiText("Mods"), ps2Layout.buttonX,
+        ps2Layout.firstButtonY + 2 * ps2Stride, ps2Layout.buttonWidth);
+    addPs2Button(6, "Skins", ps2Layout.buttonX,
+        ps2Layout.firstButtonY + 3 * ps2Stride, ps2Layout.buttonWidth);
+
+    const int_t lastRowY = ps2Layout.firstButtonY + 4 * ps2Stride;
+    const int_t splitGap = std::max<int_t>(3, ps2Layout.buttonWidth * 3 / 100);
+    const int_t halfWidth = (ps2Layout.buttonWidth - splitGap) / 2;
+    addPs2Button(0, uiText("Help & Options"), ps2Layout.buttonX, lastRowY,
+        hideQuitButton ? ps2Layout.buttonWidth : halfWidth);
+    if (!hideQuitButton)
+        addPs2Button(4, ps2Tr->translateKey("menu.quit"),
+            ps2Layout.buttonX + halfWidth + splitGap, lastRowY,
+            ps2Layout.buttonWidth - halfWidth - splitGap);
+    return;
+#else
     const int_t buttonCount = legacyMainMenuButtonCount(hideQuitButton);
     // This factory lays out the title screen only (called from
     // GuiMainMenu::initGui), so it opts into the PS2 reference-sized title
@@ -84,4 +120,5 @@ void legacyCreateMainMenuButtons(std::vector<GuiButton *> &controlList, GuiButto
         }
     }
 #endif
+#endif // PLATFORM_PS2
 }

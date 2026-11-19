@@ -20,6 +20,7 @@ enum LegacyVideoButtonId
     BUTTON_RENDER_DISTANCE = 300,
     BUTTON_GRAPHICS = 301,
     BUTTON_SMOOTH_LIGHTING = 302,
+    BUTTON_DYNAMIC_LIGHTS = 309,
     BUTTON_VIEW_BOBBING = 303,
     BUTTON_CLOUDS = 304,
     BUTTON_FOG = 305,
@@ -34,26 +35,26 @@ enum LegacyVideoButtonId
 LegacyVideoOptions::LegacyVideoOptions(GuiScreen *parent, GameSettings *settingsValue,
     LegacyOptionsBackgroundMode backgroundModeValue)
     : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), pocketOptimizationsCheckbox(nullptr),
-      graphicsCheckbox(nullptr), smoothLightingCheckbox(nullptr), viewBobbingCheckbox(nullptr),
-      cloudsCheckbox(nullptr), fogCheckbox(nullptr), deflickerCheckbox(nullptr)
+      graphicsCheckbox(nullptr), smoothLightingCheckbox(nullptr), dynamicLightsCheckbox(nullptr),
+      viewBobbingCheckbox(nullptr), cloudsCheckbox(nullptr), fogCheckbox(nullptr), deflickerCheckbox(nullptr)
 {
 }
 
 void LegacyVideoOptions::initGui()
 {
 #if PLATFORM_WII
-    const int_t rowCount = 8;
+    const int_t rowCount = 9;
 #elif PLATFORM_PS2
-    const int_t rowCount = 7;
+    const int_t rowCount = 8;
 #elif defined(CTR_PLATFORM)
     // Fancy Graphics is hidden on 3DS (it blacks the screen out), matching
     // the common GuiVideoSettings menu, and the Brightness slider with it:
     // the brightness table the slider writes never re-enters the mesh-baked
     // lighting. The Fog checkbox is back -- the PICA fog unit is wired now
     // -- so two rows fewer than the desktop layout.
-    const int_t rowCount = 7;
+    const int_t rowCount = 8;
 #else
-    const int_t rowCount = 9;
+    const int_t rowCount = 10;
 #endif
     configureLegacyLayout(rowCount, true, LegacyOptionsLayoutPreset::Compact);
     const int_t x = legacyLayout.contentX;
@@ -75,10 +76,13 @@ void LegacyVideoOptions::initGui()
 #endif
     smoothLightingCheckbox = new LegacyOptionCheckbox(BUTTON_SMOOTH_LIGHTING, x, legacyLayout.rowY(row++), w, h,
         uiText("Smooth Lighting"), legacySmoothLightingChecked(settings->ofAoLevel));
+    dynamicLightsCheckbox = new LegacyOptionCheckbox(BUTTON_DYNAMIC_LIGHTS, x, legacyLayout.rowY(row++), w, h,
+        uiText("Dynamic Lights"), settings->dynamicLights);
     viewBobbingCheckbox = new LegacyOptionCheckbox(BUTTON_VIEW_BOBBING, x, legacyLayout.rowY(row++), w, h,
         uiText("View Bobbing"), settings->viewBobbing);
 
     controlList.push_back(smoothLightingCheckbox);
+    controlList.push_back(dynamicLightsCheckbox);
     controlList.push_back(viewBobbingCheckbox);
 
 #if !(PLATFORM_PS2 || PLATFORM_WII)
@@ -128,6 +132,7 @@ void LegacyVideoOptions::syncCheckboxes()
     if (graphicsCheckbox != nullptr)
         graphicsCheckbox->setChecked(settings->fancyGraphics);
     smoothLightingCheckbox->setChecked(legacySmoothLightingChecked(settings->ofAoLevel));
+    dynamicLightsCheckbox->setChecked(settings->dynamicLights);
     viewBobbingCheckbox->setChecked(settings->viewBobbing);
     if (cloudsCheckbox != nullptr)
         cloudsCheckbox->setChecked(legacyCloudsChecked(settings->ofClouds));
@@ -155,6 +160,10 @@ void LegacyVideoOptions::actionPerformed(GuiButton *button)
     case BUTTON_SMOOTH_LIGHTING:
         settings->setOptionFloatValue(EnumOptions::AO_LEVEL,
             legacySmoothLightingToggleValue(settings->ofAoLevel));
+        syncCheckboxes();
+        return;
+    case BUTTON_DYNAMIC_LIGHTS:
+        settings->setOptionValue(EnumOptions::DYNAMIC_LIGHTS, 1);
         syncCheckboxes();
         return;
     case BUTTON_VIEW_BOBBING:

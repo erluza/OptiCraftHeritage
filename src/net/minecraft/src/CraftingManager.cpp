@@ -13,6 +13,7 @@
 #include "InventoryCrafting.h"
 #include "Item.h"
 #include "ItemStack.h"
+#include "NewFeatures.h"
 #include "RecipeSorter.h"
 #include "RecipesArmor.h"
 #include "RecipesCrafting.h"
@@ -131,6 +132,8 @@ CraftingManager::CraftingManager()
 	addShapelessRecipe(new ItemStack(Item::fireballCharge, 3),     { Item::gunpowder, Item::blazePowder, Item::coal });
 	addShapelessRecipe(new ItemStack(Item::fireballCharge, 3),     { Item::gunpowder, Item::blazePowder, new ItemStack(Item::coal, 1, 1) });
 
+	NewFeatures::addRecipes(this);
+
 	std::stable_sort(recipes.begin(), recipes.end(), RecipeSorter(this));
 	MC_LOG_INFO("recipe", "%u recipes\n", static_cast<unsigned>(recipes.size()));
 }
@@ -246,6 +249,10 @@ ItemStack *CraftingManager::findMatchingRecipe(InventoryCrafting *inventorycraft
 
 	for (IRecipe *irecipe : recipes)
 	{
+		ItemStack *output = irecipe->getRecipeOutput();
+		if (output != nullptr && NewFeatures::isNewFeatureItem(output->itemID) &&
+			(!NewFeatures::available() || !NewFeatures::enabledForCurrentWorld()))
+			continue;
 		if (irecipe->matches(inventorycrafting))
 		{
 			return irecipe->getCraftingResult(inventorycrafting);

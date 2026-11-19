@@ -108,10 +108,11 @@ struct PromptRow
     unsigned int fontRevision;
     RenderCapturedMesh captured;
     bool capturedValid;
+    bool widescreen;
     bool valid;
 
     PromptRow() : y(0), screenWidth(-1), screenHeight(-1), fontOwner(nullptr),
-                  fontRevision(0), capturedValid(false), valid(false)
+                  fontRevision(0), capturedValid(false), widescreen(false), valid(false)
     {
         for (int_t i = 0; i < PROMPT_COUNT; ++i)
             x[i] = 0;
@@ -126,7 +127,10 @@ bool refreshRowKey(Minecraft *mc, const GameSettings &settings, FontRenderer *fo
                    int_t screenWidth, int_t screenHeight)
 {
     const unsigned int fontRevision = font != nullptr ? font->getTextCacheRevision() : 0u;
+    // 16:9 changes the row's horizontal anchor on PS2, so the aspect setting
+    // belongs in the key alongside the dimensions that drive the layout.
     bool hit = row.valid && row.screenWidth == screenWidth && row.screenHeight == screenHeight &&
+        row.widescreen == settings.widescreen &&
         row.fontOwner == font && row.fontRevision == fontRevision && row.language == settings.language;
     row.language = settings.language;
     for (int_t i = 0; i < PROMPT_COUNT; ++i)
@@ -156,6 +160,7 @@ void rebuildRow(const GameSettings &settings, FontRenderer *font, PromptRow &row
     row.y = legacyHintRowY(screenHeight, isSplit);
     row.screenWidth = screenWidth;
     row.screenHeight = screenHeight;
+    row.widescreen = settings.widescreen;
     row.fontOwner = font;
     row.fontRevision = font != nullptr ? font->getTextCacheRevision() : 0u;
     row.captured.clear();
@@ -174,7 +179,16 @@ void rebuildRow(const GameSettings &settings, FontRenderer *font, PromptRow &row
         gap = std::max<int_t>(1, (availableWidth - textWidth) / (visible - 1));
 
     const int_t rowWidth = textWidth + gap * std::max<int_t>(0, visible - 1);
-    int_t x = std::max<int_t>(LEGACY_HINT_MARGIN, (screenWidth - rowWidth) / 2);
+    // Legacy consoles keep the row centered on a 4:3 display. A 16:9 PS2
+    // canvas is wider than the controls need, so anchor the row to the left
+    // edge instead of leaving it stranded in the middle of the screen.
+#if PLATFORM_PS2
+    const bool anchorLeft = settings.widescreen;
+#else
+    const bool anchorLeft = false;
+#endif
+    int_t x = anchorLeft ? LEGACY_HINT_MARGIN
+                         : std::max<int_t>(LEGACY_HINT_MARGIN, (screenWidth - rowWidth) / 2);
     for (int_t i = 0; i < PROMPT_COUNT; ++i)
     {
         if (row.texts[i].empty())

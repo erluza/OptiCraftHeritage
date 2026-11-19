@@ -25,8 +25,9 @@ ItemPickaxe::ItemPickaxe(int i, EnumToolMaterial enumtoolmaterial)
 }
 
 bool ItemPickaxe::canHarvestBlock(Block* block) {
-    if (block == Block::obsidian) {
-        return EnumToolMaterialHelper::getHarvestLevel(toolMaterial) == 3;
+    if (block == Block::obsidian || block == Block::ancientDebris ||
+        block == Block::netheriteBlock) {
+        return EnumToolMaterialHelper::getHarvestLevel(toolMaterial) >= 3;
     }
     if (block == Block::blockDiamond || block == Block::oreDiamond) {
         return EnumToolMaterialHelper::getHarvestLevel(toolMaterial) >= 2;
@@ -42,6 +43,11 @@ bool ItemPickaxe::canHarvestBlock(Block* block) {
     }
     if (block == Block::oreRedstone || block == Block::oreRedstoneGlowing) {
         return EnumToolMaterialHelper::getHarvestLevel(toolMaterial) >= 2;
+    }
+    // Copper ore uses the same stone-tier requirement as iron: a wooden or
+    // golden pickaxe breaks it without a drop, stone/copper and better harvest it.
+    if (block == Block::oreCopper) {
+        return EnumToolMaterialHelper::getHarvestLevel(toolMaterial) >= 1;
     }
     if (block->blockMaterial == Material::rock) {
         return true;

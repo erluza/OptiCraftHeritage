@@ -10,6 +10,16 @@
 #include "BlockTallGrass.h"
 #include "BlockVine.h"
 
+namespace
+{
+	// The burn-rate tables are the original 256-entry Java arrays. New features
+	// blocks above 255 simply never burn.
+	inline bool hasBurnRate(int_t blockId)
+	{
+		return blockId >= 0 && blockId < 256;
+	}
+}
+
 BlockFire::BlockFire(int_t i, int_t j) :
 	Block(i, j, Material::fire)
 {
@@ -179,7 +189,8 @@ void BlockFire::updateTick(World *world, int_t i, int_t j, int_t k, Random &rand
 
 void BlockFire::tryToCatchBlockOnFire(World *world, int_t i, int_t j, int_t k, int_t l, Random &random, int_t i1)
 {
-	int_t j1 = abilityToCatchFire[world->getBlockId(i, j, k)];
+	const int_t targetId = world->getBlockId(i, j, k);
+	int_t j1 = hasBurnRate(targetId) ? abilityToCatchFire[targetId] : 0;
 	if (random.nextInt(l) < j1)
 	{
 		bool flag = world->getBlockId(i, j, k) == Block::tnt->blockID;
@@ -239,12 +250,14 @@ bool BlockFire::isCollidable()
 
 bool BlockFire::canBlockCatchFire(IBlockAccess *iblockaccess, int_t i, int_t j, int_t k)
 {
-	return chanceToEncourageFire[iblockaccess->getBlockId(i, j, k)] > 0;
+	const int_t blockId = iblockaccess->getBlockId(i, j, k);
+	return hasBurnRate(blockId) && chanceToEncourageFire[blockId] > 0;
 }
 
 int_t BlockFire::getChanceToEncourageFire(World *world, int_t i, int_t j, int_t k, int_t l)
 {
-	int_t i1 = chanceToEncourageFire[world->getBlockId(i, j, k)];
+	const int_t targetId = world->getBlockId(i, j, k);
+	int_t i1 = hasBurnRate(targetId) ? chanceToEncourageFire[targetId] : 0;
 	if (i1 > l)
 	{
 		return i1;

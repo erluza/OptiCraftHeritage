@@ -2,6 +2,7 @@
 
 #include "GameResources.h"
 #include "platform/Log.h"
+#include "NewFeatures.h"
 #include <memory>
 
 namespace
@@ -235,6 +236,7 @@ std::string StringTranslate::translateUi(const std::string &english)
     if (currentLanguage.rfind("es_", 0) == 0)
     {
         if (english == "Change Skin") return "Cambiar aspecto";
+        if (english == "Dynamic Lights") return "Luces dinámicas";
         if (english == "Split Screen") return "Pantalla dividida";
         if (english == "Horizontal") return "Horizontal";
         if (english == "Vertical") return "Vertical";
@@ -325,6 +327,43 @@ std::string StringTranslate::translateKey(const std::string &s)
             return "Fabricar";
         return "Crafting";
     }
+
+    // New features block names. The base assets.pak predates these blocks, so
+    // they are answered here instead of forcing a 212 MB pak rebuild.
+    const bool isEs = currentLanguage.rfind("es_", 0) == 0;
+    if (s == "tile.cinnabar.name") return isEs ? "Cinabrio" : "Cinnabar";
+    if (s == "tile.polished_cinnabar.name") return isEs ? "Cinabrio pulido" : "Polished Cinnabar";
+    if (s == "tile.cinnabar_bricks.name") return isEs ? "Ladrillos de cinabrio" : "Cinnabar Bricks";
+    if (s == "tile.chiseled_cinnabar.name") return isEs ? "Cinabrio cincelado" : "Chiseled Cinnabar";
+    if (s == "tile.sulfur.name") return isEs ? "Azufre" : "Sulfur";
+    if (s == "tile.polished_sulfur.name") return isEs ? "Azufre pulido" : "Polished Sulfur";
+    if (s == "tile.sulfur_bricks.name") return isEs ? "Ladrillos de azufre" : "Sulfur Bricks";
+    if (s == "tile.chiseled_sulfur.name") return isEs ? "Azufre cincelado" : "Chiseled Sulfur";
+    if (s == "tile.resin_block.name") return isEs ? "Bloque de resina" : "Block of Resin";
+    if (s == "tile.resin_bricks.name") return isEs ? "Ladrillos de resina" : "Resin Bricks";
+
+    const std::string tilePrefix = "tile.";
+    const std::string nameSuffix = ".name";
+    if (s.size() > tilePrefix.size() + nameSuffix.size() &&
+        s.compare(0, tilePrefix.size(), tilePrefix) == 0 &&
+        s.compare(s.size() - nameSuffix.size(), nameSuffix.size(), nameSuffix) == 0)
+    {
+        const std::string key = s.substr(tilePrefix.size(),
+            s.size() - tilePrefix.size() - nameSuffix.size());
+        if (const char *translated = NewFeatures::translatedName(key, isEs))
+            return translated;
+    }
+
+    const std::string itemPrefix = "item.";
+    if (s.size() > itemPrefix.size() + nameSuffix.size() &&
+        s.compare(0, itemPrefix.size(), itemPrefix) == 0 &&
+        s.compare(s.size() - nameSuffix.size(), nameSuffix.size(), nameSuffix) == 0)
+    {
+        const std::string key = s.substr(itemPrefix.size(),
+            s.size() - itemPrefix.size() - nameSuffix.size());
+        if (const char *translated = NewFeatures::translatedName(key, isEs))
+            return translated;
+    }
     return s;
 }
 
@@ -383,6 +422,11 @@ std::string StringTranslate::translateNamedKey(const std::string &s)
         if (s == "item.fishRaw") return "Pescado crudo";
         if (s == "item.fishCooked") return "Pescado cocinado";
     }
+    // Tile names are answered by translateKey (including the new features
+    // fallbacks); do not blank them just because they are absent from the
+    // base assets.pak lang table.
+    if (s.rfind("tile.", 0) == 0)
+        return translateKey(s + ".name");
     return "";
 }
 

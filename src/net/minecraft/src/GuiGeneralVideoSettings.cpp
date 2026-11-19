@@ -30,6 +30,7 @@ void GuiGeneralVideoSettings::initGui()
 #endif
         EnumOptions::RENDER_DISTANCE_FINE,
         EnumOptions::AO_LEVEL,
+        EnumOptions::DYNAMIC_LIGHTS,
         EnumOptions::FRAMERATE_LIMIT,
         EnumOptions::ANAGLYPH,
         EnumOptions::VIEW_BOBBING,

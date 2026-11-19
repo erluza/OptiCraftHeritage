@@ -2,6 +2,7 @@
 
 #ifdef PS2_PLATFORM
 
+#include "client/GuiSplitScreenWarning.h"
 #include "client/Minecraft.h"
 #include "net/minecraft/src/EntityPlayerSP.h"
 #include "net/minecraft/src/World.h"
@@ -193,9 +194,25 @@ void tick(Minecraft *mc)
 
     if (mc->thePlayer2 == nullptr)
     {
-        if ((tickPressed & PS2_PAD_START) && mc->theWorld != nullptr && !mc->theWorld->multiplayerWorld && mc->thePlayer != nullptr)
+        if ((tickPressed & PS2_PAD_START) && mc->theWorld != nullptr && !mc->theWorld->multiplayerWorld &&
+            mc->thePlayer != nullptr && mc->currentScreen == nullptr)
         {
-            joinPlayer2(mc);
+            WorldInfo *worldInfo = mc->theWorld->getWorldInfo();
+            if (worldInfo != nullptr && worldInfo->isLimitedWorld())
+            {
+                // Antes de arrancar el splitscreen, avisar que es experimental.
+                // El modal lo controla el pad 2 (el mismo que lo abrió).
+                mc->setScreenOwnedByPlayer2(true);
+                ps2SetMenuPad(1);
+                ps2SetMenuOwnerPad(1);
+                mc->displayGuiScreen(new GuiSplitScreenWarning());
+            }
+            else
+            {
+                // joinPlayer2() muestra el mensaje de que solo funciona en
+                // mundos Antiguos (256x256).
+                joinPlayer2(mc);
+            }
         }
         return;
     }

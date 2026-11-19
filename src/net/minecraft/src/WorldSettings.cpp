@@ -1,9 +1,11 @@
 #include "WorldSettings.h"
 
 WorldSettings::WorldSettings(int64_t worldSeed, int_t type, bool featuresEnabled,
-                             bool hardcore, WorldType *worldType, int_t sizeType) :
+                             bool hardcore, WorldType *worldType, int_t sizeType,
+                             bool newFeatures) :
 	seed(worldSeed), gameType(type), mapFeaturesEnabled(featuresEnabled),
-	hardcoreEnabled(hardcore), terrainType(worldType), worldSizeType(sizeType)
+	newFeaturesEnabled(newFeatures), hardcoreEnabled(hardcore),
+	terrainType(worldType), worldSizeType(sizeType)
 {
 }
 
@@ -25,6 +27,11 @@ bool WorldSettings::getHardcoreEnabled() const
 bool WorldSettings::isMapFeaturesEnabled() const
 {
 	return mapFeaturesEnabled;
+}
+
+bool WorldSettings::isNewFeaturesEnabled() const
+{
+	return newFeaturesEnabled;
 }
 
 WorldType *WorldSettings::getTerrainType() const

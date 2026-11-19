@@ -11,6 +11,7 @@ class BlockSign : public BlockContainer
 public:
 	bool getBlocksMovement(IBlockAccess *iblockaccess, int_t i, int_t j, int_t k) override;
 	BlockSign(int_t i, TileEntity* (*entityFactory)(), bool flag);
+	bool isFreestandingSign() const { return isFreestanding; }
 	AxisAlignedBB *getCollisionBoundingBoxFromPool(World *world, int_t i, int_t j, int_t k) override;
 	AxisAlignedBB *getSelectedBoundingBoxFromPool(World *world, int_t i, int_t j, int_t k) override;
 	void setBlockBoundsBasedOnState(IBlockAccess *iblockaccess, int_t i, int_t j, int_t k) override;

@@ -5,6 +5,8 @@
 #include "ps2/render/Ps2Tuning.h"
 
 #include "net/minecraft/src/Block.h"
+#include "net/minecraft/src/NewFeatures.h"
+#include "net/minecraft/src/XRayMode.h"
 #include "net/minecraft/src/BlockGrass.h"
 #include "net/minecraft/src/BlockLeaves.h"
 #include "net/minecraft/src/Chunk.h"
@@ -159,6 +161,10 @@ static FaceKey makeFaceKey(SectionReader &reader, int_t face,
 	if (!ps2_is_greedy_cube(block))
 		return key;
 
+	const bool xray = XRayMode::active();
+	if (xray && !XRayMode::isVisibleBlock(id))
+		return key;
+
 	int_t nx = x;
 	int_t ny = y;
 	int_t nz = z;
@@ -173,8 +179,17 @@ static FaceKey makeFaceKey(SectionReader &reader, int_t face,
 		default: return key;
 	}
 
-	if (reader.isOpaque(nx, ny, nz))
+	// X-Ray keeps every ore face against stone, but culls the shared face
+	// between two visible ores so veins do not z-fight internally.
+	if (xray)
+	{
+		if (XRayMode::isVisibleBlock(reader.getBlockId(nx, ny, nz)))
+			return key;
+	}
+	else if (reader.isOpaque(nx, ny, nz))
+	{
 		return key;
+	}
 
 	const Ps2BlockRenderInfo &renderInfo = ps2GetBlockRenderInfo(id);
 	int_t texture = -1;
@@ -202,7 +217,7 @@ static FaceKey makeFaceKey(SectionReader &reader, int_t face,
 	const float shade = directionalShade[face];
 
 	key.texture = texture;
-	key.brightness = block->getMixedBrightnessForBlock(&reader.cache, nx, ny, nz);
+	key.brightness = xray ? 0xF000F0 : block->getMixedBrightnessForBlock(&reader.cache, nx, ny, nz);
 	key.red = quantizeColor(shade * tintR);
 	key.green = quantizeColor(shade * tintG);
 	key.blue = quantizeColor(shade * tintB);
@@ -213,6 +228,11 @@ static FaceKey makeFaceKey(SectionReader &reader, int_t face,
 static FaceKey makeFaceKeyCached(SectionReader &reader, const Ps2MeshSectionCache &sectionCache,
 	                             int_t face, int_t x, int_t y, int_t z)
 {
+	// The cached visible-face rows assume normal opaque culling. X-Ray needs
+	// every ore face and only ores, so take the direct path instead.
+	if (XRayMode::active())
+		return makeFaceKey(reader, face, x, y, z);
+
 	FaceKey key = { 0, 0, 0, 0, 0, false };
 	if (!cacheHasVisibleFace(sectionCache, face, x, y, z))
 		return key;
@@ -482,6 +502,12 @@ static void faceCellCoordinates(int_t face, int_t slice, int_t u, int_t v,
 bool ps2_is_greedy_cube(Block *block)
 {
 	if (block == nullptr || block->blockID < 0 || block->blockID >= Block::BLOCK_REGISTRY_SIZE)
+		return false;
+
+	// A block that samples an external atlas cannot be merged into the
+	// terrain greedy mesh: the merge emits raw terrain-UV quads, which would
+	// sample the wrong image. Send it through RenderBlocks' texture groups.
+	if (block->getTextureFile() != nullptr && std::strcmp(block->getTextureFile(), "/terrain.png") != 0)
 		return false;
 
 	// Grass uses a side overlay/tint path and stays in RenderBlocks. Leaves are

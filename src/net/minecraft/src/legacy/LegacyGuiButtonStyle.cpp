@@ -5,7 +5,10 @@ LegacyGuiButtonVisual legacyGuiButtonVisual(bool enabled, bool hovered)
     LegacyGuiButtonVisual visual{};
     visual.enabled = enabled;
     visual.hovered = enabled && hovered;
-    visual.vanillaState = enabled ? 1 : 0;
+    // Heritage button art in /gui/gui.png: row 0 gray, row 1 green, row 2 gray
+    // (disabled). Idle buttons stay gray; only the hovered/selected one turns
+    // green.
+    visual.vanillaState = !enabled ? 2 : (visual.hovered ? 1 : 0);
     visual.textShadowColor = static_cast<int_t>(0x60000000u);
     // The /gui/gui.png button sprite already carries an opaque black 1px edge on
     // all four sides; an outer ring on top of it only doubles the stroke. Kept at
@@ -26,21 +29,16 @@ LegacyGuiButtonVisual legacyGuiButtonVisual(bool enabled, bool hovered)
         return visual;
     }
 
+    // Gray button carries slightly dark gray text, the green (selected) one
+    // white text.
     visual.textColor = visual.hovered
-        ? static_cast<int_t>(0xffffff00u)
-        : static_cast<int_t>(0xfff0f0f0u);
-    visual.hoverFillTop = visual.hovered
-        ? static_cast<int_t>(0x72aeb9eeu)
-        : 0;
-    visual.hoverFillBottom = visual.hovered
-        ? static_cast<int_t>(0x726f7fc7u)
-        : 0;
-    visual.hoverHighlightColor = visual.hovered
-        ? static_cast<int_t>(0x70eef2ffu)
-        : 0;
-    visual.hoverShadowColor = visual.hovered
-        ? static_cast<int_t>(0x80404a7eu)
-        : 0;
+        ? static_cast<int_t>(0xffffffffu)
+        : static_cast<int_t>(0xff303030u);
+    // The green art already is the selected look: no tint on top of it.
+    visual.hoverFillTop = 0;
+    visual.hoverFillBottom = 0;
+    visual.hoverHighlightColor = 0;
+    visual.hoverShadowColor = 0;
     return visual;
 }
 

@@ -6,6 +6,7 @@
 #include "ps2/input/Ps2AnalogFilter.h"
 #include "ps2/input/Ps2Pointer.h"
 #include "ps2/input/Ps2UsbInput.h"
+#include "net/minecraft/src/XRayMode.h"
 #include "ps2/render/Ps2Tuning.h"
 #include "platform/Input.h"
 #include "ps2/input/Ps2PadKeyCodes.h"
@@ -20,6 +21,10 @@ static const float CAM_SCALE = 14.0f;
 static const int CAMERA_WARMUP_FRAMES = 18;
 static bool s_gameplayKeyDown[256] = {};
 static bool s_previousMenu = false;
+// Circle is both the menu back button and the gameplay drop key. After leaving
+// any screen, swallow Circle until it is physically released so the same press
+// that closed the Creative/inventory screen cannot drop the held item.
+static bool s_circleMenuExitLatch = false;
 static int s_cameraWarmup = 0;
 static int s_menuAnalogDirection = 0;
 static float s_menuAnalogRepeat = 0.0f;
@@ -316,13 +321,18 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     setKey(PS2_KEY_DPAD_RIGHT, moveX >  0.05f || (p.held & PAD_RIGHT));
 #endif
     setKey(PS2_KEY_CROSS, (p.held & PAD_CROSS) != 0);
-    setKey(PS2_KEY_CIRCLE, (p.held & PAD_CIRCLE) != 0);
+    setKey(PS2_KEY_CIRCLE, !s_circleMenuExitLatch && (p.held & PAD_CIRCLE) != 0);
     setKey(PS2_KEY_TRIANGLE, (p.held & PAD_TRIANGLE) != 0);
     setKey(PS2_KEY_SQUARE, (p.held & PAD_SQUARE) != 0);
-    setKey(PS2_KEY_L1, (p.held & PAD_L1) != 0);
-    setKey(PS2_KEY_R1, (p.held & PAD_R1) != 0);
-    setKey(PS2_KEY_L2, (p.held & PAD_L2) != 0);
-    setKey(PS2_KEY_R2, (p.held & PAD_R2) != 0);
+    // X-Ray chord: the four shoulder buttons. While it is held, do not also
+    // fire hotbar scrolling, attack/use or remapped shoulder actions. The
+    // XRayMod reads the same raw held mask and toggles on its press edge.
+    const bool xrayChord = XRayMode::comboEnabled() &&
+        (p.held & (PAD_L1 | PAD_R1 | PAD_L2 | PAD_R2)) == (PAD_L1 | PAD_R1 | PAD_L2 | PAD_R2);
+    setKey(PS2_KEY_L1, !xrayChord && (p.held & PAD_L1) != 0);
+    setKey(PS2_KEY_R1, !xrayChord && (p.held & PAD_R1) != 0);
+    setKey(PS2_KEY_L2, !xrayChord && (p.held & PAD_L2) != 0);
+    setKey(PS2_KEY_R2, !xrayChord && (p.held & PAD_R2) != 0);
     setKey(PS2_KEY_L3, (p.held & PAD_L3) != 0);
     setKey(PS2_KEY_R3, (p.held & PAD_R3) != 0);
 
@@ -339,9 +349,9 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     if (musicChord)
         s_selectComboUsed = true;
 
-    if ((p.pressed & PAD_R2) && !selectHeld) lwjgl::Mouse::detail::pushButton(0, true, 0, 0);
+    if ((p.pressed & PAD_R2) && !selectHeld && !xrayChord) lwjgl::Mouse::detail::pushButton(0, true, 0, 0);
     if (p.released & PAD_R2) lwjgl::Mouse::detail::pushButton(0, false, 0, 0);
-    if ((p.pressed & PAD_L2) && !selectHeld) lwjgl::Mouse::detail::pushButton(1, true, 0, 0);
+    if ((p.pressed & PAD_L2) && !selectHeld && !xrayChord) lwjgl::Mouse::detail::pushButton(1, true, 0, 0);
     if (p.released & PAD_L2) lwjgl::Mouse::detail::pushButton(1, false, 0, 0);
     if ((p.pressed & PAD_START) && (p.held & PAD_SELECT) && s_selectArmed) {
         // SELECT + START: ask Minecraft::runTick to open the chat, and swallow
@@ -358,8 +368,8 @@ void updateGameplay(const Ps2PadSnapshot& p) {
         else lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_ESCAPE, false);
     }
     if (p.pressed & (PAD_SQUARE | PAD_TRIANGLE)) ps2SetMenuPad(0);
-    if (p.pressed & PAD_R1) lwjgl::Mouse::detail::pushWheel(-1, 0, 0);
-    if (p.pressed & PAD_L1) lwjgl::Mouse::detail::pushWheel(1, 0, 0);
+    if (!xrayChord && (p.pressed & PAD_R1)) lwjgl::Mouse::detail::pushWheel(-1, 0, 0);
+    if (!xrayChord && (p.pressed & PAD_L1)) lwjgl::Mouse::detail::pushWheel(1, 0, 0);
     if (p.pressed & PAD_R3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, true);
     if (p.released & PAD_R3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, false);
     if (p.released & PAD_SELECT) {
@@ -403,8 +413,13 @@ void update(bool inMenu, bool specializedMenuNavigation) {
         lwjgl::Mouse::clearDeltas();
         ps2PadClearLatchedPressed(0);
         Ps2Pointer::leaveMenu();
+        // The press that closed the screen is still held on this frame (or the
+        // next one). Do not let it become a Circle/drop key in gameplay.
+        s_circleMenuExitLatch = (primary.held & PAD_CIRCLE) != 0;
         MC_LOG_INFO("input", "[PS2] camera warmup: dropping stale mouse deltas\n");
     }
+    if ((primary.held & PAD_CIRCLE) == 0)
+        s_circleMenuExitLatch = false;
     s_previousMenu = inMenu;
     if (!primary.connected) { if (!inMenu) releaseGameplayKeys(); return; }
     if (inMenu) updateMenu(primary, specializedMenuNavigation); else updateGameplay(primary);

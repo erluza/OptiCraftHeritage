@@ -77,6 +77,7 @@
 #include "net/minecraft/src/GameSettings.h"
 #include "net/minecraft/src/Config.h"
 #include "net/minecraft/src/PocketOptimizations.h"
+#include "net/minecraft/src/DynamicLights.h"
 #include "net/minecraft/src/GuiParticle.h"
 #include "net/minecraft/src/InventoryPlayer.h"
 #include "net/minecraft/src/KeyBinding.h"
@@ -219,6 +220,7 @@ namespace
 #include "net/minecraft/src/TextureLavaFX.h"
 #include "net/minecraft/src/TextureLavaFlowFX.h"
 #include "net/minecraft/src/TexturePackList.h"
+#include "net/minecraft/src/NewFeatures.h"
 #include "net/minecraft/src/WorldPackReader.h"
 #include "net/minecraft/src/TexturePortalFX.h"
 #include "net/minecraft/src/TextureWatchFX.h"
@@ -330,6 +332,10 @@ Minecraft::Minecraft(int_t width, int_t height, bool flag) :
     Material::initialize();
     Block::initialize();
     ChunkBlockMap::initialize();
+    // Register the external items before Item::initItems(): that call builds
+    // the crafting manager and item stats, and both need the copper/netherite
+    // item pointers to exist.
+    NewFeatures::registerItems();
     Item::initItems();
     WorldType::initialize();
     BiomeGenBase::initialize();
@@ -634,6 +640,7 @@ void Minecraft::startGame()
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " RenderEngine begin\n");
     renderEngine = new RenderEngine(texturePackList, gameSettings);
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " RenderEngine ready\n");
+    NewFeatures::loadAssets(renderEngine);
     platformMemoryCheckpoint("startGame RenderEngine");
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " FontRenderer begin\n");
     fontRenderer = new FontRenderer(gameSettings, "/font/default.png", renderEngine);
@@ -2377,6 +2384,7 @@ void Minecraft::runTick()
             clientPhaseStartNs = System::nanoTime();
             theWorld->tick();
             ClientProfiler::tickPhase("worldTick", System::nanoTime() - clientPhaseStartNs);
+            DynamicLights::tick(this);
         }
         if (!isGamePaused && theWorld != nullptr)
         {
@@ -2805,6 +2813,10 @@ void Minecraft::changeWorld(World *world, const std::string &s, EntityPlayerSP *
 
     if (oldWorld != nullptr && !ps2MultiplayerExit)
         oldWorld->saveWorldIndirectly(loadingScreen);
+
+    // The old source list belongs to oldWorld's entity pointers. Drop it before
+    // anything in the new world can query the light engine.
+    DynamicLights::reset();
 
     theWorld = world;
     if (renderEngine != nullptr && world == nullptr)

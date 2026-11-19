@@ -24,6 +24,18 @@ struct LegacyOptionsLayoutProfile
 };
 
 constexpr int_t LEGACY_OPTIONS_FOOTER_GAP = 14;
+// Create New World (Form) and Host Options (Compact) can have more rows than the
+// old fixed metrics allow on a 320x224 PS2 GUI.  Shrink the rows just enough to
+// keep the whole panel above the control-hint row; 12 px still fits the 10 px
+// tick box and the 8 px font, and a 1 px gap keeps the rows distinct.
+constexpr int_t LEGACY_OPTIONS_FIT_FOOTER_GAP = 4;
+constexpr int_t LEGACY_OPTIONS_MIN_ROW_HEIGHT = 12;
+constexpr int_t LEGACY_OPTIONS_MIN_ROW_SPACING = 1;
+constexpr int_t LEGACY_OPTIONS_MIN_TOP_PADDING = 6;
+constexpr int_t LEGACY_OPTIONS_MIN_BOTTOM_PADDING = 4;
+// The Form panel draws its own title at panelY + 8 and the field label sits
+// half a row above row 0, so this padding cannot shrink without an overlap.
+constexpr int_t LEGACY_FORM_MIN_TOP_PADDING = 24;
 constexpr int_t LEGACY_COMPACT_PANEL_WIDTH = 188;
 constexpr int_t LEGACY_FORM_MIN_PANEL_WIDTH = 172;
 constexpr int_t LEGACY_FORM_BASE_MIN_PANEL_WIDTH = 184;
@@ -121,12 +133,52 @@ LegacyOptionsLayout legacyOptionsLayout(int_t screenWidth, int_t screenHeight, i
 
     layout.rowHeight = profile.scaleRows ? scaledRowHeight(safeHeight, profile.rowHeight) : profile.rowHeight;
     layout.rowSpacing = profile.scaleRows ? scaledRowSpacing(safeHeight, profile.rowSpacing) : profile.rowSpacing;
-    const int_t contentHeight = safeRows * layout.rowHeight + (safeRows - 1) * layout.rowSpacing;
-    layout.panelHeight = profile.topPadding + contentHeight + profile.bottomPadding;
-
+    int_t topPadding = profile.topPadding;
+    int_t bottomPadding = profile.bottomPadding;
+    int_t footerGap = profile.footerGap;
     const LegacySceneLayout scene = legacySceneLayout(safeWidth, safeHeight);
-    layout.panelY = legacyCenteredPanelY(safeWidth, safeHeight, layout.panelHeight, profile.footerGap);
-    layout.firstRowY = layout.panelY + profile.topPadding;
+
+    // Form and Compact are fixed-composition panels rather than the paged Wide
+    // screens.  They must never run under the hint row, so fit their rows into
+    // the band below the logo and above the hints before centering the panel.
+    if (preset != LegacyOptionsLayoutPreset::Wide)
+    {
+        const int_t footerTop = legacyHintRowY(safeHeight) - LEGACY_OPTIONS_FIT_FOOTER_GAP;
+        const int_t available = std::max<int_t>(1, footerTop - scene.contentTop);
+        const auto heightFor = [safeRows](int_t rowHeight, int_t rowSpacing,
+                                          int_t top, int_t bottom)
+        {
+            return top + safeRows * rowHeight + (safeRows - 1) * rowSpacing + bottom;
+        };
+
+        const int_t initialHeight = heightFor(layout.rowHeight, layout.rowSpacing,
+                                              topPadding, bottomPadding);
+        if (initialHeight > available)
+        {
+            // Tighten the cheap dimensions first: spacing, then padding, then
+            // row height.  The Form top padding is fixed by its internal title
+            // and field label, so only the Compact panels may reduce that one.
+            layout.rowSpacing = std::min<int_t>(layout.rowSpacing, LEGACY_OPTIONS_MIN_ROW_SPACING);
+            bottomPadding = std::max<int_t>(LEGACY_OPTIONS_MIN_BOTTOM_PADDING,
+                std::min<int_t>(bottomPadding, LEGACY_OPTIONS_MIN_BOTTOM_PADDING));
+            if (preset != LegacyOptionsLayoutPreset::Form)
+                topPadding = std::max<int_t>(LEGACY_OPTIONS_MIN_TOP_PADDING,
+                    std::min<int_t>(topPadding, LEGACY_OPTIONS_MIN_TOP_PADDING));
+            else
+                topPadding = std::max<int_t>(LEGACY_FORM_MIN_TOP_PADDING, topPadding);
+
+            while (layout.rowHeight > LEGACY_OPTIONS_MIN_ROW_HEIGHT &&
+                   heightFor(layout.rowHeight, layout.rowSpacing, topPadding, bottomPadding) > available)
+                --layout.rowHeight;
+
+            footerGap = LEGACY_OPTIONS_FIT_FOOTER_GAP;
+        }
+    }
+
+    layout.panelHeight = topPadding + safeRows * layout.rowHeight +
+        (safeRows - 1) * layout.rowSpacing + bottomPadding;
+    layout.panelY = legacyCenteredPanelY(safeWidth, safeHeight, layout.panelHeight, footerGap);
+    layout.firstRowY = layout.panelY + topPadding;
 
     layout.titleY = scene.titleY;
     layout.titleMaxWidth = scene.titleMaxWidth;

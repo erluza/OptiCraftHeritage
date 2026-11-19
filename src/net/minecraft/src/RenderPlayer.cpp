@@ -19,6 +19,7 @@
 
 
 #include "InventoryPlayer.h"
+#include "NewFeatures.h"
 #include "ModelRenderer.h"
 #include "MathHelper.h"
 
@@ -50,10 +51,20 @@ int RenderPlayer::setArmorModel(EntityPlayer* entityPlayer, int i, float)
         return -1;
 
     static const char* const armorFilenamePrefix[] = {"cloth", "chain", "iron", "diamond", "gold"};
-    if (armor->renderIndex < 0 || armor->renderIndex >= 5)
-        return -1;
-    std::string texture = std::string("/armor/") + armorFilenamePrefix[armor->renderIndex] + "_" + (i != 2 ? "1" : "2") + ".png";
-    loadTexture(texture);
+    if (armor->renderIndex >= 5)
+    {
+        const int texture = NewFeatures::armorTextureForRenderIndex(armor->renderIndex, i == 2);
+        if (texture <= 0)
+            return -1;
+        renderBindTexture(texture);
+    }
+    else
+    {
+        if (armor->renderIndex < 0 || armor->renderIndex >= 5)
+            return -1;
+        std::string texture = std::string("/armor/") + armorFilenamePrefix[armor->renderIndex] + "_" + (i != 2 ? "1" : "2") + ".png";
+        loadTexture(texture);
+    }
 
     ModelBiped* model = i != 2 ? modelArmorChestplate : modelArmor;
     model->bipedHead->showModel = i == 0;
@@ -267,8 +278,10 @@ void RenderPlayer::renderSpecials(EntityPlayer* entityPlayer, float f) {
             action = held->getItemUseAction();
         }
 
-        if (held->itemID >= 0 && held->itemID < 256 && Block::blocksList[held->itemID] != nullptr &&
-            RenderBlocks::renderItemIn3d(Block::blocksList[held->itemID]->getRenderType())) {
+        const int heldBlockId = item->getBlockIDForRender();
+        if (heldBlockId >= 0 && heldBlockId < Block::BLOCK_REGISTRY_SIZE &&
+            Block::blocksList[heldBlockId] != nullptr &&
+            RenderBlocks::renderItemIn3d(Block::blocksList[heldBlockId]->getRenderType())) {
             float scale = 0.5f;
             renderTranslate(0.0f, 0.1875f, -0.3125f);
             scale *= 0.75f;

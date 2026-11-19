@@ -122,16 +122,7 @@ bool readServerListFile(std::vector<std::shared_ptr<ServerNBTStorage>> &out)
         return false;
     const std::string path = PlatformStorage::join(dataDir->toString(), "servers.dat");
     if (!PlatformStorage::exists(path))
-    {
-#ifdef WII_PLATFORM
-        // A fresh Wii install has no .minecraft/servers.dat yet. Keep the
-        // community entry visible from the first launch; the same host is
-        // enforced below whenever a list file does exist.
-        out.push_back(std::make_shared<ServerNBTStorage>(
-            "OC Heritage Community Server", "ut03.holy.gg:25623"));
-#endif
         return true; // no list yet is a valid, empty list
-    }
     const std::int64_t fileSize = PlatformStorage::getFileSize(path);
     if (fileSize == 0 || fileSize > static_cast<std::int64_t>(MAX_SERVER_LIST_BYTES))
     {
@@ -168,25 +159,6 @@ bool readServerListFile(std::vector<std::shared_ptr<ServerNBTStorage>> &out)
     {
         MC_LOG_WARN("network", "Unable to read servers.dat: %s\n", exception.what());
         return false;
-    }
-    const std::string defaultHost = "ut03.holy.gg:25623";
-    const std::string defaultName = "OC Heritage Community Server";
-
-    auto it = std::find_if(out.begin(), out.end(),
-        [&](const std::shared_ptr<ServerNBTStorage> &s) {
-            return s != nullptr && s->host == defaultHost;
-        });
-
-    if (it == out.end())
-    {
-        out.insert(out.begin(),
-            std::make_shared<ServerNBTStorage>(defaultName, defaultHost));
-    }
-    else if (it != out.begin())
-    {
-        std::shared_ptr<ServerNBTStorage> defaultServer = *it;
-        out.erase(it);
-        out.insert(out.begin(), defaultServer);
     }
     return true;
 }

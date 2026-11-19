@@ -92,6 +92,10 @@ public:
 	virtual bool usesDefaultColorMultiplier() const { return true; }
 	virtual int_t getBlockTextureFromSideAndMetadata(int_t i, int_t j);
 	virtual int_t getBlockTextureFromSide(int_t i);
+	// Texture atlas this block samples. Vanilla blocks use /terrain.png;
+	// New features blocks use the external /newfeatures.png atlas so they do
+	// not fight texture packs for tiles in the base atlas.
+	virtual const char *getTextureFile() const { return "/terrain.png"; }
 
 	virtual AxisAlignedBB *getSelectedBoundingBoxFromPool(World *world, int_t i, int_t j, int_t k);
 	virtual void getCollidingBoundingBoxes(World *world, int_t i, int_t j, int_t k, AxisAlignedBB *axisalignedbb, std::vector<AxisAlignedBB *> &arraylist);
@@ -188,11 +192,9 @@ public:
 	static StepSound *soundClothFootstep;
 	static StepSound *soundSandFootstep;
 
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
-	static constexpr int_t BLOCK_REGISTRY_SIZE = 256;
-#else
+	// 12-bit block ids (Anvil "Add" nibble). The extra headroom is what lets
+	// New features carry its full block/stairs catalogue without renumbering.
 	static constexpr int_t BLOCK_REGISTRY_SIZE = 4096;
-#endif
 	static Block *blocksList[BLOCK_REGISTRY_SIZE];
 	static bool tickOnLoad[BLOCK_REGISTRY_SIZE];
 	static bool opaqueCubeLookup[BLOCK_REGISTRY_SIZE];
@@ -224,6 +226,9 @@ public:
 	static Block *oreGold;
 	static Block *oreIron;
 	static Block *oreCoal;
+	static Block *oreCopper;
+	static Block *ancientDebris;
+	static Block *netheriteBlock;
 	static Block *wood;
 	static BlockLeaves *leaves;
 	static Block *sponge;

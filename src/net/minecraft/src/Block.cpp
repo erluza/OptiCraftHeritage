@@ -1,4 +1,6 @@
 #include "Block.h"
+#include "NewFeatures.h"
+#include "XRayMode.h"
 
 #include "AxisAlignedBB.h"
 #include "BlockBed.h"
@@ -158,6 +160,9 @@ Block *Block::gravel = nullptr;
 Block *Block::oreGold = nullptr;
 Block *Block::oreIron = nullptr;
 Block *Block::oreCoal = nullptr;
+Block *Block::oreCopper = nullptr;
+Block *Block::ancientDebris = nullptr;
+Block *Block::netheriteBlock = nullptr;
 Block *Block::wood = nullptr;
 BlockLeaves *Block::leaves = nullptr;
 Block *Block::sponge = nullptr;
@@ -422,6 +427,10 @@ float Block::getBlockBrightness(IBlockAccess *iblockaccess, int_t i, int_t j, in
 
 int_t Block::getMixedBrightnessForBlock(IBlockAccess *iblockaccess, int_t i, int_t j, int_t k)
 {
+	// X-Ray ores are drawn at full brightness; otherwise a vein buried in
+	// unlit stone would be technically visible but effectively black.
+	if (XRayMode::active() && XRayMode::isVisibleBlock(blockID))
+		return 0xF000F0;
 	return iblockaccess->getLightBrightnessForSkyBlocks(i, j, k, lightValue[blockID]);
 }
 
@@ -754,7 +763,8 @@ void Block::harvestBlock(World *world, EntityPlayer *entityplayer, int_t i, int_
 	if (world == nullptr || entityplayer == nullptr)
 		return;
 
-	entityplayer->addStat(StatList::mineBlockStatArray[blockID], 1);
+	if (blockID >= 0 && blockID < 256 && StatList::mineBlockStatArray[blockID] != nullptr)
+		entityplayer->addStat(StatList::mineBlockStatArray[blockID], 1);
 	entityplayer->addExhaustion(0.025f);
 	if (func_50074_q() && EnchantmentHelper::getSilkTouchModifier(entityplayer->inventory))
 	{
@@ -960,13 +970,22 @@ void Block::initialize()
 	Item::itemsList[waterlily->blockID] = new ItemLilyPad(waterlily->blockID - 256);
 	Item::itemsList[pistonBase->blockID] = new ItemPiston(pistonBase->blockID - 256);
 	Item::itemsList[pistonStickyBase->blockID] = new ItemPiston(pistonStickyBase->blockID - 256);
+	NewFeatures::registerBlocks();
+	// Block items only exist in the legacy 0..255 item namespace. New features
+	// stairs use display blocks in that range and real blocks above it, so the
+	// automatic ItemBlock pass must not walk into the item table.
 	for (int_t i = 0; i < 256; i++)
 	{
-		if (blocksList[i] != nullptr && Item::itemsList[i] == nullptr)
-		{
+		if (blocksList[i] == nullptr)
+			continue;
+		if (Item::itemsList[i] == nullptr && !NewFeatures::isStairDisplayBlock(i))
 			Item::itemsList[i] = new ItemBlock(i - 256);
+		blocksList[i]->initializeBlock();
+	}
+	for (int_t i = 256; i < BLOCK_REGISTRY_SIZE; i++)
+	{
+		if (blocksList[i] != nullptr)
 			blocksList[i]->initializeBlock();
-		}
 	}
 
 	// The Block base ctor sets opaqueCubeLookup/lightOpacity from the virtual isOpaqueCube(), but in
@@ -975,7 +994,7 @@ void Block::initialize()
 	// Java's in-ctor virtual dispatch gets this right; C++ does not. Recompute here, now that each block
 	// is fully constructed so the override resolves correctly. Preserve any explicit setLightOpacity().
 	// The face-culling and static-opacity contracts have the same ctor-dispatch pitfall, so recompute them too.
-	for (int_t i = 0; i < 256; i++)
+	for (int_t i = 0; i < BLOCK_REGISTRY_SIZE; i++)
 	{
 		if (blocksList[i] != nullptr)
 		{
@@ -1018,7 +1037,7 @@ void Block::cleanup()
 	delete soundSandFootstep; soundSandFootstep = nullptr;
 
 	// Blocks (via blocksList to avoid double-free)
-	for (int i = 0; i < 256; i++)
+	for (int i = 0; i < BLOCK_REGISTRY_SIZE; i++)
 	{
 		if (blocksList[i] != nullptr)
 		{
@@ -1044,6 +1063,9 @@ void Block::cleanup()
 	oreGold = nullptr;
 	oreIron = nullptr;
 	oreCoal = nullptr;
+	oreCopper = nullptr;
+	ancientDebris = nullptr;
+	netheriteBlock = nullptr;
 	wood = nullptr;
 	leaves = nullptr;
 	sponge = nullptr;

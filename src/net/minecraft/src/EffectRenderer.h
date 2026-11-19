@@ -34,8 +34,8 @@ protected:
     World *worldObj;
 
 private:
-    std::vector<std::unique_ptr<EntityFX>> fxLayers[4];
-    int_t                    fxEvictCursor[4];
+    std::vector<std::unique_ptr<EntityFX>> fxLayers[7];
+    int_t                    fxEvictCursor[7];
     RenderEngine            *renderer;
     Random                   rand;
 };

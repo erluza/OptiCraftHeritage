@@ -23,6 +23,7 @@ private:
     LegacyOptionCheckbox *pocketOptimizationsCheckbox;
     LegacyOptionCheckbox *graphicsCheckbox;
     LegacyOptionCheckbox *smoothLightingCheckbox;
+    LegacyOptionCheckbox *dynamicLightsCheckbox;
     LegacyOptionCheckbox *viewBobbingCheckbox;
     LegacyOptionCheckbox *cloudsCheckbox;
     LegacyOptionCheckbox *fogCheckbox;

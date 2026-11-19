@@ -88,6 +88,9 @@ public:
 	// Master runtime performance profile exposed as the first Video Settings
 	// option. Defaults to on; see PocketOptimizations.h.
 	bool pocketOptimizations;
+	// Native Dynamic Lights (held/dropped light items, burning entities and
+	// charging creepers). Toggled from Video Settings.
+	bool dynamicLights;
 	std::string skin;
 	KeyBinding *keyBindAttack;
 	KeyBinding *keyBindUseItem;

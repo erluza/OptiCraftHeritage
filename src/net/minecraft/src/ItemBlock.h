@@ -6,6 +6,7 @@ class ItemBlock : public Item {
 public:
     ItemBlock(int id);
     int getBlockID() const;
+    int getBlockIDForRender() const override { return blockID; }
 
     bool onItemUse(ItemStack* itemstack, EntityPlayer* entityplayer, World* world, int i, int j, int k, int l) override;
     std::string getItemNameIS(ItemStack* itemstack) override;

@@ -7,10 +7,11 @@
 // from Ps2AnalogFilter after boot-time stick-center calibration.
 #define PS2_DIRECT_CAMERA_DEADZONE 0.18f
 #define PS2_DIRECT_CAMERA_SCALE 96.0f
-// Some PS2/PCSX2 mappings report right-stick vertical opposite to the
-// Minecraft mouse convention. Keep X normal, invert Y for console look.
+// Keep both right-stick axes in the console convention: up on the stick
+// looks up, right on the stick looks right. The per-player "Invert Mouse"
+// setting still flips Y for anyone who wants the opposite.
 #define PS2_DIRECT_CAMERA_INVERT_X 0
-#define PS2_DIRECT_CAMERA_INVERT_Y 1
+#define PS2_DIRECT_CAMERA_INVERT_Y 0
 
 // Feed the left stick directly into MovementInputFromOptions each tick.  The
 // D-Pad still synthesizes W/A/S/D, but analog movement should not depend on

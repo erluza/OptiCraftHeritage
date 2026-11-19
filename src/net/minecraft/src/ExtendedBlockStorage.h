@@ -92,15 +92,13 @@ private:
 	{
 		return y << 8 | z << 4 | x;
 	}
-	// Console builds keep a 256-entry block registry (Block::BLOCK_REGISTRY_SIZE)
-	// and drop stored ids outside it, matching the check in the .cpp before the
-	// readers moved here.
+	// Stored block ids are 12-bit (LSB byte + 4-bit MSB nibble). Reject ids
+	// outside the shared registry so a corrupt Add nibble cannot become a
+	// wild pointer through Block::blocksList.
 	static int_t normalizeStoredBlockId(int_t blockId)
 	{
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
-		if (blockId < 0 || blockId >= 256)
+		if (blockId < 0 || blockId >= 4096)
 			return 0;
-#endif
 		return blockId;
 	}
 	static bool isRandomTickBlock(int_t blockId);

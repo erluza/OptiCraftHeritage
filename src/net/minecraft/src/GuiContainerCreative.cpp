@@ -431,6 +431,12 @@ Slot *GuiContainerCreative::getControllerNavigationTarget(Slot *selected, int_t 
     {
         if (row < 8)
             return inventorySlots->slots[(row + 1) * 8 + column];
+        // Bottom row: scroll the grid down while there are more item rows,
+        // and only hand off to the hotbar once the list is at its end. Before
+        // this, the pad jumped to the hotbar immediately and the lower rows
+        // of the legacy creative list were unreachable.
+        if (scrollRows(1))
+            return selected;
         const int_t hotbarIndex = 72 + column;
         if (hotbarIndex < (int_t)inventorySlots->slots.size())
             return inventorySlots->slots[hotbarIndex];
@@ -446,18 +452,18 @@ bool GuiContainerCreative::scrollRows(int_t direction)
         return false;
 
     ContainerCreative *container = static_cast<ContainerCreative *>(inventorySlots);
-    const int_t rows = (int_t)container->itemList.size() / 8 - 8 + 1;
-    if (rows <= 0)
+    const int_t maxFirstRow = container->getMaxFirstRow();
+    if (maxFirstRow <= 0)
         return false;
 
-    const int_t firstRow = (int_t)((double)(currentScroll * (float_t)rows) + 0.5);
+    const int_t firstRow = (int_t)((double)(currentScroll * (float_t)maxFirstRow) + 0.5);
     int_t targetRow = firstRow + direction;
     if (targetRow < 0) targetRow = 0;
-    if (targetRow > rows) targetRow = rows;
+    if (targetRow > maxFirstRow) targetRow = maxFirstRow;
     if (targetRow == firstRow)
         return false;
 
-    currentScroll = (float_t)targetRow / (float_t)rows;
+    currentScroll = (float_t)targetRow / (float_t)maxFirstRow;
     container->scrollTo(currentScroll);
     return true;
 }

@@ -19,10 +19,12 @@
 #include "MapGenMineshaft.h"
 #include "MapGenVillage.h"
 #include "MapGenStronghold.h"
+#include "NewFeatures.h"
 #include "SpawnerAnimals.h"
 #include "WorldChunkManager.h"
 #include "WorldGenLakes.h"
 #include "WorldGenDungeons.h"
+#include "WorldGenMinable.h"
 #include "BlockSand.h"
 #include "BlockDeadBush.h"
 #include "BlockFlower.h"
@@ -490,6 +492,60 @@ void ChunkProviderGenerate::trimStructureStarts(int_t chunkX, int_t chunkZ)
 #endif
 }
 
+void ChunkProviderGenerate::generateCopperOre(Chunk *chunk, int_t chunkX, int_t chunkZ)
+{
+	if (chunk == nullptr || worldObj == nullptr || Block::oreCopper == nullptr)
+		return;
+	if (!NewFeatures::enabledForWorld(worldObj))
+		return;
+
+	// The chunk-local decoration buffer is 8-bit, so copper ore (id 2111)
+	// cannot go through BiomeDecorator. Generate it after the Chunk exists, on
+	// its 16-bit storage and before skylight, with its own deterministic RNG so
+	// existing decoration is untouched.
+	//
+	// 26.3's data is 16 small veins of size 10 plus 16 large veins of size 20
+	// over a -16..112 triangle. This world starts at Y=0 and tops out at 127;
+	// its local coal/iron baseline is 320/160 nominal blocks per chunk. Halving
+	// the counts keeps the 1:2 small:large ratio and a 240-block nominal
+	// budget (80+160) between iron and coal. The 1.2.5 ellipsoid places fewer
+	// actual blocks per vein than 26.3's OreFeature, so the effective count is
+	// lower, but the coal > copper > iron order still holds.
+	const ulong_t seedBits =
+		static_cast<ulong_t>(static_cast<long_t>(chunkX)) * UINT64_C(341873128712) +
+		static_cast<ulong_t>(static_cast<long_t>(chunkZ)) * UINT64_C(132897987541) +
+		static_cast<ulong_t>(worldObj->getRandomSeed()) +
+		UINT64_C(0x0C0FFEE);
+	Random random(JavaArithmetic::longFromBits(seedBits));
+
+	WorldGenMinable small(Block::oreCopper->blockID, 10);
+	WorldGenMinable large(Block::oreCopper->blockID, 20);
+	const int_t baseX = JavaArithmetic::intMul(chunkX, 16);
+	const int_t baseZ = JavaArithmetic::intMul(chunkZ, 16);
+
+	for (int pass = 0; pass < 2; ++pass)
+	{
+		WorldGenMinable &generator = pass == 0 ? small : large;
+		for (int attempt = 0; attempt < 8; ++attempt)
+		{
+			// WorldGenMinable adds +8 to the origin. Subtract it here so the
+			// vein centre lands uniformly inside this chunk, matching 26.3's
+			// in_square placement instead of biasing it to the +x/+z half.
+			const int_t x = JavaArithmetic::intSub(
+				JavaArithmetic::intAdd(baseX, random.nextInt(16)), 8);
+			const int_t z = JavaArithmetic::intSub(
+				JavaArithmetic::intAdd(baseZ, random.nextInt(16)), 8);
+			int_t y;
+			do
+			{
+				// trapezoid(-16, 112) with plateau 0: a triangle peaked at Y=48.
+				y = random.nextInt(65) + random.nextInt(65) - 16;
+			} while (y < 0);
+			generator.generateInChunk(chunk, random, chunkX, chunkZ, x, y, z);
+		}
+	}
+}
+
 Chunk *ChunkProviderGenerate::buildGeneratedChunk(int_t chunkX, int_t chunkZ,
 	const byte_t biomeIds[256], const byte_t *blocks, std::size_t blockCount,
 	const byte_t *metadata)
@@ -500,6 +556,7 @@ Chunk *ChunkProviderGenerate::buildGeneratedChunk(int_t chunkX, int_t chunkZ,
 	std::vector<byte_t> &biomeArray = chunk->getBiomeArray();
 	for (std::size_t index = 0; index < biomeArray.size() && index < 256; ++index)
 		biomeArray[index] = biomeIds[index];
+	generateCopperOre(chunk, chunkX, chunkZ);
 	return chunk;
 }
 

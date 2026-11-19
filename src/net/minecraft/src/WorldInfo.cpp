@@ -12,6 +12,13 @@ WorldInfo::WorldInfo(NBTTagCompound *nbttagcompound)
 	randomSeed = nbttagcompound->getLong("RandomSeed");
 	gameType = nbttagcompound->getInteger("GameType");
 	mapFeaturesEnabled = nbttagcompound->hasKey("MapFeatures") ? nbttagcompound->getBoolean("MapFeatures") : true;
+	// Pre-101 worlds never carry OCHNewFeatures. Even if an old level.dat was
+	// edited to contain NewFeatures=true, the missing marker keeps the feature
+	// locked off; old chunks and the new block IDs remain untouched.
+	newFeaturesEligible = nbttagcompound->hasKey("OCHNewFeatures") &&
+		nbttagcompound->getBoolean("OCHNewFeatures");
+	newFeaturesEnabled = newFeaturesEligible && nbttagcompound->hasKey("NewFeatures") &&
+		nbttagcompound->getBoolean("NewFeatures");
 	hardcore = nbttagcompound->getBoolean("hardcore");
 	terrainType = WorldType::DEFAULT;
 	if (nbttagcompound->hasKey("generatorName"))
@@ -83,6 +90,8 @@ WorldInfo::WorldInfo(long_t l, const jstring &s)
 	saveVersion = 0;
 	gameType = 0;
 	mapFeaturesEnabled = true;
+	newFeaturesEnabled = false;
+	newFeaturesEligible = false;
 	hardcore = false;
 	raining = false;
 	rainTime = 0;
@@ -99,6 +108,8 @@ WorldInfo::WorldInfo(WorldSettings *settings, const jstring &s)
 	terrainType = settings != nullptr && settings->getTerrainType() != nullptr ? settings->getTerrainType() : WorldType::DEFAULT;
 	gameType = settings != nullptr ? settings->getGameType() : 0;
 	mapFeaturesEnabled = settings == nullptr || settings->isMapFeaturesEnabled();
+	newFeaturesEligible = true;
+	newFeaturesEnabled = settings != nullptr && settings->isNewFeaturesEnabled();
 	hardcore = settings != nullptr && settings->getHardcoreEnabled();
 	worldSizeType = settings != nullptr ? settings->getWorldSizeType() : 0;
 	limitedWorld = (worldSizeType != 0);
@@ -125,6 +136,8 @@ WorldInfo::WorldInfo(WorldInfo *worldinfo)
 	terrainType = worldinfo->terrainType;
 	gameType = worldinfo->gameType;
 	mapFeaturesEnabled = worldinfo->mapFeaturesEnabled;
+	newFeaturesEnabled = worldinfo->newFeaturesEnabled;
+	newFeaturesEligible = worldinfo->newFeaturesEligible;
 	hardcore = worldinfo->hardcore;
 	limitedWorld = worldinfo->limitedWorld;
 	worldSizeType = worldinfo->worldSizeType;
@@ -210,6 +223,13 @@ void WorldInfo::updateTagCompound(NBTTagCompound *nbttagcompound, NBTTagCompound
 	}
 	nbttagcompound->setInteger("GameType", gameType);
 	nbttagcompound->setBoolean("MapFeatures", mapFeaturesEnabled);
+	if (newFeaturesEligible)
+	{
+		// Written once at creation. A pre-101 world saved by this build stays
+		// ineligible because it never has this marker.
+		nbttagcompound->setBoolean("OCHNewFeatures", true);
+		nbttagcompound->setBoolean("NewFeatures", newFeaturesEnabled);
+	}
 	nbttagcompound->setInteger("SpawnX", spawnX);
 	nbttagcompound->setInteger("SpawnY", spawnY);
 	nbttagcompound->setInteger("SpawnZ", spawnZ);
@@ -304,6 +324,7 @@ void WorldInfo::setRainTime(int_t i) { rainTime = i; }
 int_t WorldInfo::getGameType() { return gameType; }
 void WorldInfo::setGameType(int_t gameTypeValue) { gameType = gameTypeValue; }
 bool WorldInfo::isMapFeaturesEnabled() { return mapFeaturesEnabled; }
+bool WorldInfo::isNewFeaturesEnabled() { return newFeaturesEnabled; }
 bool WorldInfo::isHardcoreModeEnabled() { return hardcore; }
 WorldType *WorldInfo::getTerrainType() { return terrainType; }
 void WorldInfo::setTerrainType(WorldType *type) { terrainType = type != nullptr ? type : WorldType::DEFAULT; }

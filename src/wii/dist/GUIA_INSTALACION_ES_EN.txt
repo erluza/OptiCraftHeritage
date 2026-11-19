@@ -108,11 +108,8 @@ Ruta en USB:
 6. ONLINE
 ------------------------------------------------------------
 - Conecta la Wii a Internet por Wi-Fi o Ethernet.
-- En una instalacion nueva aparece por defecto el servidor:
-
-  OC Heritage Community Server
-  ut03.holy.gg:25623
-
+- El multijugador no incluye servidores predefinidos: agrega los tuyos
+  desde la pantalla de multijugador.
 - El multijugador es experimental. Para servidores Java, usa una
   version compatible con este port.
 
@@ -230,11 +227,8 @@ USB path:
 6. ONLINE
 ------------------------------------------------------------
 - Connect the Wii to the Internet over Wi-Fi or Ethernet.
-- A fresh installation includes this default server:
-
-  OC Heritage Community Server
-  ut03.holy.gg:25623
-
+- Multiplayer ships with no predefined servers: add your own from the
+  multiplayer screen.
 - Multiplayer is experimental. For Java servers, use a version
   compatible with this port.
 
