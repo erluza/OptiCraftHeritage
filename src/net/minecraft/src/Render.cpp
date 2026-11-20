@@ -6,6 +6,7 @@
 #include "BlockFire.h"
 #include "EntityLiving.h"
 #include "EntityAnimal.h"
+#include "platform/Log.h"
 #include "platform/PlatformTuning.h"
 #include "platform/RenderAPI.h"
 
@@ -40,6 +41,19 @@ bool Render::loadDownloadableImageTexture(const std::string& url, const std::str
 }
 
 void Render::renderEntityOnFire(Entity* entity, double x, double y, double z, float partialTicks) {
+    if (entity == nullptr || entity->boundingBox == nullptr || Block::fire == nullptr)
+    {
+        static bool s_logged = false;
+        if (!s_logged)
+        {
+            s_logged = true;
+            MC_LOG_WARN("render", "fire render skipped entity=%p box=%p blockFire=%p\n",
+                static_cast<void *>(entity),
+                entity != nullptr ? static_cast<void *>(entity->boundingBox) : nullptr,
+                static_cast<void *>(Block::fire));
+        }
+        return;
+    }
     renderDisable(RenderCapability::Lighting);
     int i = Block::fire->blockIndexInTexture;
     int j = (i & 0xf) << 4;

@@ -113,7 +113,9 @@ std::vector<SpawnListEntry> *ChunkProviderFlat::getPossibleCreatures(const EnumC
 	return biome == nullptr ? nullptr : biome->getSpawnableList(type);
 }
 
-ChunkPosition *ChunkProviderFlat::findClosestStructure(World *, const jstring &, int_t, int_t, int_t)
+ChunkPosition *ChunkProviderFlat::findClosestStructure(World *world, const jstring &name, int_t x, int_t y, int_t z)
 {
+	if (name == "Village" && useStructures && villageGen != nullptr)
+		return villageGen->findNearestVillage(world, x, y, z, 8);
 	return nullptr;
 }

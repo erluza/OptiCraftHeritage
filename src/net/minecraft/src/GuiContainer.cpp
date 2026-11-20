@@ -373,6 +373,14 @@ void GuiContainer::drawGuiContainerForegroundLayer()
 {
 }
 
+void GuiContainer::drawItemStack(ItemStack *stack, int_t x, int_t y)
+{
+	if (stack == nullptr)
+		return;
+	itemRenderer->renderItemIntoGUI(fontRenderer, mc->renderEngine, stack, x, y);
+	itemRenderer->renderItemOverlayIntoGUI(fontRenderer, mc->renderEngine, stack, x, y);
+}
+
 void GuiContainer::drawSlotInventory(Slot *slot)
 {
 	int_t x = slot->xDisplayPosition;

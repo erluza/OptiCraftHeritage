@@ -19,6 +19,9 @@ public:
 	virtual bool write(const char *buffer, int length) = 0;
 	virtual bool flush() = 0;
 	virtual void interruptRead() { close(); }
+	// Optional per-read deadline for status pings and other bounded exchanges.
+	// Gameplay sockets leave it at 0 (no deadline) and rely on close/interrupt.
+	virtual void setReadTimeout(int timeoutMs) { (void)timeoutMs; }
 	virtual void close() = 0;
 	virtual std::string getRemoteSocketAddress() const = 0;
 	virtual std::size_t getReceivedByteCount() const { return 0; }

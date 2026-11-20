@@ -2,22 +2,184 @@
 
 #ifdef WII_PLATFORM
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <istream>
+#include <mutex>
 #include <ostream>
 #include <streambuf>
-#include <sys/time.h>
+#include <unordered_map>
 
 #include <network.h>
+#include <poll.h>
+#include <unistd.h>
 
+#include "platform/Log.h"
 #include "wii/WiiNetwork.h"
 
 namespace JavaNetwork
 {
 namespace
 {
+
+constexpr int kConnectTimeoutMs = 8000;
+constexpr int kPollSliceMs = 100;
+constexpr int kWriteStallTimeoutMs = 12000;
+constexpr int kWriteChunkBytes = 2048;
+constexpr int kSocketTimeoutSeconds = 5;
+constexpr int kDnsCacheTtlSeconds = 300;
+
+bool transientSocketError(s32 code)
+{
+	return code == -EINTR || code == -EAGAIN || code == -EWOULDBLOCK;
+}
+
+bool connectInProgress(s32 code)
+{
+	return code == -EINPROGRESS || code == -EALREADY || code == -EWOULDBLOCK ||
+	       code == -EAGAIN;
+}
+
+struct DnsCacheEntry
+{
+	in_addr address{};
+	std::chrono::steady_clock::time_point expires{};
+};
+
+std::mutex dnsCacheMutex;
+std::unordered_map<std::string, DnsCacheEntry> dnsCache;
+
+bool resolveHost(const std::string &host, in_addr &address)
+{
+	if (host.empty())
+		return false;
+
+	if (inet_aton(host.c_str(), &address))
+		return true;
+
+	const auto now = std::chrono::steady_clock::now();
+	{
+		std::lock_guard<std::mutex> lock(dnsCacheMutex);
+		auto cached = dnsCache.find(host);
+		if (cached != dnsCache.end())
+		{
+			if (now < cached->second.expires)
+			{
+				address = cached->second.address;
+				return true;
+			}
+			dnsCache.erase(cached);
+		}
+	}
+
+	// libogc's resolver uses one process-wide static reply buffer and has no
+	// cancellation. Serialize it so the server-list worker and a join worker
+	// cannot overwrite each other's answer.
+	for (int attempt = 0; attempt < 2; ++attempt)
+	{
+		{
+			std::lock_guard<std::mutex> lock(dnsCacheMutex);
+			hostent *resolved = net_gethostbyname(host.c_str());
+			if (resolved != nullptr && resolved->h_addr_list != nullptr &&
+			    resolved->h_addr_list[0] != nullptr)
+			{
+				std::memcpy(&address, resolved->h_addr_list[0], sizeof(address));
+				DnsCacheEntry entry;
+				entry.address = address;
+				entry.expires = now + std::chrono::seconds(kDnsCacheTtlSeconds);
+				dnsCache[host] = entry;
+				return true;
+			}
+		}
+		usleep(150000);
+	}
+	return false;
+}
+
+void setIntOption(s32 socketFd, u32 level, u32 option, int value)
+{
+	(void)net_setsockopt(socketFd, level, option, &value, sizeof(value));
+}
+
+void applySocketOptions(s32 socketFd)
+{
+	setIntOption(socketFd, IPPROTO_TCP, TCP_NODELAY, 1);
+	setIntOption(socketFd, SOL_SOCKET, SO_KEEPALIVE, 1);
+	setIntOption(socketFd, SOL_SOCKET, SO_SNDBUF, 64 * 1024);
+	setIntOption(socketFd, SOL_SOCKET, SO_RCVBUF, 64 * 1024);
+
+	u32 keepAliveMs = 10000;
+	(void)net_setsockopt(socketFd, IPPROTO_TCP, TCP_KEEPALIVE, &keepAliveMs,
+	                     sizeof(keepAliveMs));
+
+	struct timeval timeout;
+	timeout.tv_sec = kSocketTimeoutSeconds;
+	timeout.tv_usec = 0;
+	(void)net_setsockopt(socketFd, SOL_SOCKET, SO_SNDTIMEO, &timeout,
+	                     sizeof(timeout));
+	(void)net_setsockopt(socketFd, SOL_SOCKET, SO_RCVTIMEO, &timeout,
+	                     sizeof(timeout));
+}
+
+// 1 = ready, 0 = deadline, -1 = socket error.
+int waitSocket(s32 socketFd, int timeoutMs, u32 events, bool checkConnectError)
+{
+	const auto deadline = std::chrono::steady_clock::now() +
+	                      std::chrono::milliseconds(std::max(0, timeoutMs));
+
+	for (;;)
+	{
+		int slice = kPollSliceMs;
+		if (timeoutMs > 0)
+		{
+			const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+			    deadline - std::chrono::steady_clock::now()).count();
+			if (remaining <= 0)
+				return 0;
+			slice = std::min<int>(kPollSliceMs, static_cast<int>(remaining));
+		}
+
+		pollsd descriptor{};
+		descriptor.socket = socketFd;
+		descriptor.events = events;
+		const s32 ready = net_poll(&descriptor, 1, slice);
+		if (ready < 0)
+		{
+			if (transientSocketError(ready))
+				continue;
+			return -1;
+		}
+		if (ready == 0)
+		{
+			if (timeoutMs > 0 && std::chrono::steady_clock::now() >= deadline)
+				return 0;
+			continue;
+		}
+
+		if ((descriptor.revents & events) != 0)
+		{
+			if (!checkConnectError)
+				return 1;
+
+			int socketError = 0;
+			u32 errorLength = sizeof(socketError);
+			if (net_getsockopt(socketFd, SOL_SOCKET, SO_ERROR, &socketError,
+			                   &errorLength) < 0)
+				return -1;
+			if (socketError == 0)
+				return 1;
+			if (connectInProgress(socketError))
+				continue;
+			return -1;
+		}
+
+		if ((descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0)
+			return -1;
+	}
+}
 
 class WiiSocket final : public Socket
 {
@@ -29,83 +191,75 @@ public:
 		releaseSocket();
 		closing.store(false, std::memory_order_release);
 		readInterrupted.store(false, std::memory_order_release);
+		readTimeoutMs.store(0, std::memory_order_release);
 		receivedBytes.store(0, std::memory_order_release);
 		sentBytes.store(0, std::memory_order_release);
 		remoteAddress = host + ":" + std::to_string(port);
-		if (port < 1 || port > 65535 || !WiiNetwork::initialize())
-			return false;
 
-		// 1. Configuración de sockaddr_in compatible con BSD/libogc en Wii
-		sockaddr_in target;
-		std::memset(&target, 0, sizeof(target));
-		target.sin_len = sizeof(target); // OBLIGATORIO en Wii: sin_len evita ECONNREFUSED en IOS
+		if (host.empty() || port < 1 || port > 65535)
+			return false;
+		if (!WiiNetwork::initialize())
+		{
+			MC_LOG_ERROR("network", "Wii network unavailable: %s\n",
+			             WiiNetwork::lastError().c_str());
+			return false;
+		}
+
+		in_addr resolvedAddress{};
+		if (!resolveHost(host, resolvedAddress))
+		{
+			MC_LOG_ERROR("network", "Wii DNS failed for %s\n", host.c_str());
+			return false;
+		}
+
+		sockaddr_in target{};
+		target.sin_len = sizeof(target);
 		target.sin_family = AF_INET;
 		target.sin_port = htons(static_cast<u16>(port));
+		target.sin_addr = resolvedAddress;
 
-		// 2. Comprobar primero si es una IP directa (evita freeze de 30s de net_gethostbyname)
-		struct in_addr directAddr;
-		if (inet_aton(host.c_str(), &directAddr))
-		{
-			target.sin_addr = directAddr;
-		}
-		else
-		{
-			hostent *resolved = net_gethostbyname(host.c_str());
-			if (resolved == nullptr || resolved->h_addr_list == nullptr || resolved->h_addr_list[0] == nullptr)
-				return false;
-			std::memcpy(&target.sin_addr, resolved->h_addr_list[0], sizeof(target.sin_addr));
-		}
-
-		const s32 socketFd = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+		const s32 socketFd = net_socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
 		if (socketFd < 0)
-			return false;
-		fd.store(socketFd, std::memory_order_release);
-
-		// 3. Conexión no bloqueante con timeout estricto de 4 segundos
-		u32 nonBlock = 1;
-		net_ioctl(socketFd, FIONBIO, &nonBlock);
-
-		s32 ret = net_connect(socketFd, reinterpret_cast<sockaddr *>(&target), sizeof(target));
-		if (ret < 0)
 		{
-			// En libogc los errores de socket se retornan directamente como enteros negativos
-			if (ret == -EINPROGRESS || ret == -EALREADY || errno == EINPROGRESS)
-			{
-				fd_set writeSet, errSet;
-				struct timeval tv;
-				tv.tv_sec = 4; // Timeout máximo de 4 segundos para evitar congelar la consola
-				tv.tv_usec = 0;
+			MC_LOG_ERROR("network", "Wii socket() failed: %d\n", static_cast<int>(socketFd));
+			return false;
+		}
+		fd.store(socketFd, std::memory_order_release);
+		WiiNetwork::acquireSocket();
 
-				FD_ZERO(&writeSet);
-				FD_ZERO(&errSet);
-				FD_SET(socketFd, &writeSet);
-				FD_SET(socketFd, &errSet);
+		applySocketOptions(socketFd);
 
-				const s32 sel = net_select(socketFd + 1, nullptr, &writeSet, &errSet, &tv);
-				if (sel <= 0 || FD_ISSET(socketFd, &errSet))
-				{
-					close();
-					return false;
-				}
-
-				int soError = 0;
-				u32 optLen = sizeof(soError);
-				if (net_getsockopt(socketFd, SOL_SOCKET, SO_ERROR, &soError, &optLen) < 0 || soError != 0)
-				{
-					close();
-					return false;
-				}
-			}
-			else if (ret != -EISCONN)
-			{
-				close();
-				return false;
-			}
+		u32 nonBlocking = 1;
+		if (net_ioctl(socketFd, FIONBIO, &nonBlocking) < 0)
+		{
+			MC_LOG_ERROR("network", "Wii FIONBIO failed for %s:%d\n",
+			             host.c_str(), port);
+			close();
+			return false;
 		}
 
-		// Restaurar a modo bloqueante para operaciones de datos normales
-		nonBlock = 0;
-		net_ioctl(socketFd, FIONBIO, &nonBlock);
+		s32 result = net_connect(socketFd, reinterpret_cast<sockaddr *>(&target),
+		                         sizeof(target));
+		bool connected = result == 0 || result == -EISCONN;
+		if (!connected && connectInProgress(result))
+			connected = waitSocket(socketFd, kConnectTimeoutMs, POLLOUT, true) == 1;
+
+		if (!connected)
+		{
+			MC_LOG_ERROR("network", "Wii connect %s:%d failed (%d)\n",
+			             host.c_str(), port, static_cast<int>(result));
+			close();
+			return false;
+		}
+
+		nonBlocking = 0;
+		if (net_ioctl(socketFd, FIONBIO, &nonBlocking) < 0)
+		{
+			MC_LOG_ERROR("network", "Wii could not restore blocking mode for %s:%d\n",
+			             host.c_str(), port);
+			close();
+			return false;
+		}
 		return true;
 	}
 
@@ -116,34 +270,58 @@ public:
 		    closing.load(std::memory_order_acquire))
 			return -1;
 
-		// 4. Lectura controlada por net_select para responder a interrupciones sin colgar el hilo
+		const int timeout = readTimeoutMs.load(std::memory_order_acquire);
+		const auto deadline = std::chrono::steady_clock::now() +
+		                      std::chrono::milliseconds(std::max(0, timeout));
+
 		while (!closing.load(std::memory_order_acquire) &&
 		       !readInterrupted.load(std::memory_order_acquire))
 		{
-			fd_set readSet;
-			struct timeval tv;
-			tv.tv_sec = 0;
-			tv.tv_usec = 100000; // Slices de 100 ms
+			int slice = kPollSliceMs;
+			if (timeout > 0)
+			{
+				const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+				    deadline - std::chrono::steady_clock::now()).count();
+				if (remaining <= 0)
+					return -1;
+				slice = std::min<int>(kPollSliceMs, static_cast<int>(remaining));
+			}
 
-			FD_ZERO(&readSet);
-			FD_SET(socketFd, &readSet);
-
-			const s32 ready = net_select(socketFd + 1, &readSet, nullptr, nullptr, &tv);
+			pollsd descriptor{};
+			descriptor.socket = socketFd;
+			descriptor.events = POLLIN;
+			const s32 ready = net_poll(&descriptor, 1, slice);
 			if (ready < 0)
+			{
+				if (transientSocketError(ready))
+					continue;
 				return -1;
+			}
 			if (ready == 0)
-				continue; // Timeout de 100 ms cumplido, verifica flags de cierre y reitera
+			{
+				if (timeout > 0 && std::chrono::steady_clock::now() >= deadline)
+					return -1;
+				continue;
+			}
 
-			if (FD_ISSET(socketFd, &readSet))
+			if ((descriptor.revents & POLLIN) != 0)
 			{
 				const s32 count = net_recv(socketFd, buffer, length, 0);
 				if (count > 0)
 				{
-					receivedBytes.fetch_add(static_cast<std::size_t>(count), std::memory_order_relaxed);
+					receivedBytes.fetch_add(static_cast<std::size_t>(count),
+					                        std::memory_order_relaxed);
 					return static_cast<int>(count);
 				}
-				return -1; // Conexión cerrada o error de lectura
+				if (count == 0)
+					return -1;
+				if (transientSocketError(count))
+					continue;
+				return -1;
 			}
+
+			if ((descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0)
+				return -1;
 		}
 		return -1;
 	}
@@ -151,18 +329,44 @@ public:
 	bool write(const char *buffer, int length) override
 	{
 		const s32 socketFd = fd.load(std::memory_order_acquire);
-		if (socketFd < 0 || buffer == nullptr || closing.load(std::memory_order_acquire))
+		if (socketFd < 0 || buffer == nullptr || length <= 0 ||
+		    closing.load(std::memory_order_acquire))
 			return false;
+
+		const auto deadline = std::chrono::steady_clock::now() +
+		                      std::chrono::milliseconds(kWriteStallTimeoutMs);
+
 		int offset = 0;
 		while (offset < length)
 		{
 			if (closing.load(std::memory_order_acquire))
 				return false;
-			s32 count = net_send(socketFd, buffer + offset, length - offset, 0);
-			if (count <= 0)
+			if (std::chrono::steady_clock::now() >= deadline)
+			{
+				MC_LOG_ERROR("network", "Wii write stalled for %d bytes\n",
+				             length - offset);
 				return false;
-			sentBytes.fetch_add(static_cast<std::size_t>(count), std::memory_order_relaxed);
-			offset += static_cast<int>(count);
+			}
+			const int writable = waitSocket(socketFd, kPollSliceMs, POLLOUT, false);
+			if (writable < 0)
+				return false;
+			if (writable == 0)
+				continue;
+
+			const int chunk = std::min(kWriteChunkBytes, length - offset);
+			const s32 count = net_send(socketFd, buffer + offset, chunk, 0);
+			if (count > 0)
+			{
+				sentBytes.fetch_add(static_cast<std::size_t>(count),
+				                    std::memory_order_relaxed);
+				offset += static_cast<int>(count);
+				continue;
+			}
+			if (count == 0)
+				return false;
+			if (transientSocketError(count))
+				continue;
+			return false;
 		}
 		return true;
 	}
@@ -171,6 +375,11 @@ public:
 	{
 		return fd.load(std::memory_order_acquire) >= 0 &&
 		       !closing.load(std::memory_order_acquire);
+	}
+
+	void setReadTimeout(int timeoutMs) override
+	{
+		readTimeoutMs.store(std::max(0, timeoutMs), std::memory_order_release);
 	}
 
 	void interruptRead() override
@@ -187,6 +396,7 @@ public:
 		{
 			net_shutdown(socketFd, 2);
 			net_close(socketFd);
+			WiiNetwork::releaseSocket();
 		}
 	}
 
@@ -204,12 +414,14 @@ private:
 		{
 			net_shutdown(socketFd, 2);
 			net_close(socketFd);
+			WiiNetwork::releaseSocket();
 		}
 	}
 
 	std::atomic<s32> fd{-1};
 	std::atomic_bool closing{true};
 	std::atomic_bool readInterrupted{false};
+	std::atomic<int> readTimeoutMs{0};
 	std::atomic<std::size_t> receivedBytes{0};
 	std::atomic<std::size_t> sentBytes{0};
 	std::string remoteAddress;

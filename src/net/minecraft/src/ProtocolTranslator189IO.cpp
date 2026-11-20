@@ -541,6 +541,7 @@ bool Translator189Connection::pollStatus(const std::string &host, int port,
 	std::unique_ptr<JavaNetwork::Socket> socket = JavaNetwork::createSocket();
 	if (socket == nullptr || !socket->connect(host, port))
 		return false;
+	socket->setReadTimeout(5000);
 
 	auto writeAll = [&](const std::vector<uint8_t> &v) {
 		return socket->write(reinterpret_cast<const char *>(v.data()),

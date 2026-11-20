@@ -1,12 +1,25 @@
 #include "RenderFireball.h"
 #include "EntityFireball.h"
 #include "Tessellator.h"
+#include "FireballTrace.h"
+#include "platform/Log.h"
 #include "platform/RenderAPI.h"
 
 RenderFireball::RenderFireball(float scaleIn) : scale(scaleIn) {
 }
 
 void RenderFireball::doRenderFireball(EntityFireball* entityfireball, double d, double d1, double d2, float f, float f1) {
+    if (entityfireball == nullptr)
+        return;
+    static unsigned int s_renderCount = 0;
+    const bool traceThisRender = (s_renderCount++ & 7U) == 0U;
+    if (traceThisRender)
+    {
+        MC_LOG_INFO("fireball", "render id=%d pos=%.2f,%.2f,%.2f\n",
+            entityfireball->entityId, entityfireball->posX, entityfireball->posY, entityfireball->posZ);
+        fireballTrace("render begin id=%d pos=%.2f,%.2f,%.2f",
+            entityfireball->entityId, entityfireball->posX, entityfireball->posY, entityfireball->posZ);
+    }
     renderPushMatrix();
     renderTranslate((float)d, (float)d1, (float)d2);
     renderEnable(RenderCapability::RescaleNormal);
@@ -33,6 +46,8 @@ void RenderFireball::doRenderFireball(EntityFireball* entityfireball, double d, 
     tessellator->draw();
     renderDisable(RenderCapability::RescaleNormal);
     renderPopMatrix();
+    if (traceThisRender)
+        fireballTrace("render end id=%d", entityfireball->entityId);
 }
 
 void RenderFireball::doRender(Entity* entity, double d, double d1, double d2, float f, float f1) {

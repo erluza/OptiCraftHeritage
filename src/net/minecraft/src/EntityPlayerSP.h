@@ -32,6 +32,7 @@ public:
 	void closeScreen() override;
 	void displayGUIEditSign(TileEntitySign *tileentitysign) override;
 	void displayGUIChest(IInventory *iinventory) override;
+	void displayGUIMerchant(EntityVillager *villager) override;
 	void displayWorkbenchGUI(int_t i, int_t j, int_t k) override;
 	void displayGUIFurnace(TileEntityFurnace *tileentityfurnace) override;
 	void displayGUIDispenser(TileEntityDispenser *tileentitydispenser) override;

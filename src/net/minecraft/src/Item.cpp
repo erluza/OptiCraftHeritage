@@ -479,7 +479,7 @@ void Item::initItems() {
     bow = (new ItemBow(5))->setIconCoord(5, 1)->setItemName("bow");
     arrow = (new Item(6))->setIconCoord(5, 2)->setItemName("arrow");
     coal = (new ItemCoal(7))->setIconCoord(7, 0)->setItemName("coal");
-    diamond = (new Item(8))->setIconCoord(7, 3)->setItemName("emerald");
+    diamond = (new Item(8))->setIconCoord(7, 3)->setItemName("diamond");
     ingotIron = (new Item(9))->setIconCoord(7, 1)->setItemName("ingotIron");
     ingotGold = (new Item(10))->setIconCoord(7, 2)->setItemName("ingotGold");
     swordSteel = (new ItemSword(11, EnumToolMaterial::IRON))->setIconCoord(2, 4)->setItemName("swordIron");

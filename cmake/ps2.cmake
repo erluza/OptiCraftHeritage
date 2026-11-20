@@ -57,6 +57,7 @@ option(PS2_MERGE_WATER_TOPS "Experimental bounded still-water surface merging" O
 option(PS2_RENDER_STATS "Enable verbose PS2 render statistics counters" OFF)
 option(PS2_OPTIMIZATION_VALIDATION "Enable low-overhead counters for validating PS2 optimization paths" OFF)
 option(PS2_REMOTE_DEBUG "Enable hardware remote debugging through ps2link/ps2client" OFF)
+option(FIREBALL_TRACE "Write ghast/fireball/explosion diagnostics to fireball.log on first event" OFF)
 option(PS2_ENABLE_SOUND "Enable PS2 audsrv ADPCM sound backend" ON)
 option(PS2_ENABLE_NETWORK "Enable PS2 TCP multiplayer through PS2SDK ps2ip/SMAP" ON)
 
@@ -365,6 +366,7 @@ target_compile_definitions(OptiCraft PRIVATE
     $<$<BOOL:${PS2_OPTIMIZATION_VALIDATION}>:PS2_OPTIMIZATION_VALIDATION>
     $<$<BOOL:${PS2_MERGE_WATER_TOPS}>:PS2_MERGE_WATER_TOPS>
     $<$<BOOL:${PS2_REMOTE_DEBUG}>:PS2_REMOTE_DEBUG>
+    $<$<BOOL:${FIREBALL_TRACE}>:FIREBALL_TRACE=1>
     MC_LOG_LEVEL=${MC_LOG_LEVEL}
     # Login transport: compiled in only with the network stack and never under
     # the remote-debug socket swap. The client id is always passed,

@@ -14,6 +14,7 @@ class Entity;
 class EntityItem;
 class EntityFish;
 class EntityLiving;
+class EntityVillager;
 class ItemStack;
 class Block;
 class NBTTagCompound;
@@ -89,6 +90,7 @@ public:
 	void writeEntityToNBT(NBTTagCompound *nbttagcompound) override;
 
 	virtual void displayGUIChest(IInventory *iinventory);
+	virtual void displayGUIMerchant(EntityVillager *villager);
 	virtual void displayWorkbenchGUI(int_t i, int_t j, int_t k);
 	virtual void displayGUIEnchantment(int_t i, int_t j, int_t k);
 	virtual void onItemPickup(Entity *entity, int_t i);

@@ -106,6 +106,12 @@ public:
 	void markRuntimeSaveRequired();
 	void clearRuntimeSaveRequired();
 	bool isRuntimeSaveRequired() const;
+	// PS2 has no runtime autosave, so a chunk that only changed because an
+	// entity spawned, died or crossed a chunk border would otherwise be
+	// discarded on unload without its entity list ever reaching disk.
+	void markEntitySaveRequired();
+	void clearEntitySaveRequired();
+	bool isEntitySaveRequired() const;
 
 	virtual void getEntitiesWithinAABBForEntity(Entity *entity, AxisAlignedBB *axisalignedbb, std::vector<Entity *> &list);
 	virtual void getEntitiesOfTypeWithinAAAB(const std::type_info &type, AxisAlignedBB *axisalignedbb, std::vector<Entity *> &list);
@@ -174,6 +180,7 @@ public:
 	bool skylightRegenPending = false;
 	bool neverSave;
 	bool hasEntities;
+	bool entitySaveRequired;
 	long_t lastSaveTime;
 	long_t lastAccessTick;
 	std::uint32_t blockSectionRevision[SECTION_COUNT];

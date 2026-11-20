@@ -1050,6 +1050,22 @@ void NetClientHandler::handleHandshake(Packet2Handshake* packet)
         return;
     }
 
+#if defined(WII_PLATFORM)
+    // The Wii port has no HTTPS backend for the Microsoft session service, but
+    // an account imported from a desktop launcher can still carry a valid
+    // Minecraft token and use the legacy plain-HTTP joinServer fallback below.
+    // Only reject online mode when there is no account at all; otherwise the
+    // normal branch surfaces the real token/refresh error.
+    if (!MicrosoftAccounts::hasAccount())
+    {
+        netManager->networkShutdown("disconnect.genericReason", {
+            "This Wii build supports offline-mode servers. Online-mode servers "
+            "require a linked Microsoft account or a proxy."
+        });
+        return;
+    }
+#endif
+
     // Online mode with a signed-in Microsoft account: register the server
     // hash with Mojang before the login packet. joinServer covers both
     // back-ends -- the modern session-server join every current Java version

@@ -2,25 +2,127 @@
 
 #include <chrono>
 #include <cstddef>
+#if defined(WII_PLATFORM)
+#include <atomic>
+#include <deque>
+#include <mutex>
+#include <new>
+#include <unistd.h>
+#endif
 #include <thread>
 
 #include "GuiMultiplayer.h"
 #include "ServerNBTStorage.h"
 #include "java/System.h"
+#if defined(WII_PLATFORM)
+#include "platform/Thread.h"
+#endif
+
+#if defined(WII_PLATFORM)
+namespace
+{
+std::mutex wiiQueueMutex;
+std::deque<std::shared_ptr<ServerNBTStorage>> wiiQueue;
+std::atomic<bool> wiiWorkerStarted{false};
+
+bool enqueueWiiPoll(const std::shared_ptr<ServerNBTStorage> &server)
+{
+    if (server == nullptr)
+        return false;
+    std::lock_guard<std::mutex> guard(wiiQueueMutex);
+    wiiQueue.push_back(server);
+    return true;
+}
+
+std::shared_ptr<ServerNBTStorage> popWiiPoll()
+{
+    std::lock_guard<std::mutex> guard(wiiQueueMutex);
+    if (wiiQueue.empty())
+        return nullptr;
+    std::shared_ptr<ServerNBTStorage> server = wiiQueue.front();
+    wiiQueue.pop_front();
+    return server;
+}
+}
+#endif
 
 void ThreadPollServers::start(const std::shared_ptr<ServerNBTStorage> &server)
 {
-#if defined(WII_PLATFORM) || defined(PS2_PLATFORM)
-    // Inline on the caller: both consoles drive the list from the game
-    // loop and their connects answer within bounded waits. The 3DS shares
-    // the schedule (one in flight, the retry ladder below) but not this
-    // half -- its single-core game thread must not absorb a row's DNS or
-    // handshake, so each poll keeps its detached worker.
+#if defined(WII_PLATFORM)
+    // DNS is a blocking IOS call and libogc's resolver is not cancellable.
+    // Running one row inline used to freeze the server list for the resolver's
+    // timeout on every hostname. A single persistent worker keeps the list
+    // responsive and serializes the resolver's global reply buffer.
+    if (ensureWiiWorker())
+    {
+        try
+        {
+            if (enqueueWiiPoll(server))
+                return;
+        }
+        catch (...)
+        {
+            // Fall through to the inline path; the row must still poll.
+        }
+    }
+
+    // Thread creation or queue allocation failed (rare): preserve the old
+    // behavior rather than dropping the row. The worker may have started but
+    // the queue allocation failed; run this one on the caller.
+    run(server);
+#elif defined(PS2_PLATFORM)
+    // Inline on the caller: the PS2 drives the list from the game loop and
+    // its connects answer within bounded waits. The 3DS shares the schedule
+    // (one in flight, the retry ladder below) but not this half -- its
+    // single-core game thread must not absorb a row's DNS or handshake.
     run(server);
 #else
     std::thread(&ThreadPollServers::run, server).detach();
 #endif
 }
+
+#if defined(WII_PLATFORM)
+bool ThreadPollServers::ensureWiiWorker()
+{
+    if (wiiWorkerStarted.load(std::memory_order_acquire))
+        return true;
+
+    static std::mutex startMutex;
+    std::lock_guard<std::mutex> guard(startMutex);
+    if (wiiWorkerStarted.load(std::memory_order_acquire))
+        return true;
+
+    PlatformThread *worker = new (std::nothrow) PlatformThread();
+    if (worker == nullptr)
+        return false;
+    if (!worker->start(&ThreadPollServers::wiiWorkerEntry, nullptr, 96 * 1024, 64))
+    {
+        delete worker;
+        return false;
+    }
+
+    // Deliberately process-lifetime: the queue is a lightweight singleton and
+    // the console exits the process as a whole. Joining here would require a
+    // shutdown path from Minecraft just to stop an idle 20 ms poll loop.
+    wiiWorkerStarted.store(true, std::memory_order_release);
+    return true;
+}
+
+void *ThreadPollServers::wiiWorkerEntry(void *)
+{
+    for (;;)
+    {
+        std::shared_ptr<ServerNBTStorage> server = popWiiPoll();
+        if (server != nullptr)
+        {
+            run(server);
+            continue;
+        }
+        usleep(20000);
+    }
+    return nullptr;
+}
+#endif
 
 void ThreadPollServers::run(std::shared_ptr<ServerNBTStorage> server)
 {
@@ -113,7 +215,8 @@ void ThreadPollServers::run(std::shared_ptr<ServerNBTStorage> server)
         server->activity.push_back(entry);
         if (server->activity.size() > ServerNBTStorage::kMaxActivityEntries)
         {
-            server->activity.erase(server->activity.begin(),
+            server->activity.erase(
+                server->activity.begin(),
                 server->activity.begin() +
                     static_cast<std::ptrdiff_t>(server->activity.size() - ServerNBTStorage::kMaxActivityEntries));
         }

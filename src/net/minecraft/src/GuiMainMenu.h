@@ -2,6 +2,9 @@
 
 #include "platform/PlatformConfig.h"
 #include "GuiScreen.h"
+#include "MainMenuStyle.h"
+#include "NewMainMenu.h"
+#include <memory>
 #include <string>
 
 class GuiButton;
@@ -37,6 +40,13 @@ public:
 #endif
 
 private:
+    MainMenuStyle currentMenuStyle() const;
+    bool useNewMainMenu() const;
+    bool useLegacyMainMenu() const;
+    // Rebuilds the title if the user changed the menu style in Options while
+    // this screen stayed alive behind the sub-screen.
+    void ensureMenuStyle();
+    void performNewMenuAction(NewMainMenu::Action action);
     void drawPanorama(int_t mouseX, int_t mouseY, float_t partialTick, float_t aspectRatio);
     void rotateAndBlurSkybox(float_t partialTick, bool copyFramebuffer = true);
     void renderSkybox(int_t mouseX, int_t mouseY, float_t partialTick);
@@ -72,4 +82,6 @@ private:
     bool legacyPanoramaAvailable;
     int_t selectedControlIndex;
     int_t hoveredControlIndex;
+    std::unique_ptr<NewMainMenu> newMenu;
+    MainMenuStyle builtMenuStyle;
 };

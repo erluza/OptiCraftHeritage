@@ -30,8 +30,14 @@ constexpr int_t BUTTON_LEGACY_CREATIVE = 208;
 // The auto-jump toggle (see EntityPlayerSP::queueAutoJump): every platform.
 constexpr int_t BUTTON_AUTO_JUMP = 212;
 constexpr int_t BUTTON_ORIGINAL_LOGO = 216;
+constexpr int_t BUTTON_NEW_MAIN_MENU = 217;
 // The toggle-sneak option (see GameSettings::toggleShift): every platform.
 constexpr int_t BUTTON_TOGGLE_SHIFT = 214;
+
+std::string newMainMenuLabel(bool enabled)
+{
+    return uiText("New Main Menu: ") + std::string(enabled ? uiText("ON") : uiText("OFF"));
+}
 #if defined(CTR_PLATFORM)
 // The face-button camera toggle (see DsInput.cpp): the option only exists
 // on the 3DS, where it remaps gameplay controls; on the other platforms the
@@ -65,10 +71,14 @@ void GuiOptiCraftOptions::initGui()
 	int_t topY = height / 6 - 8;
 	if (topY < 18) topY = 18;
 
+	// The new title screen is opt-in and takes priority over Legacy UI for the
+	// main menu. Keep it beside Player Settings so it fits the compact panel.
+	controlList.push_back(new GuiSmallButton(BUTTON_NEW_MAIN_MENU, width / 2 - 155, topY + 14,
+		150, 20, newMainMenuLabel(settings->newMainMenu)));
 	// The player identity (offline name + Microsoft account) has its own
 	// screen, reachable from here and from the multiplayer list.
-	controlList.push_back(new GuiButton(BUTTON_PLAYER_SETTINGS, width / 2 - 100, topY + 14,
-		uiText("Player Settings...")));
+	controlList.push_back(new GuiSmallButton(BUTTON_PLAYER_SETTINGS, width / 2 + 5, topY + 14,
+		150, 20, uiText("Player Settings...")));
 
 	int_t by = topY + 40;
 	// Row 1: Legacy UI & Legacy Look
@@ -173,6 +183,13 @@ void GuiOptiCraftOptions::actionPerformed(GuiButton *button)
 {
 	if (button == nullptr || !button->enabled)
 		return;
+	if (button->id == BUTTON_NEW_MAIN_MENU)
+	{
+		settings->newMainMenu = !settings->newMainMenu;
+		button->displayString = newMainMenuLabel(settings->newMainMenu);
+		settings->saveOptions();
+		return;
+	}
 	if (button->id == BUTTON_PLAYER_SETTINGS)
 	{
 		settings->saveOptions();

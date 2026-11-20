@@ -109,6 +109,16 @@ opticraft_add_optional_test(StructureReservationTests
     src/net/minecraft/src/StructureBoundingBox.cpp
 )
 
+opticraft_add_optional_test(MainMenuStyleTests
+    tests/MainMenuStyleTests.cpp
+    src/net/minecraft/src/MainMenuStyle.cpp
+)
+
+opticraft_add_optional_test(NewMainMenuLayoutTests
+    tests/NewMainMenuLayoutTests.cpp
+    src/net/minecraft/src/NewMainMenuLayout.cpp
+)
+
 opticraft_add_optional_test(WiiContainerCursorPolicyTests
     tests/WiiContainerCursorPolicyTests.cpp
 )

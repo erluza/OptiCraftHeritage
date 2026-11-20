@@ -7,6 +7,7 @@ class Slot;
 class RenderItem;
 class InventoryPlayer;
 class EntityPlayer;
+class ItemStack;
 
 // net.minecraft.src.GuiContainer
 class GuiContainer : public GuiScreen
@@ -26,6 +27,10 @@ public:
 protected:
 	virtual void drawGuiContainerForegroundLayer();
 	virtual void drawGuiContainerBackgroundLayer(float_t partialTick) = 0;
+	// Draws an item icon (and its count/durability overlay) with the same
+	// renderer the container slots use. Used by GUIs that draw previews
+	// outside a Slot (the merchant trade rows).
+	void drawItemStack(ItemStack *stack, int_t x, int_t y);
 #if defined(CTR_PLATFORM)
 	// Dual-screen fit (see GuiContainer.cpp): screen chrome that lives
 	// ABOVE the xSize/ySize body -- the creative menu's category tabs --

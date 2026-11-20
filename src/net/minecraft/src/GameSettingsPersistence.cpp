@@ -121,6 +121,7 @@ static int_t parseIntJava(const std::string &value)
 void GameSettings::loadOptions()
 {
 	bool loadedLegacyGuiScaleRestore = false;
+	bool sawNewMainMenuDefault101 = false;
 	std::vector<unsigned char> optionBytes;
 	if (PlatformStorage::readFile(optionsFile, optionBytes))
 	{
@@ -203,6 +204,12 @@ void GameSettings::loadOptions()
 				}
 				if (key == "legacyUI")
 					legacyUI = value == "true";
+				if (key == "newMainMenu")
+					newMainMenu = value == "true";
+				if (key == "newMainMenuDefault101")
+					sawNewMainMenuDefault101 = value == "true";
+				if (key == "welcome101Seen")
+					welcome101Seen = value == "true";
 				if (key == "legacyLook")
 					legacyLook = value == "true";
 				if (key == "autoJump")
@@ -406,6 +413,13 @@ void GameSettings::loadOptions()
 		}
 	}
 
+	// 101.0 introduces the New Main Menu. It was not a real option before this
+	// build, so users whose options.txt already says "newMainMenu:false" are
+	// still on the old default. Force it on once; the marker is written by the
+	// first save and from then on the toggle is respected normally.
+	if (!sawNewMainMenuDefault101)
+		newMainMenu = true;
+
 	legacyGuiScaleRestore = legacyUiRestoreScaleAfterLoad(
 		legacyUI, guiScale, loadedLegacyGuiScaleRestore, legacyGuiScaleRestore);
 	guiScale = legacyUiEffectiveGuiScale(legacyUI, legacyGuiScaleRestore);
@@ -481,7 +495,7 @@ void GameSettings::saveOptions()
 	std::unordered_set<std::string> knownKeys = {
 		"music", "sound", "invertYMouse", "mouseSensitivity", "fov", "viewDistance",
 		"guiScale", "particles", "bobView", "anaglyph3d", "advancedOpengl", "fpsLimit",
-		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI",
+		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI", "newMainMenu", "newMainMenuDefault101", "welcome101Seen",
 		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "pocketOptimizations", "dynamicLights", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
 		"alternativeControllerLayout", "wiiAlternativeControls", "controllerDeadzone", "wiiStickDeadzone",
 		#if defined(CTR_PLATFORM)
@@ -569,6 +583,9 @@ void GameSettings::saveOptions()
 	printwriter << "selectedSkin:" << selectedSkin << "\n";
 	printwriter << "selectedSkinP2:" << selectedSkinP2 << "\n";
 	printwriter << "legacyUI:" << (legacyUI ? "true" : "false") << "\n";
+	printwriter << "newMainMenu:" << (newMainMenu ? "true" : "false") << "\n";
+	printwriter << "newMainMenuDefault101:true\n";
+	printwriter << "welcome101Seen:" << (welcome101Seen ? "true" : "false") << "\n";
 	printwriter << "legacyLook:" << (legacyLook ? "true" : "false") << "\n";
 	printwriter << "autoJump:" << (autoJump ? "true" : "false") << "\n";
 	printwriter << "showCoordinates:" << (showCoordinates ? "true" : "false") << "\n";

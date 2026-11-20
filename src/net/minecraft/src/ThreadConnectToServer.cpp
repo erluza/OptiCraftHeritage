@@ -49,7 +49,12 @@ void ThreadConnectToServer::start()
 #else
 	constexpr int kConnectPriority = 64;
 #endif
-	if (!worker.start(&ThreadConnectToServer::wiiThreadEntry, this, 32 * 1024, kConnectPriority))
+#if defined(WII_PLATFORM)
+	constexpr std::size_t kConnectStack = 96 * 1024;
+#else
+	constexpr std::size_t kConnectStack = 32 * 1024;
+#endif
+	if (!worker.start(&ThreadConnectToServer::wiiThreadEntry, this, kConnectStack, kConnectPriority))
 		throw std::runtime_error("Could not create connection thread");
 }
 

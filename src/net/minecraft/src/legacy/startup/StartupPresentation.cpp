@@ -74,36 +74,53 @@ void prepareFrame(Minecraft* minecraft)
     renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
-void drawFullscreenTexture(Minecraft* minecraft, int_t texture)
+void drawFullscreenTexture(Minecraft* minecraft, int_t texture, int_t fillColor)
 {
-    renderEnable(RenderCapability::Texture2D);
+    // The startup logos are authored at 4:3. On a 16:9 display, stretching the
+    // texture makes the Mojang/ERLUZA wordmarks visibly wider, so fill the
+    // side bars with the artwork's own background colour and draw the 4:3
+    // image at its correct aspect ratio, centred.
+    renderDisable(RenderCapability::Texture2D);
     renderDisable(RenderCapability::Blend);
-    renderBindTexture(texture);
-    renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-
+    renderColor4f((float)((fillColor >> 16) & 0xff) / 255.0f,
+                  (float)((fillColor >> 8) & 0xff) / 255.0f,
+                  (float)(fillColor & 0xff) / 255.0f, 1.0f);
     Tessellator* tessellator = &Tessellator::instance;
     tessellator->startDrawingQuads();
+    tessellator->setColorOpaque_I(fillColor);
+    tessellator->addVertex(0.0f, static_cast<float>(minecraft->displayHeight), 0.0f);
+    tessellator->addVertex(static_cast<float>(minecraft->displayWidth),
+                           static_cast<float>(minecraft->displayHeight), 0.0f);
+    tessellator->addVertex(static_cast<float>(minecraft->displayWidth), 0.0f, 0.0f);
+    tessellator->addVertex(0.0f, 0.0f, 0.0f);
+    tessellator->draw();
+
+    float x0 = 0.0f;
+    float y0 = 0.0f;
+    float x1 = static_cast<float>(minecraft->displayWidth);
+    float y1 = static_cast<float>(minecraft->displayHeight);
+    const float displayWidth = static_cast<float>(minecraft->displayWidth);
+    const float displayHeight = static_cast<float>(minecraft->displayHeight);
+    // PS2/Wii widescreen is anamorphic: the 4:3 framebuffer is stretched by
+    // the display. A 4:3 source therefore has to occupy a square physical
+    // rectangle on screen; filling the framebuffer would stretch the logo.
+    const bool widescreen = minecraft->gameSettings != nullptr && minecraft->gameSettings->widescreen;
+    if (widescreen && displayWidth > displayHeight)
+    {
+        const float side = displayHeight;
+        x0 = (displayWidth - side) * 0.5f;
+        x1 = x0 + side;
+    }
+
+    renderEnable(RenderCapability::Texture2D);
+    renderBindTexture(texture);
+    renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    tessellator->startDrawingQuads();
     tessellator->setColorOpaque_I(0xffffff);
-    tessellator->addVertexWithUV(0.0f,
-                                 static_cast<float>(minecraft->displayHeight),
-                                 0.0f,
-                                 0.0f,
-                                 1.0f);
-    tessellator->addVertexWithUV(static_cast<float>(minecraft->displayWidth),
-                                 static_cast<float>(minecraft->displayHeight),
-                                 0.0f,
-                                 1.0f,
-                                 1.0f);
-    tessellator->addVertexWithUV(static_cast<float>(minecraft->displayWidth),
-                                 0.0f,
-                                 0.0f,
-                                 1.0f,
-                                 0.0f);
-    tessellator->addVertexWithUV(0.0f,
-                                 0.0f,
-                                 0.0f,
-                                 0.0f,
-                                 0.0f);
+    tessellator->addVertexWithUV(x0, y1, 0.0f, 0.0f, 1.0f);
+    tessellator->addVertexWithUV(x1, y1, 0.0f, 1.0f, 1.0f);
+    tessellator->addVertexWithUV(x1, y0, 0.0f, 1.0f, 0.0f);
+    tessellator->addVertexWithUV(x0, y0, 0.0f, 0.0f, 0.0f);
     tessellator->draw();
 }
 
@@ -226,7 +243,7 @@ enum class LogoResult
     Skipped
 };
 
-LogoResult playLegacyLogo(Minecraft* minecraft, const char* resourcePath, bool &musicStarted)
+LogoResult playLegacyLogo(Minecraft* minecraft, const char* resourcePath, int_t fillColor, bool &musicStarted)
 {
     if (!minecraft->renderEngine->hasResource(resourcePath))
     {
@@ -245,7 +262,7 @@ LogoResult playLegacyLogo(Minecraft* minecraft, const char* resourcePath, bool &
             break;
 
         prepareFrame(minecraft);
-        drawFullscreenTexture(minecraft, texture);
+        drawFullscreenTexture(minecraft, texture, fillColor);
         drawBlackOverlay(minecraft, overlayAlphaForElapsed(elapsedMs));
         lwjgl::Display::swapBuffers();
 
@@ -295,7 +312,7 @@ void run(Minecraft* minecraft)
     beginStartupInput();
     bool musicStarted = false;
 
-    LogoResult first = playLegacyLogo(minecraft, "/legacy/logo1.png", musicStarted);
+    LogoResult first = playLegacyLogo(minecraft, "/legacy/logo1.png", 0xEF323D, musicStarted);
     if (first == LogoResult::Skipped)
     {
         if (!musicStarted)
@@ -303,7 +320,7 @@ void run(Minecraft* minecraft)
         return;
     }
 
-    const LogoResult second = playLegacyLogo(minecraft, "/legacy/logo2.png", musicStarted);
+    const LogoResult second = playLegacyLogo(minecraft, "/legacy/logo2.png", 0x000000, musicStarted);
     (void)second;
 
     if (!musicStarted)

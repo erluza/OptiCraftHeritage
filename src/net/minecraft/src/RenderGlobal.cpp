@@ -3268,6 +3268,15 @@ void RenderGlobal::markRenderersInRange(int_t i, int_t j, int_t k, int_t l, int_
 
 void RenderGlobal::playSound(const jstring &s, double d, double d1, double d2, float f, float f1)
 {
+	if (mc == nullptr || mc->renderViewEntity == nullptr || mc->sndManager == nullptr)
+	{
+		MC_LOG_WARN("sound", "dropped sound='%s' (mc=%d view=%d snd=%d)\n",
+			s.c_str(), mc != nullptr ? 1 : 0,
+			mc != nullptr && mc->renderViewEntity != nullptr ? 1 : 0,
+			mc != nullptr && mc->sndManager != nullptr ? 1 : 0);
+		return;
+	}
+
 	float f2 = 16.0f;
 	if (f > 1.0f)
 		f2 *= f;

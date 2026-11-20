@@ -29,7 +29,7 @@ public:
 	virtual ItemStack *getStackInSlot(int_t i);
 
 	// Java: func_27280_a — handles a click on a slot (left/right + shift-click).
-	ItemStack *slotClick(int_t slotIndex, int_t mouseButton, bool shiftClick, EntityPlayer *entityplayer);
+	virtual ItemStack *slotClick(int_t slotIndex, int_t mouseButton, bool shiftClick, EntityPlayer *entityplayer);
 
 	virtual void onCraftGuiClosed(EntityPlayer *entityplayer);
 	virtual void onCraftMatrixChanged(IInventory *iinventory);

@@ -37,6 +37,9 @@ bool available();
 int rawCopperItemId();
 int textureId();
 int textureId2();
+// 26.3 merchant GUI atlas (assets/gui/merchant.png), or -1 when the pak
+// predates it. The trading GUI falls back to a flat panel in that case.
+int merchantTextureId();
 int textureIdForBlock(Block *block);
 bool usesSecondAtlas(int blockID);
 int bedTextureId();

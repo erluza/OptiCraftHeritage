@@ -24,6 +24,9 @@ public:
 	void drawCenteredString(FontRenderer *fontrenderer, const std::string &s, int_t x, int_t y, int_t color);
 	void drawString(FontRenderer *fontrenderer, const std::string &s, int_t x, int_t y, int_t color);
 	void drawTexturedModalRect(int_t x, int_t y, int_t texX, int_t texY, int_t w, int_t h);
+	// Same as drawTexturedModalRect, but for a 512x256 atlas (the 26.3
+	// merchant texture is 512 wide, while the engine's helper assumes 256).
+	void drawTexturedModalRect512(int_t x, int_t y, int_t texX, int_t texY, int_t w, int_t h);
 
 protected:
 	float_t zLevel;

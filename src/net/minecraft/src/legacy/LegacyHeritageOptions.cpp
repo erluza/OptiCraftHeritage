@@ -33,12 +33,13 @@ constexpr int_t BUTTON_LEGACY_CRAFTING = 609;
 constexpr int_t BUTTON_LEGACY_CREATIVE = 610;
 constexpr int_t BUTTON_ORIGINAL_LOGO = 611;
 constexpr int_t BUTTON_TOGGLE_SHIFT = 612;
+constexpr int_t BUTTON_NEW_MAIN_MENU = 613;
 
 }
 
 LegacyHeritageOptions::LegacyHeritageOptions(GuiScreen *parent, GameSettings *settingsValue,
     LegacyOptionsBackgroundMode backgroundModeValue)
-    : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), legacyUiCheckbox(nullptr),
+    : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), legacyUiCheckbox(nullptr), newMainMenuCheckbox(nullptr),
       legacyLookCheckbox(nullptr), autoJumpCheckbox(nullptr), toggleShiftCheckbox(nullptr), legacyCraftingCheckbox(nullptr), legacyCreativeCheckbox(nullptr),
       originalLogoCheckbox(nullptr), alternativeControlsCheckbox(nullptr)
 #if defined(CTR_PLATFORM)
@@ -61,6 +62,12 @@ void LegacyHeritageOptions::initGui()
     const int_t rightX = x + colW + colGap;
 
     // --- Left Column: Player & Display / System Settings ---
+    // The new title screen is opt-in and takes priority over Legacy UI for the
+    // main menu; this is the first free row of the left column.
+    newMainMenuCheckbox = new LegacyOptionCheckbox(BUTTON_NEW_MAIN_MENU, leftX, legacyLayout.rowY(0), colW, h,
+        uiText("New Main Menu"), settings->newMainMenu);
+    controlList.push_back(newMainMenuCheckbox);
+
     // The player identity (offline name + Microsoft account) has its own
     // screen, reachable from here and from the multiplayer list.
     controlList.push_back(new LegacyGuiButton(BUTTON_PLAYER_SETTINGS, leftX, legacyLayout.rowY(1), colW, h,
@@ -163,6 +170,15 @@ void LegacyHeritageOptions::actionPerformed(GuiButton *button)
         }
         if (legacyUiCheckbox != nullptr)
             legacyUiCheckbox->setChecked(settings->legacyUI);
+        return;
+    }
+
+    if (button->id == BUTTON_NEW_MAIN_MENU)
+    {
+        settings->newMainMenu = !settings->newMainMenu;
+        if (newMainMenuCheckbox != nullptr)
+            newMainMenuCheckbox->setChecked(settings->newMainMenu);
+        settings->saveOptions();
         return;
     }
 

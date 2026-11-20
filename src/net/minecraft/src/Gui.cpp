@@ -116,3 +116,17 @@ void Gui::drawTexturedModalRect(int_t x, int_t y, int_t texX, int_t texY, int_t 
 	tess->addVertexWithUV(x + 0, y + 0, zLevel, (float_t)(texX + 0) * f,  (float_t)(texY + 0) * f1);
 	tess->draw();
 }
+
+void Gui::drawTexturedModalRect512(int_t x, int_t y, int_t texX, int_t texY, int_t w, int_t h)
+{
+	float_t f  = 0.001953125f; // 1/512
+	float_t f1 = 0.00390625f;  // 1/256
+	Tessellator *tess = &Tessellator::instance;
+
+	tess->startDrawingQuads();
+	tess->addVertexWithUV(x + 0, y + h, zLevel, (float_t)(texX + 0) * f,  (float_t)(texY + h) * f1);
+	tess->addVertexWithUV(x + w, y + h, zLevel, (float_t)(texX + w) * f,  (float_t)(texY + h) * f1);
+	tess->addVertexWithUV(x + w, y + 0, zLevel, (float_t)(texX + w) * f,  (float_t)(texY + 0) * f1);
+	tess->addVertexWithUV(x + 0, y + 0, zLevel, (float_t)(texX + 0) * f,  (float_t)(texY + 0) * f1);
+	tess->draw();
+}

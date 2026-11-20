@@ -539,6 +539,9 @@ void ChunkLoader::storeChunkInCompound(Chunk *chunk, World *world, NBTTagCompoun
 		nbttaglist1->setTag(nbttagcompound2);
 	}
 	nbttagcompound->setTag("TileEntities", nbttaglist1);
+	// Any save now reflects the live entity buckets; keep the flag clear until
+	// the next spawn/despawn/cross-chunk move.
+	chunk->clearEntitySaveRequired();
 }
 
 Chunk *ChunkLoader::loadChunkIntoWorldFromCompound(World *world, NBTTagCompound *nbttagcompound)
@@ -710,6 +713,9 @@ void ChunkLoader::loadChunkEntitiesFromCompound(World *world, Chunk *chunk, NBTT
 #if PLATFORM_PS2 && MC_LOG_LEVEL > 2
 	platformProfileChunkDecode(tileEntityDecodeStart, PlatformChunkDecodeStage::TileEntities);
 #endif
+	// Loading entities only mirrors what is already on disk; do not make the
+	// next unload rewrite an otherwise untouched chunk.
+	chunk->clearEntitySaveRequired();
 }
 
 

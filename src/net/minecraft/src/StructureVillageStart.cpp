@@ -1,7 +1,13 @@
 #include "StructureVillageStart.h"
 
-#include "ComponentVillageRoadPiece.h"
+#include "ComponentVillageChurch.h"
+#include "ComponentVillageHall.h"
+#include "ComponentVillageHouse1.h"
+#include "ComponentVillageHouse2.h"
+#include "ComponentVillageHouse3.h"
+#include "ComponentVillageHouse4_Garden.h"
 #include "ComponentVillageStartPiece.h"
+#include "ComponentVillageWoodHut.h"
 #include "StructureVillagePieces.h"
 #include "World.h"
 #include "java/Arithmetic.h"
@@ -9,7 +15,7 @@
 
 StructureVillageStart::StructureVillageStart(
 	World *world, Random &random, int_t chunkX, int_t chunkZ, int_t terrainType)
-	: hasMoreThanTwoComponents(false)
+	: hasVillagerBuilding(false)
 {
 	std::vector<StructureVillagePieceWeight *> weights =
 		StructureVillagePieces::getStructureVillageWeightedPieceList(random, terrainType);
@@ -33,16 +39,28 @@ StructureVillageStart::StructureVillageStart(
 	}
 
 	updateBoundingBox();
-	int_t buildingCount = 0;
+	// Heritage PS2: the vanilla "more than two components" test counted every
+	// non-road piece, including fields and torches. It discarded useful one-house
+	// hamlets while accepting starts made only of fields. Count the components
+	// that actually call spawnVillagers() instead: a village needs at least one
+	// inhabited building, but not a minimum number of arbitrary pieces.
 	for (StructureComponent *component : components)
 	{
-		if (dynamic_cast<ComponentVillageRoadPiece *>(component) == nullptr)
-			++buildingCount;
+		if (dynamic_cast<ComponentVillageHouse1 *>(component) != nullptr ||
+		    dynamic_cast<ComponentVillageHouse2 *>(component) != nullptr ||
+		    dynamic_cast<ComponentVillageHouse3 *>(component) != nullptr ||
+		    dynamic_cast<ComponentVillageHouse4_Garden *>(component) != nullptr ||
+		    dynamic_cast<ComponentVillageWoodHut *>(component) != nullptr ||
+		    dynamic_cast<ComponentVillageHall *>(component) != nullptr ||
+		    dynamic_cast<ComponentVillageChurch *>(component) != nullptr)
+		{
+			hasVillagerBuilding = true;
+			break;
+		}
 	}
-	hasMoreThanTwoComponents = buildingCount > 2;
 }
 
 bool StructureVillageStart::isSizeableStructure() const
 {
-	return hasMoreThanTwoComponents;
+	return hasVillagerBuilding;
 }

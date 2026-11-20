@@ -157,6 +157,8 @@ void GameSettings::setDefaults()
     selectedSkin = "LegacySteve";
     selectedSkinP2 = "TennisSteve";
     legacyUI = legacyUiDefaultEnabled();
+    newMainMenu = true;
+    welcome101Seen = false;
     legacyLook = legacyLookDefaultEnabled();
     autoJump = true;
     legacyCrafting = false;

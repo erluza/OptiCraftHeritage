@@ -12,6 +12,7 @@
 #include "AxisAlignedBB.h"
 #include "Block.h"
 #include "BlockRail.h"
+#include "Chunk.h"
 #include "EntityItem.h"
 #include "EntityIronGolem.h"
 #include "EntityLiving.h"
@@ -922,6 +923,13 @@ int_t EntityMinecart::getInventoryStackLimit()
 
 void EntityMinecart::onInventoryChanged()
 {
+	// Chest carts keep their cargo in this entity. Without an autosave the
+	// chunk would unload clean and the items would revert to the last save.
+	if (worldObj == nullptr || !addedToChunk)
+		return;
+	Chunk *chunk = worldObj->getChunkIfExists(chunkCoordX, chunkCoordZ);
+	if (chunk != nullptr)
+		chunk->markEntitySaveRequired();
 }
 
 bool EntityMinecart::canInteractWith(EntityPlayer *entityplayer)

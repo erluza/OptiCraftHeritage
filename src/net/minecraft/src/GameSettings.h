@@ -131,6 +131,13 @@ public:
 	std::string selectedSkin;
 	std::string selectedSkinP2;
 	bool legacyUI;
+	// New Heritage title screen. When enabled it takes priority over legacyUI
+	// for the main menu; legacyUI still controls the in-game screens. Persisted
+	// now so the option row can be added with the screen itself.
+	bool newMainMenu;
+	// One-shot OCH 101.0 welcome modal. Persisted here and mirrored in a
+	// dedicated marker file so deleting options.txt alone cannot replay it.
+	bool welcome101Seen;
 	bool legacyLook;
 	bool legacyCrafting;
 	bool legacyCreative;

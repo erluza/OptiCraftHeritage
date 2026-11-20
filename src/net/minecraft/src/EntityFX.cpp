@@ -57,15 +57,29 @@ EntityFX::EntityFX(World *world, double d, double d1, double d2,
 	const float motionYF = static_cast<float>(motionY);
 	const float motionZF = static_cast<float>(motionZ);
 	const float f1 = MathHelper::sqrt_float(motionXF * motionXF + motionYF * motionYF + motionZF * motionZF);
-	const float scale = f / f1 * 0.4f;
-	motionX = static_cast<double>(motionXF * scale);
-	motionY = static_cast<double>(motionYF * scale + 0.1f);
-	motionZ = static_cast<double>(motionZF * scale);
+	if (f1 > 0.0f)
+	{
+		const float scale = f / f1 * 0.4f;
+		motionX = static_cast<double>(motionXF * scale);
+		motionY = static_cast<double>(motionYF * scale + 0.1f);
+		motionZ = static_cast<double>(motionZF * scale);
+	}
+	else
+	{
+		motionX = motionY = motionZ = 0.0;
+	}
 #else
 	float f1 = MathHelper::sqrt_double(motionX * motionX + motionY * motionY + motionZ * motionZ);
-	motionX = (motionX / (double)f1) * (double)f * 0.40000000596046448;
-	motionY = (motionY / (double)f1) * (double)f * 0.40000000596046448 + 0.10000000149011612;
-	motionZ = (motionZ / (double)f1) * (double)f * 0.40000000596046448;
+	if (f1 > 0.0f)
+	{
+		motionX = (motionX / (double)f1) * (double)f * 0.40000000596046448;
+		motionY = (motionY / (double)f1) * (double)f * 0.40000000596046448 + 0.10000000149011612;
+		motionZ = (motionZ / (double)f1) * (double)f * 0.40000000596046448;
+	}
+	else
+	{
+		motionX = motionY = motionZ = 0.0;
+	}
 #endif
 	particleTextureJitterX = rand.nextFloat() * 3.0f;
 	particleTextureJitterY = rand.nextFloat() * 3.0f;

@@ -11,6 +11,7 @@
 #include "EnumArmorMaterial.h"
 #include "EnumToolMaterial.h"
 #include "FurnaceRecipes.h"
+#include "GameResources.h"
 #include "Item.h"
 #include "ItemBlock.h"
 #include "ItemArmor.h"
@@ -59,6 +60,7 @@ int s_textureId = -1;
 int s_texture2Id = -1;
 int s_bedTextureId = -1;
 int s_itemTextureId = -1;
+int s_merchantTextureId = -1;
 int s_signTextureIds[12] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 int s_armorTextureIds[4] = {-1, -1, -1, -1};
 Item *s_craftItems[kNewFeatureCraftItemCount] = {};
@@ -160,6 +162,13 @@ bool loadExternalAssets(RenderEngine *engine)
     const std::string installDir = Ps2Assets::installDir();
     if (!installDir.empty())
         candidates.push_back(PlatformStorage::join(installDir, "newfeatures.pak"));
+#else
+    // Desktop/console installs keep the pak beside the executable. The save
+    // directory alone is not enough on PC, where .minecraft lives next to the
+    // ELF and the pak ships at the install root.
+    const std::string exeDir = GameResources::getExeDir();
+    if (!exeDir.empty())
+        candidates.push_back(PlatformStorage::join(exeDir, "newfeatures.pak"));
 #endif
     File *dir = Minecraft::getMinecraftDir();
     if (dir != nullptr)
@@ -185,6 +194,7 @@ bool loadExternalAssets(RenderEngine *engine)
     s_texture2Id = loadPng(engine, pak, "assets/newfeatures2.png");
     s_bedTextureId = loadPng(engine, pak, "assets/newfeatures_beds.png");
     s_itemTextureId = loadPng(engine, pak, "assets/newfeatures_items.png");
+    s_merchantTextureId = loadPng(engine, pak, "assets/gui/merchant.png");
     for (int i = 0; i < 12; ++i)
         s_signTextureIds[i] = loadPng(engine, pak, std::string("assets/signs/") + kSignKeys[i] + ".png");
     for (int i = 0; i < 4; ++i)
@@ -196,9 +206,9 @@ bool loadExternalAssets(RenderEngine *engine)
     // Armor overlays are optional: if one texture fails to upload, the armor
     // items still work and only the worn overlay is skipped.
 
-    MC_LOG_INFO("newfeatures", "atlas=%d atlas2=%d beds=%d items=%d signs=%d armor=%d (%s)\n",
+    MC_LOG_INFO("newfeatures", "atlas=%d atlas2=%d beds=%d items=%d merchant=%d signs=%d armor=%d (%s)\n",
                 s_textureId, s_texture2Id, s_bedTextureId, s_itemTextureId,
-                s_signTextureIds[0], s_armorTextureIds[0], path.c_str());
+                s_merchantTextureId, s_signTextureIds[0], s_armorTextureIds[0], path.c_str());
     return ready;
 }
 }
@@ -552,6 +562,11 @@ int rawCopperItemId()
 int textureId()
 {
     return s_textureId;
+}
+
+int merchantTextureId()
+{
+    return s_merchantTextureId;
 }
 
 int textureId2()

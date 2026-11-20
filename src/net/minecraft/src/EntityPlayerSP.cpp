@@ -17,8 +17,10 @@
 #include "AxisAlignedBB.h"
 #include "EntityPickupFX.h"
 #include "EntityCrit2FX.h"
+#include "EntityVillager.h"
 #include "GuiChest.h"
 #include "GuiCrafting.h"
+#include "GuiMerchant.h"
 #include "net/minecraft/src/legacy/LegacyCraftingScreen.h"
 #include "GuiDispenser.h"
 #include "GuiEnchantment.h"
@@ -519,6 +521,19 @@ void EntityPlayerSP::displayGUIChest(IInventory *iinventory)
 		return;
 	}
 	mc->displayGuiScreen(new GuiChest(inventory, iinventory, this));
+}
+
+void EntityPlayerSP::displayGUIMerchant(EntityVillager *villager)
+{
+	if (villager == nullptr || mc == nullptr)
+		return;
+	if (mc->isSplitScreenActive())
+	{
+		const int pIdx = (this == mc->thePlayer2) ? 1 : 0;
+		mc->displayPlayerScreen(pIdx, new GuiMerchant(inventory, villager, this));
+		return;
+	}
+	mc->displayGuiScreen(new GuiMerchant(inventory, villager, this));
 }
 
 void EntityPlayerSP::displayWorkbenchGUI(int_t i, int_t j, int_t k)

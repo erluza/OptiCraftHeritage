@@ -401,7 +401,8 @@ void ChunkProviderLoadOrGenerate::unloadChunk(std::uint64_t key, Chunk *chunk)
 		return;
 
 #if PLATFORM_SAVE_RUNTIME_CHUNK_EDITS_ON_UNLOAD
-	if (!chunk->neverSave && (chunk->isRuntimeSaveRequired() || (chunk->hasEntities && chunk->isModified)))
+	if (!chunk->neverSave && (chunk->isRuntimeSaveRequired() || chunk->isEntitySaveRequired() ||
+	                          (chunk->hasEntities && chunk->isModified)))
 	{
 		saveChunkToFile(chunk);
 		chunk->isModified = false;

@@ -9,6 +9,7 @@
 #include "toomanyitems/TooManyItemsMod.h"
 #include "reiminimap/ReiMinimapMod.h"
 #include "strongholdlocator/StrongholdLocatorMod.h"
+#include "villagelocator/VillageLocatorMod.h"
 #include "autologin/AutoLoginMod.h"
 #include "serverutils/ServerUtilsMod.h"
 #include "xray/XRayMod.h"
@@ -32,6 +33,8 @@ std::unique_ptr<IMod> createCompiledMod(const std::string &id)
         return std::make_unique<ReiMinimapMod>();
     if (id == "strongholdlocator")
         return std::make_unique<StrongholdLocatorMod>();
+    if (id == "villagelocator")
+        return std::make_unique<VillageLocatorMod>();
     if (id == "autologin")
         return std::make_unique<AutoLoginMod>();
     if (id == "serverutils")
@@ -52,7 +55,7 @@ std::unique_ptr<IMod> createCompiledMod(const std::string &id)
 const std::vector<std::string> &compiledModIds()
 {
     static const std::vector<std::string> ids = {
-        "toomanyitems", "reiminimap", "strongholdlocator", "autologin", "serverutils", "xray_compiled",
+        "toomanyitems", "reiminimap", "strongholdlocator", "villagelocator", "autologin", "serverutils", "xray_compiled",
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
         "oomtest",
 #endif

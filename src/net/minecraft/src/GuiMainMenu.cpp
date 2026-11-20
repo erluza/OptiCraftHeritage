@@ -7,6 +7,9 @@
 #include "ControlIcon.h"
 #include "GuiButton.h"
 #include "GuiOptions.h"
+#include "GuiCreateWorld.h"
+#include "GuiPlayerSettings.h"
+#include "GuiWelcome101.h"
 #include "legacy/LegacyHelpOptions.h"
 #include "legacy/LegacyGuiButton.h"
 #include "GuiSelectWorld.h"
@@ -25,12 +28,14 @@
 #include "pc/lwjgl/Keyboard.h"
 #include "platform/Input.h"
 #include "net/minecraft/src/legacy/LegacyMainMenu.h"
+#include "net/minecraft/src/legacy/LegacyCreateWorldScreen.h"
 #include "net/minecraft/src/legacy/LegacyPlayGameScreen.h"
 #include "net/minecraft/src/legacy/LegacyMainMenuLayout.h"
 #include "net/minecraft/src/legacy/LegacyMenuHints.h"
 #include "net/minecraft/src/legacy/LegacyMenuNavigation.h"
 #include "skin/GuiSkinSelector.h"
 #include "Session.h"
+#include "MainMenuStyle.h"
 #include "net/minecraft/src/legacy/LegacyUiAssets.h"
 #include "net/minecraft/src/legacy/LegacyPanorama.h"
 #include "net/minecraft/src/legacy/LegacySceneLayout.h"
@@ -74,7 +79,7 @@ Random g_mainMenuRand;
 constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_PS2_BUILD;
 #undef OCH_PS2_BUILD
 #elif PLATFORM_WII
-#define OCH_WII_BUILD "96A"
+#define OCH_WII_BUILD "101.0"
 constexpr const char MENU_VERSION_LABEL[] = "OCH WII " OCH_WII_BUILD;
 #undef OCH_WII_BUILD
 // #elif PLATFORM_PC
@@ -124,6 +129,7 @@ GuiMainMenu::GuiMainMenu()
     , legacyPanoramaAvailable(false)
     , selectedControlIndex(-1)
     , hoveredControlIndex(-1)
+    , builtMenuStyle(MainMenuStyle::Classic)
 {
     try
     {
@@ -197,10 +203,74 @@ GuiMainMenu::~GuiMainMenu()
 
 }
 
+MainMenuStyle GuiMainMenu::currentMenuStyle() const
+{
+    return resolveMainMenuStyle(mc != nullptr ? mc->gameSettings : nullptr);
+}
+
+bool GuiMainMenu::useNewMainMenu() const
+{
+    return currentMenuStyle() == MainMenuStyle::New;
+}
+
+bool GuiMainMenu::useLegacyMainMenu() const
+{
+    return currentMenuStyle() == MainMenuStyle::Legacy;
+}
+
+void GuiMainMenu::ensureMenuStyle()
+{
+    if (mc == nullptr || mc->gameSettings == nullptr)
+        return;
+    if (currentMenuStyle() != builtMenuStyle)
+        initGui();
+}
+
 void GuiMainMenu::updateScreen()
 {
+    ensureMenuStyle();
+#if PLATFORM_PS2 || PLATFORM_PC || PLATFORM_WII
+    // One-shot OCH 101.0 welcome modal. tryOffer() consumes a session latch,
+    // so rebuilding the title screen cannot show it twice in one run.
+    if (GuiWelcome101::tryOffer(mc))
+    {
+        mc->displayGuiScreen(new GuiWelcome101(this));
+        return;
+    }
+#endif
     ++panoramaTimer;
-    if (mc == nullptr || mc->gameSettings == nullptr || !mc->gameSettings->legacyUI)
+
+    if (useNewMainMenu())
+    {
+        if (mc == nullptr || mc->gameSettings == nullptr)
+            return;
+        if (!newMenu)
+        {
+            initGui();
+            if (!newMenu)
+                return;
+        }
+#if PLATFORM_PS2 || PLATFORM_WII || PLATFORM_PSP
+        const PlatformTextInputSnapshot pad = platformTextInputSnapshot(platformMenuPad());
+        if ((pad.pressed & (PLATFORM_TEXT_LEFT | PLATFORM_TEXT_UP)) != 0)
+            newMenu->moveFocus(-1);
+        else if ((pad.pressed & (PLATFORM_TEXT_RIGHT | PLATFORM_TEXT_DOWN)) != 0)
+            newMenu->moveFocus(1);
+#if PLATFORM_PS2 || PLATFORM_PSP
+        if ((pad.pressed & PLATFORM_TEXT_TYPE) != 0)
+#else
+        if (!platformMenuPointerActive() && (pad.pressed & PLATFORM_TEXT_TYPE) != 0)
+#endif
+        {
+            const NewMainMenu::Action action = newMenu->activateFocused();
+            if (action != NewMainMenu::Action::None)
+                performNewMenuAction(action);
+        }
+#endif
+        return;
+    }
+
+    if (mc == nullptr || mc->gameSettings == nullptr || !useLegacyMainMenu())
         return;
 
     syncLegacySelection();
@@ -235,7 +305,7 @@ bool GuiMainMenu::doesGuiPauseGame()
 
 bool GuiMainMenu::usesSpecializedMenuNavigation() const
 {
-    return mc != nullptr && mc->gameSettings != nullptr && mc->gameSettings->legacyUI;
+    return useNewMainMenu() || useLegacyMainMenu();
 }
 
 void GuiMainMenu::keyTyped(char_t, int_t key)
@@ -252,7 +322,22 @@ void GuiMainMenu::keyTyped(char_t, int_t key)
         return;
     }
 #endif
-    if (mc == nullptr || mc->gameSettings == nullptr || !mc->gameSettings->legacyUI)
+    if (useNewMainMenu())
+    {
+        if (newMenu != nullptr)
+        {
+            if (key == lwjgl::Keyboard::KEY_RETURN || key == lwjgl::Keyboard::KEY_SPACE)
+            {
+                const NewMainMenu::Action action = newMenu->activateFocused();
+                if (action != NewMainMenu::Action::None)
+                    performNewMenuAction(action);
+            }
+            else
+                newMenu->keyTyped(key);
+        }
+        return;
+    }
+    if (mc == nullptr || mc->gameSettings == nullptr || !useLegacyMainMenu())
         return;
 #if !PLATFORM_PS2 && !PLATFORM_WII && !PLATFORM_PSP
     if (key == lwjgl::Keyboard::KEY_UP)
@@ -342,6 +427,13 @@ void GuiMainMenu::activateLegacySelection()
 
 void GuiMainMenu::initGui()
 {
+    // clearControlList() is normally done by setWorldAndResolution(); the
+    // style switcher can call initGui() directly, so make the reset explicit.
+    clearControlList();
+    multiplayerButton = nullptr;
+    // MainMenuStyle::New (see MainMenuStyle.h) is the next title-screen
+    // renderer. Until that renderer is wired, keep the existing Legacy/Classic
+    // paths untouched; the settings key is already persisted and defaults OFF.
     // arregla el bug del f3 al salir del mundo
     // sin desactivar el debuginfo, ahora al llegar aqui lo desactiva
     if (mc->gameSettings->showDebugInfo)
@@ -380,8 +472,22 @@ void GuiMainMenu::initGui()
     if (mc != nullptr && mc->sndManager != nullptr)
         mc->sndManager->playRandomMusicIfReady();
 
+    const MainMenuStyle style = currentMenuStyle();
+    builtMenuStyle = style;
+    if (style == MainMenuStyle::New)
+    {
+        if (!newMenu)
+            newMenu = std::make_unique<NewMainMenu>(mc);
+        else
+            newMenu->reset();
+        selectedControlIndex = -1;
+        hoveredControlIndex = -1;
+        return;
+    }
+    newMenu.reset();
+
     StringTranslate *tr = StringTranslate::getInstance();
-    if (mc->gameSettings != nullptr && mc->gameSettings->legacyUI)
+    if (mc->gameSettings != nullptr && useLegacyMainMenu())
     {
         legacyCreateMainMenuButtons(controlList, multiplayerButton, width, height, mc->hideQuitButton);
 #if PLATFORM_3DS
@@ -462,14 +568,14 @@ void GuiMainMenu::actionPerformed(GuiButton *button)
 #endif
     if (button->id == 0)
     {
-        if (mc->gameSettings != nullptr && mc->gameSettings->legacyUI)
+        if (mc->gameSettings != nullptr && useLegacyMainMenu())
             mc->displayGuiScreen(new LegacyHelpOptions(this, mc->gameSettings));
         else
             mc->displayGuiScreen(new GuiOptions(this, mc->gameSettings));
     }
     if (button->id == 1)
     {
-        if (mc->gameSettings != nullptr && mc->gameSettings->legacyUI)
+        if (mc->gameSettings != nullptr && useLegacyMainMenu())
             mc->displayGuiScreen(new LegacyPlayGameScreen(this));
         else
             mc->displayGuiScreen(new GuiSelectWorld(this));
@@ -643,7 +749,7 @@ void GuiMainMenu::renderSkybox(int_t mouseX, int_t mouseY, float_t partialTick)
 
 void GuiMainMenu::drawTitleArt(int_t mouseX, int_t mouseY, float_t partialTick)
 {
-    const bool legacyUi = mc->gameSettings != nullptr && mc->gameSettings->legacyUI;
+    const bool legacyUi = useLegacyMainMenu();
     const bool legacyPanoramaDrawn = legacyUi && legacyPanoramaAvailable &&
         legacyDrawPanorama(mc, width, height, legacyScenePanoramaTimer(), partialTick, zLevel);
 
@@ -891,7 +997,7 @@ void GuiMainMenu::drawMenuFooter(bool legacyUi, int_t mouseX, int_t mouseY, floa
 #if PLATFORM_3DS
 void GuiMainMenu::drawTitleBottomHalf(int_t mouseX, int_t mouseY, float_t partialTick)
 {
-    const bool legacyUi = mc->gameSettings != nullptr && mc->gameSettings->legacyUI;
+    const bool legacyUi = useLegacyMainMenu();
 
     // The panel's backdrop does NOT key on legacyUi: with the Java-style UI
     // the cubemap skybox owns the top half, and the panel would otherwise
@@ -989,12 +1095,88 @@ void GuiMainMenu::mouseClicked(int_t x, int_t y, int_t button)
         return;
     }
 #endif
+    if (useNewMainMenu())
+    {
+        if (newMenu != nullptr)
+        {
+            const NewMainMenu::Action action = newMenu->clickAt(x, y, button);
+            if (action != NewMainMenu::Action::None)
+                performNewMenuAction(action);
+        }
+        return;
+    }
     GuiScreen::mouseClicked(x, y, button);
+}
+
+void GuiMainMenu::performNewMenuAction(NewMainMenu::Action action)
+{
+    if (action == NewMainMenu::Action::None || mc == nullptr || mc->gameSettings == nullptr)
+        return;
+
+    if (mc->sndManager != nullptr)
+        mc->sndManager->playSoundFX("random.action", 1.0f, 1.0f);
+
+    const bool legacySubScreens = mc->gameSettings->legacyUI;
+    switch (action)
+    {
+    case NewMainMenu::Action::Play:
+        mc->displayGuiScreen(legacySubScreens
+            ? static_cast<GuiScreen *>(new LegacyCreateWorldScreen(this))
+            : static_cast<GuiScreen *>(new GuiCreateWorld(this)));
+        break;
+    case NewMainMenu::Action::Singleplayer:
+        mc->displayGuiScreen(legacySubScreens
+            ? static_cast<GuiScreen *>(new LegacyPlayGameScreen(this))
+            : static_cast<GuiScreen *>(new GuiSelectWorld(this)));
+        break;
+    case NewMainMenu::Action::Multiplayer:
+        mc->displayGuiScreen(new GuiMultiplayerLoading(this));
+        break;
+    case NewMainMenu::Action::Mods:
+        mc->displayGuiScreen(new GuiMods(this));
+        break;
+    case NewMainMenu::Action::Skins:
+        mc->displayGuiScreen(new GuiSkinSelector(this));
+        break;
+    case NewMainMenu::Action::Options:
+        mc->displayGuiScreen(legacySubScreens
+            ? static_cast<GuiScreen *>(new LegacyHelpOptions(this, mc->gameSettings))
+            : static_cast<GuiScreen *>(new GuiOptions(this, mc->gameSettings)));
+        break;
+    case NewMainMenu::Action::Exit:
+        mc->shutdown();
+        break;
+    case NewMainMenu::Action::PlayerSettings:
+        mc->gameSettings->saveOptions();
+        mc->displayGuiScreen(new GuiPlayerSettings(this, mc->gameSettings));
+        break;
+    default:
+        break;
+    }
 }
 
 void GuiMainMenu::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 {
-    const bool legacyUi = mc->gameSettings != nullptr && mc->gameSettings->legacyUI;
+    ensureMenuStyle();
+    if (useNewMainMenu())
+    {
+        if (newMenu == nullptr)
+        {
+            initGui();
+            if (newMenu == nullptr)
+                return;
+        }
+        const bool legacyPanoramaDrawn = legacyPanoramaAvailable &&
+            legacyDrawPanorama(mc, width, height, legacyScenePanoramaTimer(), partialTick, zLevel);
+        if (!legacyPanoramaDrawn)
+            renderSkybox(mouseX, mouseY, partialTick);
+        newMenu->draw(width, height, mouseX, mouseY, partialTick, legacyPanoramaDrawn,
+                      splashText, MENU_VERSION_LABEL);
+        drawLegacyMenuHints(mc, width, height, false);
+        return;
+    }
+
+    const bool legacyUi = useLegacyMainMenu();
     // Hover lives in the bottom panel's canvas, so it is only meaningful
     // against the button column there.
     hoveredControlIndex = legacyUi ? legacyHoveredSelectableButton(controlList, mouseX, mouseY) : -1;

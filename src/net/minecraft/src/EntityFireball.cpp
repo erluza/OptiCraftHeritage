@@ -1,6 +1,7 @@
 #include "EntityFireball.h"
 #include "java/Arithmetic.h"
 #include "java/Math.h"
+#include "FireballTrace.h"
 
 #include <cmath>
 
@@ -12,7 +13,9 @@
 #include "NBTTagCompound.h"
 #include "Vec3D.h"
 #include "World.h"
+#include "WorldHeight.h"
 #include "Explosion.h"
+#include "platform/Log.h"
 #include "platform/PlatformTuning.h"
 
 EntityFireball::EntityFireball(World *world)
@@ -60,6 +63,12 @@ EntityFireball::EntityFireball(World *world, EntityLiving *shooter,
 		accelerationY = yAcceleration / length * 0.1;
 		accelerationZ = zAcceleration / length * 0.1;
 	}
+	MC_LOG_INFO("fireball", "spawn id=%d shooter=%d pos=%.2f,%.2f,%.2f accel=%.3f,%.3f,%.3f\n",
+		entityId, shootingEntityId, posX, posY, posZ,
+		accelerationX, accelerationY, accelerationZ);
+	fireballTrace("spawn id=%d shooter=%d pos=%.2f,%.2f,%.2f accel=%.3f,%.3f,%.3f",
+		entityId, shootingEntityId, posX, posY, posZ,
+		accelerationX, accelerationY, accelerationZ);
 }
 
 void EntityFireball::entityInit()
@@ -93,6 +102,18 @@ bool EntityFireball::isInRangeToRenderDist(double distance)
 
 void EntityFireball::onUpdate()
 {
+	if (worldObj == nullptr)
+	{
+		setEntityDead();
+		return;
+	}
+	if ((ticksExisted & 3) == 0)
+	{
+		MC_LOG_INFO("fireball", "tick id=%d t=%d pos=%.2f,%.2f,%.2f motion=%.3f,%.3f,%.3f inGround=%d\n",
+			entityId, ticksExisted, posX, posY, posZ, motionX, motionY, motionZ, inGround ? 1 : 0);
+		fireballTrace("tick id=%d t=%d pos=%.2f,%.2f,%.2f motion=%.3f,%.3f,%.3f inGround=%d",
+			entityId, ticksExisted, posX, posY, posZ, motionX, motionY, motionZ, inGround ? 1 : 0);
+	}
 	EntityLiving *shooter = getShootingEntity();
 	if (!worldObj->multiplayerWorld && ((shootingEntityId >= 0 && (shooter == nullptr || shooter->isDead)) ||
 		!worldObj->blockExists(JavaArithmetic::doubleToInt(posX), JavaArithmetic::doubleToInt(posY), JavaArithmetic::doubleToInt(posZ))))
@@ -128,11 +149,18 @@ void EntityFireball::onUpdate()
 
 	Vec3D *start = Vec3D::createVector(posX, posY, posZ);
 	Vec3D *end = Vec3D::createVector(posX + motionX, posY + motionY, posZ + motionZ);
+	fireballTrace("ray begin id=%d block=%d pos=%.2f,%.2f,%.2f motion=%.3f,%.3f,%.3f",
+		entityId,
+		worldObj->getBlockId(MathHelper::floor_double(posX), MathHelper::floor_double(posY), MathHelper::floor_double(posZ)),
+		posX, posY, posZ, motionX, motionY, motionZ);
 	MovingObjectPosition *hit = worldObj->rayTraceBlocks(start, end);
+	fireballTrace("ray end id=%d hit=%d", entityId, hit != nullptr ? 1 : 0);
 	start = Vec3D::createVector(posX, posY, posZ);
 	end = Vec3D::createVector(posX + motionX, posY + motionY, posZ + motionZ);
 	if (hit != nullptr)
-		end = Vec3D::createVector(hit->hitVec->xCoord, hit->hitVec->yCoord, hit->hitVec->zCoord);
+		end = hit->hitVec != nullptr
+			? Vec3D::createVector(hit->hitVec->xCoord, hit->hitVec->yCoord, hit->hitVec->zCoord)
+			: Vec3D::createVector(posX + motionX, posY + motionY, posZ + motionZ);
 
 	Entity *closestEntity = nullptr;
 	double closestDistance = 0.0;
@@ -207,15 +235,49 @@ void EntityFireball::onUpdate()
 
 void EntityFireball::onImpact(MovingObjectPosition *hit)
 {
-	if (worldObj->multiplayerWorld || hit == nullptr)
+	if (worldObj == nullptr || hit == nullptr || worldObj->multiplayerWorld)
 		return;
+	if (!std::isfinite(posX) || !std::isfinite(posY) || !std::isfinite(posZ))
+	{
+		MC_LOG_WARN("fireball", "impact rejected id=%d non-finite pos=%.2f,%.2f,%.2f\n",
+			entityId, posX, posY, posZ);
+		fireballTrace("impact rejected non-finite id=%d", entityId);
+		setEntityDead();
+		return;
+	}
+	const int_t impactX = MathHelper::floor_double(posX);
+	const int_t impactY = MathHelper::floor_double(posY);
+	const int_t impactZ = MathHelper::floor_double(posZ);
+	MC_LOG_INFO("fireball", "impact id=%d pos=%.2f,%.2f,%.2f hitType=%d entity=%d block=%d,%d,%d side=%d\n",
+		entityId, posX, posY, posZ, static_cast<int>(hit->typeOfHit),
+		hit->entityHit != nullptr ? hit->entityHit->entityId : -1,
+		hit->blockX, hit->blockY, hit->blockZ, hit->sideHit);
+	fireballTrace("impact id=%d pos=%.2f,%.2f,%.2f hitType=%d entity=%d block=%d,%d,%d side=%d",
+		entityId, posX, posY, posZ, static_cast<int>(hit->typeOfHit),
+		hit->entityHit != nullptr ? hit->entityHit->entityId : -1,
+		hit->blockX, hit->blockY, hit->blockZ, hit->sideHit);
+	if (impactY < WorldHeight::MIN_Y || impactY >= WorldHeight::HEIGHT ||
+	    !worldObj->blockExists(impactX, impactY, impactZ))
+	{
+		MC_LOG_WARN("fireball", "impact rejected id=%d y=%d blockExists=%d\n", entityId, impactY,
+			worldObj->blockExists(impactX, impactY, impactZ) ? 1 : 0);
+		fireballTrace("impact rejected id=%d pos=%d,%d,%d", entityId, impactX, impactY, impactZ);
+		setEntityDead();
+		return;
+	}
 	EntityLiving *shooter = getShootingEntity();
 	if (hit->entityHit != nullptr)
 	{
+		MC_LOG_INFO("fireball", "attack entity id=%d target=%d\n", entityId, hit->entityHit->entityId);
+		fireballTrace("attack id=%d target=%d", entityId, hit->entityHit->entityId);
 		DamageSource source = DamageSource::causeFireballDamage(this, shooter);
 		hit->entityHit->attackEntityFrom(source, 4);
 	}
+	MC_LOG_INFO("fireball", "explode begin id=%d\n", entityId);
+	fireballTrace("explode begin id=%d", entityId);
 	delete worldObj->newExplosion(nullptr, posX, posY, posZ, 1.0f, true);
+	MC_LOG_INFO("fireball", "explode end id=%d\n", entityId);
+	fireballTrace("explode end id=%d", entityId);
 	setEntityDead();
 }
 

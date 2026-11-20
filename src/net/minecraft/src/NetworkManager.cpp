@@ -138,12 +138,20 @@ NetworkManager::NetworkManager(const std::string &host, int_t port, const std::s
 #else
 	constexpr std::uintptr_t kNetworkThreadAffinity = 0;
 #endif
-	if (!platformReadThread.start(&NetworkManager::platformReadThreadEntry, this, 32 * 1024, kNetworkThreadPriority, kNetworkThreadAffinity))
+#if defined(WII_PLATFORM)
+	// 1.8.9 online-mode performs the RSA/AES handshake on the reader thread;
+	// the old 32 KB stack sat too close to the Mbed TLS working set once the
+	// translator and zlib decode frames were live at the same time.
+	constexpr std::size_t kNetworkThreadStack = 96 * 1024;
+#else
+	constexpr std::size_t kNetworkThreadStack = 32 * 1024;
+#endif
+	if (!platformReadThread.start(&NetworkManager::platformReadThreadEntry, this, kNetworkThreadStack, kNetworkThreadPriority, kNetworkThreadAffinity))
 	{
 		networkSocket->close();
 		throw std::runtime_error("Could not create network read thread");
 	}
-	if (!platformWriteThread.start(&NetworkManager::platformWriteThreadEntry, this, 32 * 1024, kNetworkThreadPriority, kNetworkThreadAffinity))
+	if (!platformWriteThread.start(&NetworkManager::platformWriteThreadEntry, this, kNetworkThreadStack, kNetworkThreadPriority, kNetworkThreadAffinity))
 	{
 		running = false;
 		networkSocket->close();

@@ -735,6 +735,9 @@ Chunk *AnvilChunkLoader::readChunkFromLevel(World *world, NBTTagCompound *level)
     platformProfileChunkDecode(tileTickDecodeStart, PlatformChunkDecodeStage::TileTicks);
 #endif
 
+    // Entities above came straight from disk; do not dirty the chunk merely by
+    // loading it.
+    chunk->clearEntitySaveRequired();
     return chunk.release();
 }
 

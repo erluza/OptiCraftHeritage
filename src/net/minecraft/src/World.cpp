@@ -2489,9 +2489,9 @@ MovingObjectPosition* World::rayTraceBlocks(Vec3D* vec1, Vec3D* vec2, bool flag,
     int startZ = MathHelper::floor_double(vec1->zCoord);
     int blockId = getBlockId(startX, startY, startZ);
     int metadata = getBlockMetadata(startX, startY, startZ);
-    Block* block = Block::blocksList[blockId];
+    Block* block = (blockId >= 0 && blockId < Block::BLOCK_REGISTRY_SIZE) ? Block::blocksList[blockId] : nullptr;
     
-    if ((!flag1 || block == nullptr || block->getCollisionBoundingBoxFromPool(this, startX, startY, startZ) != nullptr) 
+    if (block != nullptr && (!flag1 || block->getCollisionBoundingBoxFromPool(this, startX, startY, startZ) != nullptr) 
         && blockId > 0 && block->canCollideCheck(metadata, flag))
     {
         MovingObjectPosition* movingObjectPosition = block->collisionRayTrace(this, startX, startY, startZ, vec1, vec2);

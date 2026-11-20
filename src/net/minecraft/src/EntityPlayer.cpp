@@ -674,6 +674,11 @@ void EntityPlayer::displayGUIChest(IInventory *iinventory)
 {
 }
 
+void EntityPlayer::displayGUIMerchant(EntityVillager *villager)
+{
+	(void)villager;
+}
+
 void EntityPlayer::displayWorkbenchGUI(int_t i, int_t j, int_t k)
 {
 }

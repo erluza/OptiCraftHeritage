@@ -888,6 +888,9 @@ void GuiMultiplayer::pollServer(const std::shared_ptr<ServerNBTStorage> &server)
         markOffline();
         return;
     }
+    // Bounded status exchange: the server list must never park the worker on
+    // a host that accepts TCP and then never answers the ping.
+    socket->setReadTimeout(5000);
 
     // 1.8.9-pinned rows (or Auto following a 1.8.9 global default) answer
     // the 1.8 status handshake instead of the 0xFE ping.

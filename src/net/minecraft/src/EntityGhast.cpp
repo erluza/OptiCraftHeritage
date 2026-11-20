@@ -9,11 +9,13 @@
 #include "DamageSource.h"
 #include "EntityFireball.h"
 #include "EntityPlayer.h"
+#include "FireballTrace.h"
 #include "Item.h"
 #include "MathHelper.h"
 #include "Vec3D.h"
 #include "World.h"
 #include "DataWatcher.h"
+#include "platform/Log.h"
 #include "platform/PlatformTuning.h"
 
 EntityGhast::EntityGhast(World *world)
@@ -21,6 +23,9 @@ EntityGhast::EntityGhast(World *world)
 {
 	ensureEntityInit();
 	courseChangeCooldown = 0;
+	targetedEntityId = -1;
+	aggroCooldown = 0;
+	fireballTrace("ghast spawn id=%d", entityId);
 	targetedEntityId = -1;
 	aggroCooldown = 0;
 	prevAttackCounter = 0;
@@ -131,14 +136,28 @@ void EntityGhast::updatePlayerActionState()
 			attackCounter++;
 			if (attackCounter == 20)
 			{
+				MC_LOG_INFO("ghast", "shoot id=%d pos=%.2f,%.2f,%.2f target=%d\n",
+					entityId, posX, posY, posZ, targetedEntityId);
+				fireballTrace("ghast shoot id=%d pos=%.2f,%.2f,%.2f target=%d",
+					entityId, posX, posY, posZ, targetedEntityId);
 				worldObj->playAuxSFXAtEntity(nullptr, 1008, JavaArithmetic::doubleToInt(posX), JavaArithmetic::doubleToInt(posY), JavaArithmetic::doubleToInt(posZ), 0);
 				EntityFireball *entityfireball = new EntityFireball(worldObj, this, d5, d6, d7);
 				double d8 = 4.0;
 				Vec3D *vec3d = getLook(1.0f);
-				entityfireball->posX = posX + vec3d->xCoord * d8;
-				entityfireball->posY = posY + (double)(height / 2.0f) + 0.5;
-				entityfireball->posZ = posZ + vec3d->zCoord * d8;
-				if (!worldObj->entityJoinedWorld(entityfireball))
+				if (vec3d != nullptr)
+				{
+					entityfireball->posX = posX + vec3d->xCoord * d8;
+					entityfireball->posY = posY + (double)(height / 2.0f) + 0.5;
+					entityfireball->posZ = posZ + vec3d->zCoord * d8;
+				}
+				const bool joined = worldObj->entityJoinedWorld(entityfireball);
+				MC_LOG_INFO("ghast", "fireball id=%d joined=%d pos=%.2f,%.2f,%.2f\n",
+					entityfireball->entityId, joined ? 1 : 0,
+					entityfireball->posX, entityfireball->posY, entityfireball->posZ);
+				fireballTrace("ghast fireball id=%d joined=%d pos=%.2f,%.2f,%.2f",
+					entityfireball->entityId, joined ? 1 : 0,
+					entityfireball->posX, entityfireball->posY, entityfireball->posZ);
+				if (!joined)
 					delete entityfireball;
 				attackCounter = -40;
 			}

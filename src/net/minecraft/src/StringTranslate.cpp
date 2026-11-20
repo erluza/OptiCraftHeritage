@@ -342,6 +342,13 @@ std::string StringTranslate::translateKey(const std::string &s)
     if (s == "tile.resin_block.name") return isEs ? "Bloque de resina" : "Block of Resin";
     if (s == "tile.resin_bricks.name") return isEs ? "Ladrillos de resina" : "Resin Bricks";
 
+    // Trading: the base pak predates the renamed merchant strings. The
+    // currency is iron, so diamond keeps its normal item name.
+    if (s == "item.diamond.name") return isEs ? "Diamante" : "Diamond";
+    if (s == "merchant.trades") return isEs ? "Comercios" : "Trades";
+    if (s == "merchant.locked") return isEs ? "Bloqueado" : "Locked";
+    if (s == "merchant.out_of_stock") return isEs ? "Agotado" : "Out of stock";
+
     const std::string tilePrefix = "tile.";
     const std::string nameSuffix = ".name";
     if (s.size() > tilePrefix.size() + nameSuffix.size() &&

@@ -14,5 +14,5 @@ public:
 	bool isSizeableStructure() const override;
 
 private:
-	bool hasMoreThanTwoComponents;
+	bool hasVillagerBuilding;
 };

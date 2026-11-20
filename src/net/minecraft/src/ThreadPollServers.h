@@ -12,4 +12,8 @@ public:
 
 private:
     static void run(std::shared_ptr<ServerNBTStorage> server);
+#if defined(WII_PLATFORM)
+    static void *wiiWorkerEntry(void *argument);
+    static bool ensureWiiWorker();
+#endif
 };

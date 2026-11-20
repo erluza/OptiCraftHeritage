@@ -1,6 +1,7 @@
 ﻿#include "Explosion.h"
 #include "java/Arithmetic.h"
 #include "DamageSource.h"
+#include "FireballTrace.h"
 
 #include "World.h"
 #include "java/Math.h"
@@ -14,6 +15,7 @@
 #include <vector>
 #include <cstdint>
 #include "BlockFire.h"
+#include "platform/Log.h"
 #include "platform/PlatformTuning.h"
 
 
@@ -38,6 +40,12 @@ Explosion::Explosion(World *world, Entity *entity, double x, double y, double z,
 
 void Explosion::doExplosionA()
 {
+    if (worldObj == nullptr)
+        return;
+    MC_LOG_INFO("explosion", "A begin pos=%.2f,%.2f,%.2f size=%.2f\n",
+        explosionX, explosionY, explosionZ, explosionSize);
+    fireballTrace("explosion A begin pos=%.2f,%.2f,%.2f size=%.2f",
+        explosionX, explosionY, explosionZ, explosionSize);
     float f = explosionSize;
     int_t i = 16;
 
@@ -82,7 +90,7 @@ void Explosion::doExplosionA()
                     const int_t l4 = JavaArithmetic::intAdd(originBlockZ, MathHelper::floor_float(rayZ));
                     const int_t i5 = worldObj->getBlockId(j4, k4, l4);
 
-                    if (i5 > 0)
+                    if (i5 > 0 && i5 < Block::BLOCK_REGISTRY_SIZE && Block::blocksList[i5] != nullptr)
                         f1 -= (Block::blocksList[i5]->getExplosionResistance(exploder) + 0.3f) * f2;
 
                     if (f1 > 0.0f)
@@ -118,7 +126,7 @@ void Explosion::doExplosionA()
                     int_t l4 = MathHelper::floor_double(d9);
                     int_t i5 = worldObj->getBlockId(j4, k4, l4);
 
-                    if (i5 > 0)
+                    if (i5 > 0 && i5 < Block::BLOCK_REGISTRY_SIZE && Block::blocksList[i5] != nullptr)
                         f1 -= (Block::blocksList[i5]->getExplosionResistance(exploder) + 0.3f) * f2;
 
                     if (f1 > 0.0f)
@@ -150,6 +158,8 @@ void Explosion::doExplosionA()
 
     for (Entity *entity : entities)
     {
+        if (entity == nullptr || entity->boundingBox == nullptr)
+            continue;
         double d4 = entity->getDistance(explosionX, explosionY, explosionZ) / (double)explosionSize;
         if (d4 <= 1.0)
         {
@@ -157,6 +167,11 @@ void Explosion::doExplosionA()
             double d8  = entity->posY - explosionY;
             double d10 = entity->posZ - explosionZ;
             double d11 = MathHelper::sqrt_double(d6 * d6 + d8 * d8 + d10 * d10);
+            // An entity exactly at the explosion origin has no direction; the
+            // 0/0 normalization produced NaNs and poisoned its motion. This is
+            // the normal case for the fireball that just impacted.
+            if (d11 <= 1.0e-6)
+                continue;
             d6  /= d11;
             d8  /= d11;
             d10 /= d11;
@@ -171,12 +186,22 @@ void Explosion::doExplosionA()
         }
     }
 
+    MC_LOG_INFO("explosion", "A end blocks=%d entities=%d\n",
+        static_cast<int>(destroyedBlockPositions.size()), static_cast<int>(entities.size()));
+    fireballTrace("explosion A end blocks=%d entities=%d",
+        static_cast<int>(destroyedBlockPositions.size()), static_cast<int>(entities.size()));
     explosionSize = f;
 }
 
 void Explosion::doExplosionB(bool flag)
 {
+    if (worldObj == nullptr)
+        return;
     Random &random = worldObj->rand;
+    MC_LOG_INFO("explosion", "B begin flag=%d pos=%.2f,%.2f,%.2f\n",
+        flag ? 1 : 0, explosionX, explosionY, explosionZ);
+    fireballTrace("explosion B begin flag=%d pos=%.2f,%.2f,%.2f",
+        flag ? 1 : 0, explosionX, explosionY, explosionZ);
 #if PLATFORM_FLOAT_EXPLOSION_MATH
     const int_t originBlockX = MathHelper::floor_double(explosionX);
     const int_t originBlockY = MathHelper::floor_double(explosionY);
@@ -185,9 +210,12 @@ void Explosion::doExplosionB(bool flag)
     const float originFractionY = static_cast<float>(explosionY - static_cast<double>(originBlockY));
     const float originFractionZ = static_cast<float>(explosionZ - static_cast<double>(originBlockZ));
 #endif
+    fireballTrace("explosion B sound");
     worldObj->playSoundEffect(explosionX, explosionY, explosionZ, "random.explode", 4.0f,
         (1.0f + random.nextFloatDifference() * 0.2f) * 0.7f);
+    fireballTrace("explosion B hugeexplosion");
     worldObj->spawnParticle("hugeexplosion", explosionX, explosionY, explosionZ, 0.0, 0.0, 0.0);
+    fireballTrace("explosion B particles spawned");
 
     std::vector<ChunkPosTuple> blockList = destroyedBlockPositions.valuesInIterationOrder();
 
@@ -236,11 +264,16 @@ void Explosion::doExplosionB(bool flag)
 #endif
         }
 
-        if (i1 > 0)
+        if (i1 > 0 && i1 < Block::BLOCK_REGISTRY_SIZE && Block::blocksList[i1] != nullptr)
         {
             Block::blocksList[i1]->dropBlockAsItemWithChance(worldObj, j, k, l, worldObj->getBlockMetadata(j, k, l), 0.3f);
             worldObj->setBlockWithNotify(j, k, l, 0);
             Block::blocksList[i1]->onBlockDestroyedByExplosion(worldObj, j, k, l);
+        }
+        else if (i1 > 0)
+        {
+            MC_LOG_WARN("explosion", "unregistered block id=%d at %d,%d,%d\n", i1, j, k, l);
+            fireballTrace("explosion unregistered block id=%d at %d,%d,%d", i1, j, k, l);
         }
     }
 
@@ -254,8 +287,13 @@ void Explosion::doExplosionB(bool flag)
             const int_t blockId = worldObj->getBlockId(x, y, z);
             const int_t belowBlockId = worldObj->getBlockId(x, y - 1, z);
 
-            if (blockId == 0 && Block::opaqueCubeLookup[belowBlockId] && explosionRNG.nextInt(3) == 0)
+            if (blockId == 0 && belowBlockId >= 0 && belowBlockId < Block::BLOCK_REGISTRY_SIZE &&
+                Block::opaqueCubeLookup[belowBlockId] && Block::fire != nullptr &&
+                explosionRNG.nextInt(3) == 0)
                 worldObj->setBlockWithNotify(x, y, z, Block::fire->blockID);
         }
     }
+    MC_LOG_INFO("explosion", "B end blocks=%d\n", static_cast<int>(blockList.size()));
+    fireballTrace("explosion B end");
+    fireballTrace("explosion done");
 }

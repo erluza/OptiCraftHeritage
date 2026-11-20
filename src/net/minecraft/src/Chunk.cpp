@@ -67,6 +67,7 @@ Chunk::Chunk(World *world, int_t i, int_t j)
 	, runtimeSaveRequired(false)
 	, neverSave(false)
 	, hasEntities(false)
+	, entitySaveRequired(false)
 	, lastSaveTime(0LL)
 	, lastAccessTick(0LL)
 	, blockBiomeArray(256u, (byte_t)0xff)
@@ -1116,6 +1117,7 @@ void Chunk::addEntity(Entity *entity)
 	// entry so vertical moves/reloads cannot leave a second copy behind.
 	removeEntityFromAllSections(entity);
 	hasEntities = true;
+	entitySaveRequired = true;
 	const int_t chunkX = MathHelper::floor_double(entity->posX / 16.0);
 	const int_t chunkZ = MathHelper::floor_double(entity->posZ / 16.0);
 	if (chunkX != xPosition || chunkZ != zPosition)
@@ -1147,10 +1149,13 @@ void Chunk::removeEntityAtIndex(Entity *entity, int_t i)
 	auto &list = entities[i];
 	const std::size_t oldSize = list.size();
 	list.erase(std::remove(list.begin(), list.end(), entity), list.end());
-#if PLATFORM_ENTITY_QUERY_CACHE
 	if (list.size() != oldSize)
+	{
+		entitySaveRequired = true;
+#if PLATFORM_ENTITY_QUERY_CACHE
 		++entitySectionRevision[i];
 #endif
+	}
 }
 
 void Chunk::removeEntityFromAllSections(Entity *entity)
@@ -1163,10 +1168,13 @@ void Chunk::removeEntityFromAllSections(Entity *entity)
 		auto &list = entities[section];
 		const std::size_t oldSize = list.size();
 		list.erase(std::remove(list.begin(), list.end(), entity), list.end());
-#if PLATFORM_ENTITY_QUERY_CACHE
 		if (list.size() != oldSize)
+		{
+			entitySaveRequired = true;
+#if PLATFORM_ENTITY_QUERY_CACHE
 			++entitySectionRevision[section];
 #endif
+		}
 	}
 }
 
@@ -1381,6 +1389,21 @@ bool Chunk::isRuntimeSaveRequired() const
 	return runtimeSaveRequired;
 }
 
+void Chunk::markEntitySaveRequired()
+{
+	entitySaveRequired = true;
+}
+
+void Chunk::clearEntitySaveRequired()
+{
+	entitySaveRequired = false;
+}
+
+bool Chunk::isEntitySaveRequired() const
+{
+	return entitySaveRequired;
+}
+
 void Chunk::getEntitiesWithinAABBForEntity(Entity *entity, AxisAlignedBB *axisalignedbb, std::vector<Entity *> &list)
 {
 	if (axisalignedbb == nullptr)
@@ -1529,6 +1552,8 @@ bool Chunk::needsSaving(bool flag)
 {
 	if (neverSave)
 		return false;
+	if (entitySaveRequired)
+		return true;
 	if (flag)
 	{
 		if (hasEntities && worldObj != nullptr && worldObj->getWorldTime() != lastSaveTime)

@@ -7,6 +7,7 @@ Only full-cube blocks are in the block list; beds and signs are the explicit
 non-cube exceptions requested by the owner.
 """
 
+import io
 import json
 import os
 import re
@@ -639,6 +640,33 @@ def alloc(tile_of, name, next_tile):
     return tile_of[name], next_tile
 
 
+def build_merchant_atlas(jar):
+    """Builds the 26.3 merchant GUI atlas (512x256) for newfeatures.pak.
+
+    The GUI is the top-left 276x166 of villager.png; the transparent area to
+    its right carries the arrow/out-of-stock/scroller sprites used by
+    GuiMerchant. The same coordinates are constants in GuiMerchant.cpp.
+    """
+    gui_path = "assets/minecraft/textures/gui/container/villager.png"
+    sprite_dir = "assets/minecraft/textures/gui/sprites/container/villager/"
+    atlas = Image.open(io.BytesIO(jar.read(gui_path))).convert("RGBA")
+
+    def paste(name, x, y):
+        sprite = Image.open(io.BytesIO(jar.read(sprite_dir + name))).convert("RGBA")
+        atlas.alpha_composite(sprite, (x, y))
+
+    paste("trade_arrow.png", 280, 0)
+    paste("trade_arrow_out_of_stock.png", 292, 0)
+    paste("out_of_stock.png", 304, 0)
+    paste("scroller.png", 334, 0)
+    paste("scroller_disabled.png", 342, 0)
+
+    out = os.path.join(STAGING, "assets", "gui", "merchant.png")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    atlas.save(out)
+    print("merchant atlas: %s (%dx%d)" % (out, atlas.size[0], atlas.size[1]))
+
+
 def main():
     if not os.path.isfile(JAR):
         raise SystemExit("Minecraft jar not found: %s (set MC_JAR)" % JAR)
@@ -1014,6 +1042,8 @@ def main():
                 CRAFT_FIRST_ICON + i, key, english, spanish))
         out.write("};\n")
         out.write("static const int kNewFeatureCraftItemCount = %d;\n" % len(CRAFT_ITEMS))
+
+    build_merchant_atlas(jar)
 
     packer = os.path.join(ROOT, "scripts", "make_pak.py")
     subprocess.check_call([sys.executable, packer, STAGING, OUTPUT_PAK])

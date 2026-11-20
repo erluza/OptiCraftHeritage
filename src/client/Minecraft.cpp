@@ -17,6 +17,7 @@
 #include "platform/Diagnostics.h"
 #include "platform/Profiler.h"
 #include "platform/WorldLoadTrace.h"
+#include "net/minecraft/src/FireballTrace.h"
 #include "client/ClientProfiler.h"
 #include "mods/ModManager.h"
 
@@ -573,6 +574,7 @@ File *Minecraft::getAppDir(const std::string & /*s*/)
 void Minecraft::startGame()
 {
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " startGame begin\n");
+    fireballTrace("game start (trace build)");
     if (fullscreen)
     {
         lwjgl::Display::setFullscreen(true);
