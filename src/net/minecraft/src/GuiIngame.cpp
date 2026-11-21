@@ -15,6 +15,7 @@
 #include "java/Arithmetic.h"
 #include "ScaledResolution.h"
 #include "EntityRenderer.h"
+#include "OpenGlHelper.h"
 #include "EntityPlayerSP.h"
 #include "GuiPlayerInfo.h"
 #include "NetClientHandler.h"
@@ -116,6 +117,12 @@ namespace
 
 	void resetOverlayGLState()
 	{
+#if PLATFORM_PC
+		// Gui::drawRect()/FontRenderer talk to whichever texture unit happens to
+		// be active. Always normalize it to the default unit before touching
+		// GUI state; the software backend tracks this per unit just like GL.
+		OpenGlHelper::setActiveTexture(OpenGlHelper::defaultTexUnit);
+#endif
 		renderMatrixMode(RenderMatrixMode::Texture);
 		renderLoadIdentity();
 		renderMatrixMode(RenderMatrixMode::ModelView);
@@ -137,6 +144,9 @@ namespace
 
 	void finishOverlayGLState()
 	{
+#if PLATFORM_PC
+		OpenGlHelper::setActiveTexture(OpenGlHelper::defaultTexUnit);
+#endif
 		#if defined(PS2_PLATFORM)
 		ps2_draw_2d_flush_pending();
 		#endif

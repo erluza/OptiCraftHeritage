@@ -150,7 +150,7 @@ int main(int argc, char *argv[])
 			std::printf("Rendering Flags:\n");
 			std::printf("  -gl, --gl              Use OpenGL backend\n");
 			std::printf("  -d3d9, --d3d9          Use Direct3D 9 backend (Windows only)\n");
-			std::printf("  -sw, --software        Use Software renderer (CPU rasterizer, WIP)\n\n");
+			std::printf("  -sw, --software        Use Software renderer (CPU rasterizer)\n\n");
 			return 0;
 		}
 		else if (arg[0] != '-' || arg == "-")

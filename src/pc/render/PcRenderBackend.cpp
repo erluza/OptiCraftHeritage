@@ -48,7 +48,7 @@ const char* pcRenderBackendDisplayName(PcRenderBackendType backend)
     switch (backend)
     {
     case PcRenderBackendType::Direct3D9: return "Direct3D 9";
-    case PcRenderBackendType::Software:  return "Software (WIP)";
+    case PcRenderBackendType::Software:  return "Software";
     case PcRenderBackendType::OpenGL:
     default:                             return "OpenGL";
     }

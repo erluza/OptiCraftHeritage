@@ -30,6 +30,10 @@ bool pcSoftwareTextureBeginUpload(int texture, int width, int height, int maxLev
 void pcSoftwareResetTextures();
 PcSoftwareTextureRecord* pcSoftwareGetTextureRecord(int texture);
 
+// Shared sampler used by the rasterizer and the legacy sample helper. Honours
+// rec->blur (bilinear) as well as clamp/wrap addressing.
+std::uint32_t pcSoftwareSampleTexelRgba(const PcSoftwareTextureRecord& rec, float u, float v);
+
 void pcSoftwareSampleTexture(int unit, float u, float v, float& r, float& g, float& b, float& a);
 
 #endif

@@ -17,6 +17,21 @@
 namespace
 {
 int g_nextOcclusionQuery = 1;
+
+// Game code uses the real GL constants (GL_TEXTURE0/GL_TEXTURE1) when it
+// switches samplers. The software backend keeps a compact array of two units,
+// so translate those constants -- and the small indices some callers pass --
+// into array slots. Accepting only 0/1 previously made every lightmap call
+// silently operate on unit 0, replacing the terrain sampler instead of the
+// lightmap sampler.
+int textureUnitIndex(int textureUnit)
+{
+    if (textureUnit == 0x84C0 || textureUnit == 0) // GL_TEXTURE0
+        return 0;
+    if (textureUnit == 0x84C1 || textureUnit == 1) // GL_TEXTURE1
+        return 1;
+    return -1;
+}
 }
 
 namespace PcSoftwareRenderBackend
@@ -152,22 +167,25 @@ void renderBindTexture(int texture)
 
 void renderSetActiveTextureUnit(int textureUnit)
 {
-    if (textureUnit >= 0 && textureUnit < 2)
-        pcSoftwareState().activeTextureUnit = textureUnit;
+    const int unit = textureUnitIndex(textureUnit);
+    if (unit >= 0)
+        pcSoftwareState().activeTextureUnit = unit;
 }
 
 void renderSetClientActiveTextureUnit(int textureUnit)
 {
-    if (textureUnit >= 0 && textureUnit < 2)
-        pcSoftwareState().clientTextureUnit = textureUnit;
+    const int unit = textureUnitIndex(textureUnit);
+    if (unit >= 0)
+        pcSoftwareState().clientTextureUnit = unit;
 }
 
 void renderSetMultiTextureCoord(int textureUnit, float u, float v)
 {
-    if (textureUnit >= 0 && textureUnit < 2)
+    const int unit = textureUnitIndex(textureUnit);
+    if (unit >= 0)
     {
-        pcSoftwareState().currentTexCoord[textureUnit][0] = u;
-        pcSoftwareState().currentTexCoord[textureUnit][1] = v;
+        pcSoftwareState().currentTexCoord[unit][0] = u;
+        pcSoftwareState().currentTexCoord[unit][1] = v;
     }
 }
 
@@ -419,7 +437,7 @@ const unsigned char* renderGetString(RenderStringQuery query)
     case RenderStringQuery::Vendor:
         return reinterpret_cast<const unsigned char*>("OptiCraft");
     case RenderStringQuery::Renderer:
-        return reinterpret_cast<const unsigned char*>("OptiCraft Software Rasterizer (WIP)");
+        return reinterpret_cast<const unsigned char*>("OptiCraft Software Rasterizer");
     case RenderStringQuery::Version:
         return reinterpret_cast<const unsigned char*>("1.2 Software (CPU)");
     case RenderStringQuery::Extensions:
@@ -432,7 +450,10 @@ bool renderSupportsFeature(RenderFeature feature)
 {
     switch (feature)
     {
-    case RenderFeature::FancyFogDistance: return true;
+    // Exponential fog needs an exp() per software-shaded pixel. Linear fog is
+    // a handful of arithmetic operations, so keep the CPU renderer on the
+    // cheap path even when the user asks for fancy fog.
+    case RenderFeature::FancyFogDistance: return false;
     case RenderFeature::OcclusionQuery:   return true;
     case RenderFeature::Mipmaps:          return false;
     case RenderFeature::AnisotropicFiltering: return false;
@@ -531,6 +552,10 @@ void renderRotate(float angle, float x, float y, float z)
         s.modelView.top() = pcSoftwareMatrixMultiply(s.modelView.top(), pcSoftwareMatrixRotation(angle, x, y, z));
     else if (s.matrixMode == RenderMatrixMode::Projection)
         s.projection.top() = pcSoftwareMatrixMultiply(s.projection.top(), pcSoftwareMatrixRotation(angle, x, y, z));
+    else if (s.activeTextureUnit >= 0 && s.activeTextureUnit < 2)
+        s.textureMatrices[s.activeTextureUnit].top() =
+            pcSoftwareMatrixMultiply(s.textureMatrices[s.activeTextureUnit].top(),
+                                     pcSoftwareMatrixRotation(angle, x, y, z));
 
     pcSoftwareMarkMvpDirty();
 }
@@ -545,6 +570,10 @@ void renderScale(float x, float y, float z)
         s.modelView.top() = pcSoftwareMatrixMultiply(s.modelView.top(), pcSoftwareMatrixScale(x, y, z));
     else if (s.matrixMode == RenderMatrixMode::Projection)
         s.projection.top() = pcSoftwareMatrixMultiply(s.projection.top(), pcSoftwareMatrixScale(x, y, z));
+    else if (s.activeTextureUnit >= 0 && s.activeTextureUnit < 2)
+        s.textureMatrices[s.activeTextureUnit].top() =
+            pcSoftwareMatrixMultiply(s.textureMatrices[s.activeTextureUnit].top(),
+                                     pcSoftwareMatrixScale(x, y, z));
 
     pcSoftwareMarkMvpDirty();
 }

@@ -3,6 +3,7 @@
 #if PLATFORM_PC
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -125,6 +126,10 @@ inline PcSoftwareVertex lerpVertex(const PcSoftwareVertex& a, const PcSoftwareVe
     res.y = a.y + t * (b.y - a.y);
     res.z = a.z + t * (b.z - a.z);
     res.w = a.w + t * (b.w - a.w);
+    res.invW = (res.w != 0.0f) ? (1.0f / res.w) : 1.0f;
+    res.sx = a.sx + t * (b.sx - a.sx);
+    res.sy = a.sy + t * (b.sy - a.sy);
+    res.sz = a.sz + t * (b.sz - a.sz);
     res.u0 = a.u0 + t * (b.u0 - a.u0);
     res.v0 = a.v0 + t * (b.v0 - a.v0);
     res.u1 = a.u1 + t * (b.u1 - a.u1);
@@ -137,6 +142,35 @@ inline PcSoftwareVertex lerpVertex(const PcSoftwareVertex& a, const PcSoftwareVe
     res.ny = a.ny + t * (b.ny - a.ny);
     res.nz = a.nz + t * (b.nz - a.nz);
     return res;
+}
+
+inline void applyTextureMatrix(const PcSoftwareMatrix& matrix, float& u, float& v)
+{
+    float ou = 0.0f, ov = 0.0f, oz = 0.0f, ow = 0.0f;
+    pcSoftwareTransformVec4(matrix, u, v, 0.0f, 1.0f, ou, ov, oz, ow);
+    if (ow != 0.0f && ow != 1.0f)
+    {
+        ou /= ow;
+        ov /= ow;
+    }
+    u = ou;
+    v = ov;
+}
+
+inline std::uint32_t sampleTexel(const PcSoftwareTextureRecord* rec, float u, float v)
+{
+    return pcSoftwareSampleTexelRgba(*rec, u, v);
+}
+
+inline void applyFogLinear(float inverseRange, float fogEnd,
+                           float fogR, float fogG, float fogB,
+                           float depth, float& r, float& g, float& b)
+{
+    const float f = std::clamp((fogEnd - depth) * inverseRange, 0.0f, 1.0f);
+    const float invF = 1.0f - f;
+    r = f * r + invF * fogR;
+    g = f * g + invF * fogG;
+    b = f * b + invF * fogB;
 }
 
 }
@@ -152,16 +186,18 @@ void pcSoftwareDrawTriangle(const PcSoftwareVertex& v0, const PcSoftwareVertex& 
     if (colorBuf.empty() || depthBuf.empty() || fbW <= 0 || fbH <= 0)
         return;
 
-    // Signed triangle 2D area (in screen space)
+    // Signed triangle 2D area. The frame buffer is stored in GL row order
+    // (row 0 at the bottom) and mapToScreen() produces GL window coordinates,
+    // so positive area is the default GL front face (CCW). Keep the signed
+    // value: barycentric weights rely on its sign for both windings.
     const float area = (v1.sx - v0.sx) * (v2.sy - v0.sy) - (v1.sy - v0.sy) * (v2.sx - v0.sx);
 
-    // Culling
     if (state.cullEnabled)
     {
-        const bool ccw = (area > 0.0f);
-        if (state.cullFace == RenderFace::Back && !ccw)
-            return;
-        if (state.cullFace == RenderFace::Front && ccw)
+        const bool frontFacing = (area > 0.0f);
+        if (state.cullFace == RenderFace::FrontAndBack ||
+            (state.cullFace == RenderFace::Back && !frontFacing) ||
+            (state.cullFace == RenderFace::Front && frontFacing))
             return;
     }
 
@@ -170,11 +206,38 @@ void pcSoftwareDrawTriangle(const PcSoftwareVertex& v0, const PcSoftwareVertex& 
 
     const float invArea = 1.0f / area;
 
-    // Clamped screen bounding box
-    const int minX = std::max(state.viewport[0], std::max(0, static_cast<int>(std::floor(std::min({v0.sx, v1.sx, v2.sx})))));
-    const int maxX = std::min(state.viewport[0] + state.viewport[2] - 1, std::min(fbW - 1, static_cast<int>(std::ceil(std::max({v0.sx, v1.sx, v2.sx})))));
-    const int minY = std::max(state.viewport[1], std::max(0, static_cast<int>(std::floor(std::min({v0.sy, v1.sy, v2.sy})))));
-    const int maxY = std::min(state.viewport[1] + state.viewport[3] - 1, std::min(fbH - 1, static_cast<int>(std::ceil(std::max({v0.sy, v1.sy, v2.sy})))));
+    // Top-left fill rule. GL rasterizes quads as two triangles; without a
+    // deterministic tie-break the shared diagonal is written by both triangles
+    // (or by neither). With negative edge tolerance it was written twice, which
+    // double-blends translucent GUI borders and leaves visible diagonal seams.
+    // For each edge opposite vertex i, include pixels lying exactly on it only
+    // when it is the top or left edge of this triangle.
+    const float orientation = (area > 0.0f) ? 1.0f : -1.0f;
+    const PcSoftwareVertex* const tri[3] = {&v0, &v1, &v2};
+    std::array<bool, 3> inclusiveEdge{};
+    for (int i = 0; i < 3; ++i)
+    {
+        const int j = (i + 1) % 3;
+        const int k = (i + 2) % 3;
+        const float ex = tri[k]->sx - tri[j]->sx;
+        const float ey = tri[k]->sy - tri[j]->sy;
+        if (ey == 0.0f)
+            inclusiveEdge[i] = (orientation * ex) < 0.0f;
+        else
+            inclusiveEdge[i] = (orientation * ey) < 0.0f;
+    }
+
+    // Clamped screen bounding box. The viewport can be larger than the capped
+    // frame buffer during a resize, so intersect it explicitly.
+    const int viewportMinX = std::max(0, state.viewport[0]);
+    const int viewportMinY = std::max(0, state.viewport[1]);
+    const int viewportMaxX = std::min(fbW, state.viewport[0] + state.viewport[2]);
+    const int viewportMaxY = std::min(fbH, state.viewport[1] + state.viewport[3]);
+
+    const int minX = std::max(viewportMinX, static_cast<int>(std::floor(std::min({v0.sx, v1.sx, v2.sx}))));
+    const int maxX = std::min(viewportMaxX - 1, static_cast<int>(std::ceil(std::max({v0.sx, v1.sx, v2.sx}))));
+    const int minY = std::max(viewportMinY, static_cast<int>(std::floor(std::min({v0.sy, v1.sy, v2.sy}))));
+    const int maxY = std::min(viewportMaxY - 1, static_cast<int>(std::ceil(std::max({v0.sy, v1.sy, v2.sy}))));
 
     if (minX > maxX || minY > maxY)
         return;
@@ -193,17 +256,63 @@ void pcSoftwareDrawTriangle(const PcSoftwareVertex& v0, const PcSoftwareVertex& 
     float rowW1 = ((startX - v2.sx) * (v2.sy - v0.sy) - (startY - v2.sy) * (v2.sx - v0.sx)) * invArea;
     float rowW2 = ((startX - v0.sx) * (v0.sy - v1.sy) - (startY - v0.sy) * (v0.sx - v1.sx)) * invArea;
 
-    // Pre-multiply attributes by invW for perspective-correct interpolation
-    const float pR_0 = v0.r * v0.invW, pR_1 = v1.r * v1.invW, pR_2 = v2.r * v2.invW;
-    const float pG_0 = v0.g * v0.invW, pG_1 = v1.g * v1.invW, pG_2 = v2.g * v2.invW;
-    const float pB_0 = v0.b * v0.invW, pB_1 = v1.b * v1.invW, pB_2 = v2.b * v2.invW;
-    const float pA_0 = v0.a * v0.invW, pA_1 = v1.a * v1.invW, pA_2 = v2.a * v2.invW;
+    // Pre-multiply perspective-correct attributes by invW once, then advance
+    // them with the same barycentric gradients as the edge functions. This is
+    // the single biggest rasterizer win: the hot loop only needs additions
+    // instead of three multiplies and two adds per attribute per pixel.
+    const float invW0 = v0.invW, invW1 = v1.invW, invW2 = v2.invW;
+    const float pR_0 = v0.r * invW0, pR_1 = v1.r * invW1, pR_2 = v2.r * invW2;
+    const float pG_0 = v0.g * invW0, pG_1 = v1.g * invW1, pG_2 = v2.g * invW2;
+    const float pB_0 = v0.b * invW0, pB_1 = v1.b * invW1, pB_2 = v2.b * invW2;
+    const float pA_0 = v0.a * invW0, pA_1 = v1.a * invW1, pA_2 = v2.a * invW2;
 
-    const float pU0_0 = v0.u0 * v0.invW, pU0_1 = v1.u0 * v1.invW, pU0_2 = v2.u0 * v2.invW;
-    const float pV0_0 = v0.v0 * v0.invW, pV0_1 = v1.v0 * v1.invW, pV0_2 = v2.v0 * v2.invW;
+    const float pU0_0 = v0.u0 * invW0, pU0_1 = v1.u0 * invW1, pU0_2 = v2.u0 * invW2;
+    const float pV0_0 = v0.v0 * invW0, pV0_1 = v1.v0 * invW1, pV0_2 = v2.v0 * invW2;
+    const float pU1_0 = v0.u1 * invW0, pU1_1 = v1.u1 * invW1, pU1_2 = v2.u1 * invW2;
+    const float pV1_0 = v0.v1 * invW0, pV1_1 = v1.v1 * invW1, pV1_2 = v2.v1 * invW2;
 
-    const float pU1_0 = v0.u1 * v0.invW, pU1_1 = v1.u1 * v1.invW, pU1_2 = v2.u1 * v2.invW;
-    const float pV1_0 = v0.v1 * v0.invW, pV1_1 = v1.v1 * v1.invW, pV1_2 = v2.v1 * v2.invW;
+    const auto startValue = [&](float a, float b, float c) {
+        return rowW0 * a + rowW1 * b + rowW2 * c;
+    };
+    const auto xStep = [&](float a, float b, float c) {
+        return dw0_dx * a + dw1_dx * b + dw2_dx * c;
+    };
+
+    float rowInvW = startValue(invW0, invW1, invW2);
+    float rowSz = startValue(v0.sz, v1.sz, v2.sz);
+    float rowR = startValue(pR_0, pR_1, pR_2);
+    float rowG = startValue(pG_0, pG_1, pG_2);
+    float rowB = startValue(pB_0, pB_1, pB_2);
+    float rowA = startValue(pA_0, pA_1, pA_2);
+    float rowU0 = startValue(pU0_0, pU0_1, pU0_2);
+    float rowV0 = startValue(pV0_0, pV0_1, pV0_2);
+    float rowU1 = startValue(pU1_0, pU1_1, pU1_2);
+    float rowV1 = startValue(pV1_0, pV1_1, pV1_2);
+
+    const float dInvW = xStep(invW0, invW1, invW2);
+    const float dSz = xStep(v0.sz, v1.sz, v2.sz);
+    const float dR = xStep(pR_0, pR_1, pR_2);
+    const float dG = xStep(pG_0, pG_1, pG_2);
+    const float dB = xStep(pB_0, pB_1, pB_2);
+    const float dA = xStep(pA_0, pA_1, pA_2);
+    const float dU0 = xStep(pU0_0, pU0_1, pU0_2);
+    const float dV0 = xStep(pV0_0, pV0_1, pV0_2);
+    const float dU1 = xStep(pU1_0, pU1_1, pU1_2);
+    const float dV1 = xStep(pV1_0, pV1_1, pV1_2);
+
+    const auto yStep = [&](float a, float b, float c) {
+        return dw0_dy * a + dw1_dy * b + dw2_dy * c;
+    };
+    const float dyInvW = yStep(invW0, invW1, invW2);
+    const float dySz = yStep(v0.sz, v1.sz, v2.sz);
+    const float dyR = yStep(pR_0, pR_1, pR_2);
+    const float dyG = yStep(pG_0, pG_1, pG_2);
+    const float dyB = yStep(pB_0, pB_1, pB_2);
+    const float dyA = yStep(pA_0, pA_1, pA_2);
+    const float dyU0 = yStep(pU0_0, pU0_1, pU0_2);
+    const float dyV0 = yStep(pV0_0, pV0_1, pV0_2);
+    const float dyU1 = yStep(pU1_0, pU1_1, pU1_2);
+    const float dyV1 = yStep(pV1_0, pV1_1, pV1_2);
 
     // Cache texture parameters once per triangle
     const PcSoftwareTextureRecord* texRec0 = nullptr;
@@ -222,185 +331,184 @@ void pcSoftwareDrawTriangle(const PcSoftwareVertex& v0, const PcSoftwareVertex& 
             texRec1 = nullptr;
     }
 
-    const int texW0 = texRec0 ? texRec0->width : 0;
-    const int texH0 = texRec0 ? texRec0->height : 0;
-    const std::uint32_t* texPix0 = texRec0 ? texRec0->pixels.data() : nullptr;
-    const bool texClamp0 = texRec0 ? texRec0->clamp : false;
-
-    const int texW1 = texRec1 ? texRec1->width : 0;
-    const int texH1 = texRec1 ? texRec1->height : 0;
-    const std::uint32_t* texPix1 = texRec1 ? texRec1->pixels.data() : nullptr;
-    const bool texClamp1 = texRec1 ? texRec1->clamp : false;
-
     const bool depthTest = state.depthTestEnabled;
+    const RenderCompare depthFunc = state.depthFunc;
+    const bool fastDepthLessEqual = depthFunc == RenderCompare::LessEqual;
     const bool depthMask = state.depthMaskEnabled;
     const bool alphaTest = state.alphaTestEnabled;
+    const RenderCompare alphaFunc = state.alphaFunc;
+    const bool fastAlphaGreater = alphaFunc == RenderCompare::Greater;
+    const float alphaRef = state.alphaRef;
     const bool blend = state.blendEnabled;
+    const RenderBlendFactor blendSrc = state.blendSrc;
+    const RenderBlendFactor blendDst = state.blendDst;
+    const bool standardAlphaBlend = (blend && blendSrc == RenderBlendFactor::SrcAlpha &&
+                                     blendDst == RenderBlendFactor::OneMinusSrcAlpha);
     const bool fog = state.fogEnabled;
-    const bool standardAlphaBlend = (blend && state.blendSrc == RenderBlendFactor::SrcAlpha &&
-                                     state.blendDst == RenderBlendFactor::OneMinusSrcAlpha);
+    const bool linearFog = fog && state.fogMode == RenderFogMode::Linear;
+    const float fogInvRange = (state.fogEnd > state.fogStart)
+        ? 1.0f / (state.fogEnd - state.fogStart) : 0.0f;
+    const float fogR = state.fogColor[0];
+    const float fogG = state.fogColor[1];
+    const float fogB = state.fogColor[2];
+    const float polygonOffset = state.polygonOffsetEnabled ? state.polygonOffsetUnits * 0.00005f : 0.0f;
+    const bool maskR = state.colorMaskR;
+    const bool maskG = state.colorMaskG;
+    const bool maskB = state.colorMaskB;
+    const bool maskA = state.colorMaskA;
+    const bool updateOcclusion = state.activeOcclusionQuery > 0;
+    auto& occlusionSamples = pcSoftwareState().occlusionSamples;
+    constexpr float edgeEpsilon = 0.000001f;
+    constexpr float inv255 = 1.0f / 255.0f;
 
-    constexpr float edgeTolerance = -0.0001f;
+    const auto toByte = [](float value) -> std::uint32_t {
+        return static_cast<std::uint32_t>(std::clamp(value * 255.0f, 0.0f, 255.0f));
+    };
+
+    const auto storePixel = [&](std::size_t idx, float sz,
+                                std::uint32_t ur, std::uint32_t ug,
+                                std::uint32_t ub, std::uint32_t ua)
+    {
+        const std::uint32_t dst = colorBuf[idx];
+        colorBuf[idx] = ((maskA ? ua : (dst >> 24) & 0xFF) << 24) |
+                        ((maskR ? ur : (dst >> 16) & 0xFF) << 16) |
+                        ((maskG ? ug : (dst >> 8) & 0xFF) << 8) |
+                         (maskB ? ub : (dst & 0xFF));
+        if (depthMask)
+            depthBuf[idx] = sz;
+        if (updateOcclusion)
+            ++occlusionSamples;
+    };
 
     for (int y = minY; y <= maxY; ++y)
     {
-        float w0 = rowW0;
-        float w1 = rowW1;
-        float w2 = rowW2;
+        float curW0 = rowW0, curW1 = rowW1, curW2 = rowW2;
+        float curInvW = rowInvW, curSz = rowSz;
+        float curR = rowR, curG = rowG, curB = rowB, curA = rowA;
+        float curU0 = rowU0, curV0 = rowV0, curU1 = rowU1, curV1 = rowV1;
         const std::size_t rowOffset = static_cast<std::size_t>(y) * fbW;
 
         for (int x = minX; x <= maxX; ++x)
         {
-            if (w0 >= edgeTolerance && w1 >= edgeTolerance && w2 >= edgeTolerance)
+            const bool inside =
+                (curW0 > edgeEpsilon || (curW0 >= -edgeEpsilon && inclusiveEdge[0])) &&
+                (curW1 > edgeEpsilon || (curW1 >= -edgeEpsilon && inclusiveEdge[1])) &&
+                (curW2 > edgeEpsilon || (curW2 >= -edgeEpsilon && inclusiveEdge[2]));
+            if (inside)
             {
                 const std::size_t idx = rowOffset + x;
-                float sz = w0 * v0.sz + w1 * v1.sz + w2 * v2.sz;
-                if (state.polygonOffsetEnabled)
-                    sz += state.polygonOffsetUnits * 0.00005f;
-                sz = std::clamp(sz, 0.0f, 1.0f);
+                float sz = std::clamp(curSz + polygonOffset, 0.0f, 1.0f);
 
-                // 1. Depth test
-                if (!depthTest || depthPass(state.depthFunc, sz, depthBuf[idx]))
+                if (!depthTest || (fastDepthLessEqual
+                        ? sz <= depthBuf[idx]
+                        : depthPass(depthFunc, sz, depthBuf[idx])))
                 {
-                    // 2. Perspective recovery
-                    const float curInvW = w0 * v0.invW + w1 * v1.invW + w2 * v2.invW;
+                    // All attributes were pre-multiplied by 1/w and are
+                    // advanced incrementally; only the final division remains.
                     const float w = (curInvW != 0.0f) ? (1.0f / curInvW) : 1.0f;
-                    float r = (w0 * pR_0 + w1 * pR_1 + w2 * pR_2) * w;
-                    float g = (w0 * pG_0 + w1 * pG_1 + w2 * pG_2) * w;
-                    float b = (w0 * pB_0 + w1 * pB_1 + w2 * pB_2) * w;
-                    float a = (w0 * pA_0 + w1 * pA_1 + w2 * pA_2) * w;
+                    float r = curR * w;
+                    float g = curG * w;
+                    float b = curB * w;
+                    float a = curA * w;
 
-                    // 3. Texture Unit 0
-                    if (texPix0 != nullptr)
+                    if (texRec0 != nullptr)
                     {
-                        float u = (w0 * pU0_0 + w1 * pU0_1 + w2 * pU0_2) * w;
-                        float v = (w0 * pV0_0 + w1 * pV0_1 + w2 * pV0_2) * w;
-                        if (texClamp0)
-                        {
-                            if (u < 0.0f) u = 0.0f; else if (u > 1.0f) u = 1.0f;
-                            if (v < 0.0f) v = 0.0f; else if (v > 1.0f) v = 1.0f;
-                        }
-                        else
-                        {
-                            if (u < 0.0f || u >= 1.0f) { u = u - std::floor(u); if (u < 0.0f) u += 1.0f; }
-                            if (v < 0.0f || v >= 1.0f) { v = v - std::floor(v); if (v < 0.0f) v += 1.0f; }
-                        }
-                        int px = static_cast<int>(u * texW0);
-                        int py = static_cast<int>(v * texH0);
-                        if (px < 0) px = 0; else if (px >= texW0) px = texW0 - 1;
-                        if (py < 0) py = 0; else if (py >= texH0) py = texH0 - 1;
-
-                        const std::uint32_t val = texPix0[static_cast<std::size_t>(py) * texW0 + px];
-                        r *= static_cast<float>((val >> 16) & 0xFF) * (1.0f / 255.0f);
-                        g *= static_cast<float>((val >> 8) & 0xFF) * (1.0f / 255.0f);
-                        b *= static_cast<float>(val & 0xFF) * (1.0f / 255.0f);
-                        a *= static_cast<float>((val >> 24) & 0xFF) * (1.0f / 255.0f);
+                        const std::uint32_t val = sampleTexel(texRec0, curU0 * w, curV0 * w);
+                        r *= static_cast<float>((val >> 16) & 0xFF) * inv255;
+                        g *= static_cast<float>((val >> 8) & 0xFF) * inv255;
+                        b *= static_cast<float>(val & 0xFF) * inv255;
+                        a *= static_cast<float>((val >> 24) & 0xFF) * inv255;
                     }
 
-                    // 4. Texture Unit 1 (Lightmap)
-                    if (texPix1 != nullptr)
+                    if (texRec1 != nullptr)
                     {
-                        float u = (w0 * pU1_0 + w1 * pU1_1 + w2 * pU1_2) * w;
-                        float v = (w0 * pV1_0 + w1 * pV1_1 + w2 * pV1_2) * w;
-                        if (texClamp1)
-                        {
-                            if (u < 0.0f) u = 0.0f; else if (u > 1.0f) u = 1.0f;
-                            if (v < 0.0f) v = 0.0f; else if (v > 1.0f) v = 1.0f;
-                        }
-                        else
-                        {
-                            if (u < 0.0f || u >= 1.0f) { u = u - std::floor(u); if (u < 0.0f) u += 1.0f; }
-                            if (v < 0.0f || v >= 1.0f) { v = v - std::floor(v); if (v < 0.0f) v += 1.0f; }
-                        }
-                        int px = static_cast<int>(u * texW1);
-                        int py = static_cast<int>(v * texH1);
-                        if (px < 0) px = 0; else if (px >= texW1) px = texW1 - 1;
-                        if (py < 0) py = 0; else if (py >= texH1) py = texH1 - 1;
-
-                        const std::uint32_t val = texPix1[static_cast<std::size_t>(py) * texW1 + px];
-                        r *= static_cast<float>((val >> 16) & 0xFF) * (1.0f / 255.0f);
-                        g *= static_cast<float>((val >> 8) & 0xFF) * (1.0f / 255.0f);
-                        b *= static_cast<float>(val & 0xFF) * (1.0f / 255.0f);
+                        const std::uint32_t val = sampleTexel(texRec1, curU1 * w, curV1 * w);
+                        r *= static_cast<float>((val >> 16) & 0xFF) * inv255;
+                        g *= static_cast<float>((val >> 8) & 0xFF) * inv255;
+                        b *= static_cast<float>(val & 0xFF) * inv255;
                     }
 
-                    // 5. Alpha test
-                    if (!alphaTest || alphaPass(state.alphaFunc, a, state.alphaRef))
+                    const bool visible = !alphaTest ||
+                        (fastAlphaGreater ? a > alphaRef : alphaPass(alphaFunc, a, alphaRef));
+                    if (visible)
                     {
-                        // 6. Fog (use eye distance w)
-                        if (fog)
+                        if (linearFog)
+                            applyFogLinear(fogInvRange, state.fogEnd, fogR, fogG, fogB, w, r, g, b);
+                        else if (fog)
                             applyFog(state, w, r, g, b);
 
-                        std::uint32_t ur = static_cast<std::uint32_t>(std::clamp(r * 255.0f, 0.0f, 255.0f));
-                        std::uint32_t ug = static_cast<std::uint32_t>(std::clamp(g * 255.0f, 0.0f, 255.0f));
-                        std::uint32_t ub = static_cast<std::uint32_t>(std::clamp(b * 255.0f, 0.0f, 255.0f));
-                        std::uint32_t ua = static_cast<std::uint32_t>(std::clamp(a * 255.0f, 0.0f, 255.0f));
+                        std::uint32_t ur = toByte(r);
+                        std::uint32_t ug = toByte(g);
+                        std::uint32_t ub = toByte(b);
+                        std::uint32_t ua = toByte(a);
 
-                        // 7. Blending
                         if (blend)
                         {
                             if (standardAlphaBlend)
                             {
-                                if (ua == 0)
-                                    goto skip_pixel;
-                                if (ua < 255)
+                                if (ua != 0)
                                 {
-                                    const std::uint32_t dstVal = colorBuf[idx];
-                                    const std::uint32_t dr = (dstVal >> 16) & 0xFF;
-                                    const std::uint32_t dg = (dstVal >> 8) & 0xFF;
-                                    const std::uint32_t db = dstVal & 0xFF;
-                                    const std::uint32_t invA = 255 - ua;
-
-                                    ur = (ur * ua + dr * invA) / 255;
-                                    ug = (ug * ua + dg * invA) / 255;
-                                    ub = (ub * ua + db * invA) / 255;
-                                    ua = 255;
+                                    if (ua < 255)
+                                    {
+                                        const std::uint32_t dstVal = colorBuf[idx];
+                                        const std::uint32_t invA = 255 - ua;
+                                        ur = (ur * ua + ((dstVal >> 16) & 0xFF) * invA) / 255;
+                                        ug = (ug * ua + ((dstVal >> 8) & 0xFF) * invA) / 255;
+                                        ub = (ub * ua + (dstVal & 0xFF) * invA) / 255;
+                                        ua = 255;
+                                    }
+                                    storePixel(idx, sz, ur, ug, ub, ua);
                                 }
                             }
                             else
                             {
                                 const std::uint32_t dstVal = colorBuf[idx];
-                                const float dr = static_cast<float>((dstVal >> 16) & 0xFF) * (1.0f / 255.0f);
-                                const float dg = static_cast<float>((dstVal >> 8) & 0xFF) * (1.0f / 255.0f);
-                                const float db = static_cast<float>(dstVal & 0xFF) * (1.0f / 255.0f);
-                                const float da = static_cast<float>((dstVal >> 24) & 0xFF) * (1.0f / 255.0f);
+                                const float dr = static_cast<float>((dstVal >> 16) & 0xFF) * inv255;
+                                const float dg = static_cast<float>((dstVal >> 8) & 0xFF) * inv255;
+                                const float db = static_cast<float>(dstVal & 0xFF) * inv255;
+                                const float da = static_cast<float>((dstVal >> 24) & 0xFF) * inv255;
 
                                 float fr, fg, fb, fa;
-                                blendPixels(state.blendSrc, state.blendDst, r, g, b, a, dr, dg, db, da, fr, fg, fb, fa);
-                                ur = static_cast<std::uint32_t>(std::clamp(fr * 255.0f, 0.0f, 255.0f));
-                                ug = static_cast<std::uint32_t>(std::clamp(fg * 255.0f, 0.0f, 255.0f));
-                                ub = static_cast<std::uint32_t>(std::clamp(fb * 255.0f, 0.0f, 255.0f));
-                                ua = static_cast<std::uint32_t>(std::clamp(fa * 255.0f, 0.0f, 255.0f));
+                                blendPixels(blendSrc, blendDst, r, g, b, a, dr, dg, db, da, fr, fg, fb, fa);
+                                storePixel(idx, sz, toByte(fr), toByte(fg), toByte(fb), toByte(fa));
                             }
                         }
-
-                        // 8. Write Color
-                        if (!state.colorMaskR) ur = (colorBuf[idx] >> 16) & 0xFF;
-                        if (!state.colorMaskG) ug = (colorBuf[idx] >> 8) & 0xFF;
-                        if (!state.colorMaskB) ub = colorBuf[idx] & 0xFF;
-                        if (!state.colorMaskA) ua = (colorBuf[idx] >> 24) & 0xFF;
-
-                        colorBuf[idx] = (ua << 24) | (ur << 16) | (ug << 8) | ub;
-
-                        // 9. Write Depth
-                        if (depthMask)
-                            depthBuf[idx] = sz;
-
-                        if (state.activeOcclusionQuery > 0)
-                            pcSoftwareState().occlusionSamples++;
-
-                    skip_pixel:;
+                        else
+                        {
+                            storePixel(idx, sz, ur, ug, ub, ua);
+                        }
                     }
                 }
             }
 
-            w0 += dw0_dx;
-            w1 += dw1_dx;
-            w2 += dw2_dx;
+            curW0 += dw0_dx;
+            curW1 += dw1_dx;
+            curW2 += dw2_dx;
+            curInvW += dInvW;
+            curSz += dSz;
+            curR += dR;
+            curG += dG;
+            curB += dB;
+            curA += dA;
+            curU0 += dU0;
+            curV0 += dV0;
+            curU1 += dU1;
+            curV1 += dV1;
         }
 
         rowW0 += dw0_dy;
         rowW1 += dw1_dy;
         rowW2 += dw2_dy;
+        rowInvW += dyInvW;
+        rowSz += dySz;
+        rowR += dyR;
+        rowG += dyG;
+        rowB += dyB;
+        rowA += dyA;
+        rowU0 += dyU0;
+        rowV0 += dyV0;
+        rowU1 += dyU1;
+        rowV1 += dyV1;
     }
 }
 
@@ -497,62 +605,119 @@ void pcSoftwareDrawPoint(const PcSoftwareVertex& v0)
     }
 }
 
+constexpr float kClipW = 0.0001f;
+
+using ClipDistanceFn = float (*)(const PcSoftwareVertex&);
+
+float clipDistanceW(const PcSoftwareVertex& v)
+{
+    return v.w - kClipW;
+}
+
+float clipDistanceNear(const PcSoftwareVertex& v)
+{
+    return v.z + v.w;
+}
+
+float clipDistanceFar(const PcSoftwareVertex& v)
+{
+    return v.w - v.z;
+}
+
+int clipPolygon(const PcSoftwareVertex* input, int count, ClipDistanceFn distance,
+                PcSoftwareVertex* output)
+{
+    int outputCount = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        const PcSoftwareVertex& a = input[i];
+        const PcSoftwareVertex& b = input[(i + 1) % count];
+        const float da = distance(a);
+        const float db = distance(b);
+        const bool inA = da >= 0.0f;
+        const bool inB = db >= 0.0f;
+
+        if (inA)
+            output[outputCount++] = a;
+        if (inA != inB)
+            output[outputCount++] = lerpVertex(a, b, da / (da - db));
+    }
+    return outputCount;
+}
+
+bool clipLinePlane(PcSoftwareVertex& a, PcSoftwareVertex& b, ClipDistanceFn distance)
+{
+    const float da = distance(a);
+    const float db = distance(b);
+    const bool inA = da >= 0.0f;
+    const bool inB = db >= 0.0f;
+    if (!inA && !inB)
+        return false;
+    if (inA && inB)
+        return true;
+
+    const float t = da / (da - db);
+    const PcSoftwareVertex intersection = lerpVertex(a, b, t);
+    if (inA)
+        b = intersection;
+    else
+        a = intersection;
+    return true;
+}
+
+bool clipLine(PcSoftwareVertex& a, PcSoftwareVertex& b)
+{
+    return clipLinePlane(a, b, clipDistanceW) &&
+           clipLinePlane(a, b, clipDistanceNear) &&
+           clipLinePlane(a, b, clipDistanceFar);
+}
+
+bool vertexIsVisible(const PcSoftwareVertex& v)
+{
+    return v.w >= kClipW && clipDistanceNear(v) >= 0.0f && clipDistanceFar(v) >= 0.0f;
+}
+
 static void clipAndDrawTriangle(PcSoftwareVertex v0, PcSoftwareVertex v1, PcSoftwareVertex v2)
 {
-    constexpr float wNear = 0.0001f;
-    const bool in0 = (v0.w >= wNear);
-    const bool in1 = (v1.w >= wNear);
-    const bool in2 = (v2.w >= wNear);
-    const int inCount = (in0 ? 1 : 0) + (in1 ? 1 : 0) + (in2 ? 1 : 0);
-
     const auto& s = pcSoftwareState();
     const int vpX = s.viewport[0];
     const int vpY = s.viewport[1];
     const int vpW = s.viewport[2];
     const int vpH = s.viewport[3];
 
-    if (inCount == 3)
+    // Fast path for the overwhelming majority of terrain triangles.
+    if (vertexIsVisible(v0) && vertexIsVisible(v1) && vertexIsVisible(v2))
     {
         mapToScreen(v0, vpX, vpY, vpW, vpH);
         mapToScreen(v1, vpX, vpY, vpW, vpH);
         mapToScreen(v2, vpX, vpY, vpW, vpH);
         pcSoftwareDrawTriangle(v0, v1, v2);
+        return;
     }
-    else if (inCount == 1)
-    {
-        PcSoftwareVertex a = in0 ? v0 : (in1 ? v1 : v2);
-        PcSoftwareVertex b = in0 ? v1 : (in1 ? v2 : v0);
-        PcSoftwareVertex c = in0 ? v2 : (in1 ? v0 : v1);
 
-        const float t0 = (wNear - a.w) / (b.w - a.w);
-        const float t1 = (wNear - a.w) / (c.w - a.w);
-        PcSoftwareVertex vB = lerpVertex(a, b, t0);
-        PcSoftwareVertex vC = lerpVertex(a, c, t1);
+    // Clip in homogeneous clip space before dividing by w. Missing the far
+    // plane let sky/far geometry clamp to sz=1 and smear across the frame;
+    // clipping all three planes keeps GL's clip volume.
+    std::array<PcSoftwareVertex, 3> initial{{v0, v1, v2}};
+    std::array<PcSoftwareVertex, 16> afterW;
+    std::array<PcSoftwareVertex, 16> afterNear;
+    std::array<PcSoftwareVertex, 16> clipped;
 
-        mapToScreen(a, vpX, vpY, vpW, vpH);
-        mapToScreen(vB, vpX, vpY, vpW, vpH);
-        mapToScreen(vC, vpX, vpY, vpW, vpH);
-        pcSoftwareDrawTriangle(a, vB, vC);
-    }
-    else if (inCount == 2)
-    {
-        PcSoftwareVertex a = !in0 ? v0 : (!in1 ? v1 : v2);
-        PcSoftwareVertex b = !in0 ? v1 : (!in1 ? v2 : v0);
-        PcSoftwareVertex c = !in0 ? v2 : (!in1 ? v0 : v1);
+    int count = clipPolygon(initial.data(), 3, clipDistanceW, afterW.data());
+    if (count < 3)
+        return;
+    count = clipPolygon(afterW.data(), count, clipDistanceNear, afterNear.data());
+    if (count < 3)
+        return;
+    count = clipPolygon(afterNear.data(), count, clipDistanceFar, clipped.data());
+    if (count < 3)
+        return;
 
-        const float t0 = (wNear - b.w) / (a.w - b.w);
-        const float t1 = (wNear - c.w) / (a.w - c.w);
-        PcSoftwareVertex vB = lerpVertex(b, a, t0);
-        PcSoftwareVertex vC = lerpVertex(c, a, t1);
+    for (int i = 0; i < count; ++i)
+        mapToScreen(clipped[i], vpX, vpY, vpW, vpH);
 
-        mapToScreen(b, vpX, vpY, vpW, vpH);
-        mapToScreen(c, vpX, vpY, vpW, vpH);
-        mapToScreen(vB, vpX, vpY, vpW, vpH);
-        mapToScreen(vC, vpX, vpY, vpW, vpH);
-
-        pcSoftwareDrawTriangle(b, c, vB);
-        pcSoftwareDrawTriangle(c, vC, vB);
-    }
+    for (int i = 1; i + 1 < count; ++i)
+        pcSoftwareDrawTriangle(clipped[0], clipped[i], clipped[i + 1]);
 }
 
 bool pcSoftwareDrawInterleaved(const RenderInterleavedMesh& mesh)
@@ -562,6 +727,16 @@ bool pcSoftwareDrawInterleaved(const RenderInterleavedMesh& mesh)
 
     const auto& state = pcSoftwareState();
     const PcSoftwareMatrix& mvp = pcSoftwareGetMvp();
+    const auto isIdentityMatrix = [](const PcSoftwareMatrix& m) {
+        const auto& v = m.values;
+        return v[0] == 1.0f && v[5] == 1.0f && v[10] == 1.0f && v[15] == 1.0f &&
+               v[1] == 0.0f && v[2] == 0.0f && v[3] == 0.0f &&
+               v[4] == 0.0f && v[6] == 0.0f && v[7] == 0.0f &&
+               v[8] == 0.0f && v[9] == 0.0f && v[11] == 0.0f &&
+               v[12] == 0.0f && v[13] == 0.0f && v[14] == 0.0f;
+    };
+    const bool transformTex0 = !isIdentityMatrix(state.textureMatrices[0].top());
+    const bool transformTex1 = !isIdentityMatrix(state.textureMatrices[1].top());
     const unsigned char* raw = static_cast<const unsigned char*>(mesh.data) +
                                static_cast<std::size_t>(mesh.first) * static_cast<std::size_t>(mesh.stride);
 
@@ -636,18 +811,24 @@ bool pcSoftwareDrawInterleaved(const RenderInterleavedMesh& mesh)
             vert.nz = state.currentNormal[2];
         }
 
-        // Brightness / Texture Unit 1
+        // Brightness / Texture Unit 1. The packed shorts are already in the
+        // 0..240 range GL consumes before the lightmap texture matrix.
         if (mesh.hasBrightness)
         {
             const std::int16_t* b = reinterpret_cast<const std::int16_t*>(vSource + mesh.brightnessOffset);
-            vert.u1 = static_cast<float>(b[0]) * (1.0f / 256.0f);
-            vert.v1 = static_cast<float>(b[1]) * (1.0f / 256.0f);
+            vert.u1 = static_cast<float>(b[0]);
+            vert.v1 = static_cast<float>(b[1]);
         }
         else
         {
             vert.u1 = state.currentTexCoord[1][0];
             vert.v1 = state.currentTexCoord[1][1];
         }
+
+        if (transformTex0)
+            applyTextureMatrix(state.textureMatrices[0].top(), vert.u0, vert.v0);
+        if (transformTex1)
+            applyTextureMatrix(state.textureMatrices[1].top(), vert.u1, vert.v1);
 
         // Lighting calculation if enabled
         if (state.lightingEnabled)
@@ -710,11 +891,13 @@ bool pcSoftwareDrawInterleaved(const RenderInterleavedMesh& mesh)
     case RenderPrimitive::Lines:
         for (int i = 0; i + 1 < mesh.count; i += 2)
         {
-            if (vertices[i].w >= 0.0001f && vertices[i + 1].w >= 0.0001f)
+            PcSoftwareVertex a = vertices[i];
+            PcSoftwareVertex b = vertices[i + 1];
+            if (clipLine(a, b))
             {
-                mapToScreen(vertices[i], state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
-                mapToScreen(vertices[i + 1], state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
-                pcSoftwareDrawLine(vertices[i], vertices[i + 1]);
+                mapToScreen(a, state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
+                mapToScreen(b, state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
+                pcSoftwareDrawLine(a, b);
             }
         }
         break;
@@ -722,11 +905,13 @@ bool pcSoftwareDrawInterleaved(const RenderInterleavedMesh& mesh)
     case RenderPrimitive::LineStrip:
         for (int i = 0; i + 1 < mesh.count; ++i)
         {
-            if (vertices[i].w >= 0.0001f && vertices[i + 1].w >= 0.0001f)
+            PcSoftwareVertex a = vertices[i];
+            PcSoftwareVertex b = vertices[i + 1];
+            if (clipLine(a, b))
             {
-                mapToScreen(vertices[i], state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
-                mapToScreen(vertices[i + 1], state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
-                pcSoftwareDrawLine(vertices[i], vertices[i + 1]);
+                mapToScreen(a, state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
+                mapToScreen(b, state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
+                pcSoftwareDrawLine(a, b);
             }
         }
         break;
@@ -734,12 +919,14 @@ bool pcSoftwareDrawInterleaved(const RenderInterleavedMesh& mesh)
     case RenderPrimitive::LineLoop:
         for (int i = 0; i < mesh.count; ++i)
         {
-            int next = (i + 1 < mesh.count) ? (i + 1) : 0;
-            if (vertices[i].w >= 0.0001f && vertices[next].w >= 0.0001f)
+            const int next = (i + 1 < mesh.count) ? (i + 1) : 0;
+            PcSoftwareVertex a = vertices[i];
+            PcSoftwareVertex b = vertices[next];
+            if (clipLine(a, b))
             {
-                mapToScreen(vertices[i], state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
-                mapToScreen(vertices[next], state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
-                pcSoftwareDrawLine(vertices[i], vertices[next]);
+                mapToScreen(a, state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
+                mapToScreen(b, state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
+                pcSoftwareDrawLine(a, b);
             }
         }
         break;
@@ -747,10 +934,11 @@ bool pcSoftwareDrawInterleaved(const RenderInterleavedMesh& mesh)
     case RenderPrimitive::Points:
         for (int i = 0; i < mesh.count; ++i)
         {
-            if (vertices[i].w >= 0.0001f)
+            if (vertexIsVisible(vertices[i]))
             {
-                mapToScreen(vertices[i], state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
-                pcSoftwareDrawPoint(vertices[i]);
+                PcSoftwareVertex point = vertices[i];
+                mapToScreen(point, state.viewport[0], state.viewport[1], state.viewport[2], state.viewport[3]);
+                pcSoftwareDrawPoint(point);
             }
         }
         break;

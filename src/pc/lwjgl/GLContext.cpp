@@ -173,7 +173,7 @@ public:
 			glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
 			glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
-			window = glfwCreateWindow(854, 480, "OptiCraft [Software - WIP]", nullptr, nullptr);
+			window = glfwCreateWindow(854, 480, "OptiCraft [Software]", nullptr, nullptr);
 			if (window != nullptr && pcSoftwareInitialize(window))
 			{
 				pcRenderBackendSetActive(PcRenderBackendType::Software);
@@ -198,7 +198,7 @@ public:
 			glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
 			glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
-			window = glfwCreateWindow(854, 480, "OptiCraft [Software - WIP]", nullptr, nullptr);
+			window = glfwCreateWindow(854, 480, "OptiCraft [Software]", nullptr, nullptr);
 			if (window != nullptr)
 			{
 				glfwMakeContextCurrent(window);

@@ -548,7 +548,20 @@ void EntityRenderer::disableLightmap(double)
 #else
     OpenGlHelper::setActiveTexture(OpenGlHelper::lightmapTexUnit);
     renderDisable(RenderCapability::Texture2D);
+#if PLATFORM_PC
+    // The software backend keeps a texture matrix per unit. Leaving the
+    // lightmap scale/offset behind makes the first GUI quad that still has
+    // unit 1 enabled sample the lightmap at garbage coordinates.
+    renderMatrixMode(RenderMatrixMode::Texture);
+    renderLoadIdentity();
+    renderMatrixMode(RenderMatrixMode::ModelView);
+#endif
     OpenGlHelper::setActiveTexture(OpenGlHelper::defaultTexUnit);
+#if PLATFORM_PC
+    // Render code above may have left the default unit disabled (entity
+    // renderers toggle unit 1 freely). GUI draws assume unit 0 is live.
+    renderEnable(RenderCapability::Texture2D);
+#endif
 #endif
 }
 
@@ -2834,6 +2847,29 @@ void EntityRenderer::setupOverlayRendering()
     renderMatrixMode(RenderMatrixMode::ModelView);
     renderLoadIdentity();
     renderTranslate(0.0f, 0.0f, -2000.0f);
+
+#if PLATFORM_PC
+    // Enter every GUI pass with a known fixed-function state. The software
+    // renderer mirrors GL state exactly, including the active texture unit and
+    // the per-unit texture matrices; a world frame that left unit 1 enabled or
+    // a scaled texture matrix behind otherwise corrupts the first HUD/screen
+    // quads. GL/D3D ignore the redundant resets, so this stays PC-only.
+    OpenGlHelper::setActiveTexture(OpenGlHelper::lightmapTexUnit);
+    renderDisable(RenderCapability::Texture2D);
+    renderMatrixMode(RenderMatrixMode::Texture);
+    renderLoadIdentity();
+    renderMatrixMode(RenderMatrixMode::ModelView);
+    OpenGlHelper::setActiveTexture(OpenGlHelper::defaultTexUnit);
+    renderEnable(RenderCapability::Texture2D);
+
+    renderDisable(RenderCapability::Lighting);
+    renderDisable(RenderCapability::Fog);
+    renderDisable(RenderCapability::CullFace);
+    renderEnable(RenderCapability::AlphaTest);
+    renderEnable(RenderCapability::Blend);
+    renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
+    renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+#endif
 }
 
 void EntityRenderer::updateFogColor(float partialTicks)

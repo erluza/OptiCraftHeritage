@@ -3,6 +3,8 @@
 #if PLATFORM_PC
 
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
 #include <GLFW/glfw3.h>
 
 #if defined(MC_WIN32)
@@ -28,16 +30,43 @@ bool g_resizePending = false;
 GLuint g_blitTexture = 0;
 #endif
 
+// Software rendering follows the window drawable at native resolution, just
+// like GL and D3D. OPTICRAFT_SOFTWARE_RENDER_SCALE is an explicit opt-in for
+// slower machines (for example 0.5 for half-resolution); it is 1.0 by default.
+double configuredRenderScale()
+{
+    const char* value = std::getenv("OPTICRAFT_SOFTWARE_RENDER_SCALE");
+    if (value == nullptr || *value == '\0')
+        return 1.0;
+
+    char* end = nullptr;
+    const double scale = std::strtod(value, &end);
+    if (end == value || scale <= 0.0 || !std::isfinite(scale))
+        return 1.0;
+    return std::clamp(scale, 0.25, 2.0);
+}
+
+void computeBackBufferSize(int windowWidth, int windowHeight, int& width, int& height)
+{
+    const double scale = configuredRenderScale();
+    width = std::max(1, static_cast<int>(std::floor(windowWidth * scale + 0.5)));
+    height = std::max(1, static_cast<int>(std::floor(windowHeight * scale + 0.5)));
+}
+
 void updateBufferSize()
 {
     if (g_window == nullptr)
         return;
 
+    int windowWidth = 0;
+    int windowHeight = 0;
+    glfwGetFramebufferSize(g_window, &windowWidth, &windowHeight);
+    if (windowWidth <= 0) windowWidth = 640;
+    if (windowHeight <= 0) windowHeight = 360;
+
     int width = 0;
     int height = 0;
-    glfwGetFramebufferSize(g_window, &width, &height);
-    if (width <= 0) width = 854;
-    if (height <= 0) height = 480;
+    computeBackBufferSize(windowWidth, windowHeight, width, height);
 
     if (width != g_bufferWidth || height != g_bufferHeight || g_colorBuffer.empty())
     {

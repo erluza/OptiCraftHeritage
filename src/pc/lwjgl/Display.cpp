@@ -60,7 +60,21 @@ void queryFramebufferSize(GLFWwindow *window, int &width, int &height)
 void refreshDisplayMode(GLFWwindow *window, bool fullscreen)
 {
 	int width, height;
-	queryFramebufferSize(window, width, height);
+	if (pcRenderBackendIsSoftware())
+	{
+		// The game renders into the software back buffer, which tracks the
+		// window drawable (unless an explicit render-scale override is set).
+		// Pick up any resize latched by the GLFW callbacks so getWidth() and
+		// getHeight() match the pixels the rasterizer actually fills.
+		pcSoftwareApplyPendingResize();
+		pcSoftwareGetBackBufferSize(&width, &height);
+		if (width <= 0) width = 1;
+		if (height <= 0) height = 1;
+	}
+	else
+	{
+		queryFramebufferSize(window, width, height);
+	}
 
 	if (!fullscreen)
 	{
@@ -306,11 +320,23 @@ int_t getY()
 
 int_t getWidth()
 {
+	if (pcRenderBackendIsSoftware())
+	{
+		int width = 0, height = 0;
+		if (pcSoftwareGetBackBufferSize(&width, &height) && width > 0)
+			return width;
+	}
 	return current_display_mode.getWidth();
 }
 
 int_t getHeight()
 {
+	if (pcRenderBackendIsSoftware())
+	{
+		int width = 0, height = 0;
+		if (pcSoftwareGetBackBufferSize(&width, &height) && height > 0)
+			return height;
+	}
 	return current_display_mode.getHeight();
 }
 

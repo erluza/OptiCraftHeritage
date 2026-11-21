@@ -33,18 +33,32 @@ bool mouse_have_origin = false;
 void cursorScale(GLFWwindow *window, double &scale_x, double &scale_y)
 {
 	int window_width = 0, window_height = 0;
-	int framebuffer_width = 0, framebuffer_height = 0;
+	int render_width = 0, render_height = 0;
 	if (window != nullptr)
 	{
 		glfwGetWindowSize(window, &window_width, &window_height);
-		glfwGetFramebufferSize(window, &framebuffer_width, &framebuffer_height);
+		glfwGetFramebufferSize(window, &render_width, &render_height);
 	}
 
-	scale_x = (window_width > 0 && framebuffer_width > 0)
-		? static_cast<double>(framebuffer_width) / static_cast<double>(window_width)
+	// Software rendering presents its own back buffer. It normally matches
+	// the window drawable, but an explicit render-scale override can change
+	// that, so map cursor positions through the actual buffer size.
+	if (pcRenderBackendIsSoftware())
+	{
+		int software_width = 0, software_height = 0;
+		if (pcSoftwareGetBackBufferSize(&software_width, &software_height) &&
+			software_width > 0 && software_height > 0)
+		{
+			render_width = software_width;
+			render_height = software_height;
+		}
+	}
+
+	scale_x = (window_width > 0 && render_width > 0)
+		? static_cast<double>(render_width) / static_cast<double>(window_width)
 		: 1.0;
-	scale_y = (window_height > 0 && framebuffer_height > 0)
-		? static_cast<double>(framebuffer_height) / static_cast<double>(window_height)
+	scale_y = (window_height > 0 && render_height > 0)
+		? static_cast<double>(render_height) / static_cast<double>(window_height)
 		: 1.0;
 }
 
