@@ -55,6 +55,10 @@ public:
 	void flushQueue() { closeConnection(); }
 
 	unsigned int getReceivedEntityPacketCount() const { return receivedEntityPackets.load(std::memory_order_relaxed); }
+	// True when this connection is speaking 1.8.9 through the native-packet
+	// adapter. The native player-position handler needs to know which Y
+	// convention the packets it receives use.
+	bool isTranslating189() const { return translator != nullptr; }
 	std::size_t getReadQueuePacketCount();
 	std::size_t getReadQueueByteLength();
 	std::size_t getSocketReceivedByteCount() const;

@@ -236,6 +236,10 @@ public:
     unsigned long getPreChunkLoadCount() const { return preChunkLoadCount; }
     unsigned long getPreChunkUnloadCount() const { return preChunkUnloadCount; }
     unsigned long getMapChunkCount() const { return mapChunkCount; }
+    // True once the first server player-position packet has been applied.
+    // Until then the local player may still sit at the client's default
+    // position, while the server spawn packet already names the real centre.
+    bool hasTerrainDownloaded() const { return terrainDownloaded; }
     MapStorage* getMapStorage() const { return mapStorage; }
     const std::vector<GuiPlayerInfo*>& getPlayerNames() const { return playerNames; }
     int_t currentServerMaxPlayers = 20;

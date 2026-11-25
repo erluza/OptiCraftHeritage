@@ -58,7 +58,13 @@ bool legacyDrawPanorama(Minecraft *mc, int_t screenWidth, int_t screenHeight,
         return false;
 
     const char *path = legacyPanoramaResourcePath(mc->renderEngine);
+    if (mc->renderEngine->isTextureFailed(path))
+        return false;
+
     const int_t texture = mc->renderEngine->getTexture(path);
+    if (!renderTextureIsValid(texture))
+        return false;
+
     int_t textureWidth = 0;
     int_t textureHeight = 0;
     if (!mc->renderEngine->getTextureDimensions(texture, &textureWidth, &textureHeight) ||

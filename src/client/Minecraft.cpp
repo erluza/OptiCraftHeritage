@@ -1947,6 +1947,15 @@ void Minecraft::runTick()
             Vec3D::trimVectorPool();
             platformMemoryCheckpoint("back-to-menu post-trim");
 
+#if PLATFORM_PS2
+            // The abandoned World is gone now. Give the title screen a fresh
+            // chance to load the panorama that releaseWorldEntryAssets() freed
+            // before world entry; the first frame may have failed under peak
+            // memory and cached a retry countdown.
+            if (GuiMainMenu *menu = dynamic_cast<GuiMainMenu *>(currentScreen))
+                menu->preloadLegacyPanorama();
+#endif
+
             // WorldClient only borrows NetClientHandler. Once its old world is gone,
             // the multiplayer controller can release the handler, join its network
             // threads, and finally destroy the native socket at this safe point.

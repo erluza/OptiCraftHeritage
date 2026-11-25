@@ -847,12 +847,7 @@ void WorldClient::enforceDeferredChunkBudget()
 
     int_t centerX = 0;
     int_t centerZ = 0;
-    const bool havePlayer = !playerEntities.empty() && playerEntities[0] != nullptr;
-    if (havePlayer)
-    {
-        centerX = JavaArithmetic::intShr(MathHelper::floor_double(playerEntities[0]->posX), 4);
-        centerZ = JavaArithmetic::intShr(MathHelper::floor_double(playerEntities[0]->posZ), 4);
-    }
+    const bool havePlayer = streamingCenterChunk(centerX, centerZ);
 
     struct EvictionCandidate
     {
@@ -1029,14 +1024,14 @@ bool WorldClient::promoteDeferredChunk(int_t chunkX, int_t chunkZ)
 void WorldClient::promoteDeferredChunks(const std::vector<Entity *> *priorityEntities)
 {
 #if PLATFORM_MP_DEFERRED_CHUNKS
-    if (playerEntities.empty() || playerEntities[0] == nullptr || clientChunkProvider == nullptr)
-        return;
+	int_t centerX = 0;
+	int_t centerZ = 0;
+	if (!streamingCenterChunk(centerX, centerZ) || clientChunkProvider == nullptr)
+		return;
 #if PLATFORM_PS2
-    EntityPlayer *player = playerEntities[0];
-    const int_t centerX = JavaArithmetic::intShr(MathHelper::floor_double(player->posX), 4);
-    const int_t centerZ = JavaArithmetic::intShr(MathHelper::floor_double(player->posZ), 4);
-    const double movementX = player->motionX;
-    const double movementZ = player->motionZ;
+	EntityPlayer *player = !playerEntities.empty() ? playerEntities[0] : nullptr;
+	const double movementX = player != nullptr ? player->motionX : 0.0;
+	const double movementZ = player != nullptr ? player->motionZ : 0.0;
 
     auto queuedEntityInChunk = [&](int_t chunkX, int_t chunkZ) -> Entity *
     {
@@ -1116,9 +1111,6 @@ void WorldClient::promoteDeferredChunks(const std::vector<Entity *> *priorityEnt
             break;
     }
 #else
-    const int_t centerX = JavaArithmetic::intShr(MathHelper::floor_double(playerEntities[0]->posX), 4);
-    const int_t centerZ = JavaArithmetic::intShr(MathHelper::floor_double(playerEntities[0]->posZ), 4);
-
     for (int_t promoted = 0; promoted < PLATFORM_MP_CHUNK_PROMOTIONS_PER_TICK; ++promoted)
     {
         auto best = deferredChunks.end();
@@ -1193,14 +1185,47 @@ void WorldClient::promoteDeferredChunks(const std::vector<Entity *> *priorityEnt
 #endif
 }
 
+bool WorldClient::streamingCenterChunk(int_t &chunkX, int_t &chunkZ) const
+{
+	EntityPlayer *player = !playerEntities.empty() ? playerEntities[0] : nullptr;
+	if (player == nullptr)
+	{
+		Minecraft *minecraft = Minecraft::getMinecraft();
+		if (minecraft != nullptr && minecraft->thePlayer != nullptr &&
+		    minecraft->thePlayer->worldObj == this)
+			player = minecraft->thePlayer;
+	}
+	if (player == nullptr)
+		return false;
+
+	// 1.2.5 sends the spawn-position packet before the initial chunk burst,
+	// while the first player-position packet arrives only at the end of that
+	// burst. The local player still sits at the client's default position in
+	// between; centring the compressed-cache eviction there throws away the
+	// columns around the server spawn and leaves the player in the void.
+	if (sendQueue != nullptr && !sendQueue->hasTerrainDownloaded())
+	{
+		ChunkCoordinates *spawn = player->getPlayerSpawnCoordinate();
+		if (spawn != nullptr)
+		{
+			chunkX = JavaArithmetic::intShr(MathHelper::floor_double((double)spawn->x), 4);
+			chunkZ = JavaArithmetic::intShr(MathHelper::floor_double((double)spawn->z), 4);
+			return true;
+		}
+	}
+
+	chunkX = JavaArithmetic::intShr(JavaArithmetic::doubleToInt(std::floor(player->posX)), 4);
+	chunkZ = JavaArithmetic::intShr(JavaArithmetic::doubleToInt(std::floor(player->posZ)), 4);
+	return true;
+}
+
 bool WorldClient::shouldKeepChunk(int_t chunkX, int_t chunkZ) const
 {
 #if PLATFORM_MP_DEFERRED_CHUNKS
-	if (playerEntities.empty() || playerEntities[0] == nullptr)
+	int_t centerX = 0;
+	int_t centerZ = 0;
+	if (!streamingCenterChunk(centerX, centerZ))
 		return false;
-	const EntityPlayer *player = playerEntities[0];
-	const int_t centerX = JavaArithmetic::intShr(JavaArithmetic::doubleToInt(std::floor(player->posX)), 4);
-	const int_t centerZ = JavaArithmetic::intShr(JavaArithmetic::doubleToInt(std::floor(player->posZ)), 4);
 #if PLATFORM_PS2
 	// The active promotion window is the cache radius (the runtime view-distance
 	// rung, 5x5 columns at the default). The unload radius is only hysteresis
@@ -1232,11 +1257,10 @@ void WorldClient::trimClientChunkCache()
 	// tipping an already-full heap. With the deferred cache compiled in,
 	// the walk back re-inflates from the parked compressed copy; without it
 	// (the evict-only profile) the column re-downloads from the server.
-	if (playerEntities.empty() || playerEntities[0] == nullptr || clientChunkProvider == nullptr)
+	int_t centerX = 0;
+	int_t centerZ = 0;
+	if (clientChunkProvider == nullptr || !streamingCenterChunk(centerX, centerZ))
 		return;
-	const EntityPlayer *player = playerEntities[0];
-	const int_t centerX = JavaArithmetic::intShr(JavaArithmetic::doubleToInt(std::floor(player->posX)), 4);
-	const int_t centerZ = JavaArithmetic::intShr(JavaArithmetic::doubleToInt(std::floor(player->posZ)), 4);
 	clientChunkProvider->unloadOutsideRadius(centerX, centerZ, platformViewDistanceChunkUnloadRadius());
 #endif
 }

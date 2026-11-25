@@ -26,6 +26,11 @@ protected:
 
 public:
     void initGui() override;
+    // PS2 releases the menu backdrop before a world starts to make room for
+    // terrain textures. If that release happened, reload it once the abandoned
+    // World has actually been freed instead of leaving the first menu frame to
+    // fail under peak memory and wait out RenderEngine's retry countdown.
+    void preloadLegacyPanorama();
 
 protected:
     void actionPerformed(GuiButton *button) override;

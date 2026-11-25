@@ -11,6 +11,44 @@
 extern "C" void wiiPlatformLogWrite(const char* line);
 #endif
 
+#if PLATFORM_PS2
+// The log mutex is a function-local-lazy semaphore on purpose. A namespace
+// PlatformMutex is constructed during static initialization, before main() and
+// before the EE kernel is ready, and its CreateSema() can leave the first
+// lock() waiting forever. Logging at level 1 then hangs before the first frame
+// with a black screen. Creating the semaphore on first use (main() has already
+// called Ps2LibcLocks::initialize) avoids that; if CreateSema still fails the
+// lock degrades to unlocked, which is safe during single-threaded boot.
+class LogLock
+{
+public:
+    void lock()
+    {
+        if (sema_ < 0)
+        {
+            ee_sema_t semaphore{};
+            semaphore.init_count = 1;
+            semaphore.max_count = 1;
+            semaphore.option = 0;
+            sema_ = CreateSema(&semaphore);
+        }
+        if (sema_ >= 0)
+            WaitSema(sema_);
+    }
+
+    void unlock()
+    {
+        if (sema_ >= 0)
+            SignalSema(sema_);
+    }
+
+private:
+    int sema_ = -1;
+};
+#else
+using LogLock = PlatformMutex;
+#endif
+
 namespace
 {
 const char* levelName(McLog::Level level)
@@ -83,7 +121,7 @@ int g_sinceCommit = 0;
 // it; that is accepted -- the unguarded sink froze every level-1 multiplayer
 // session at the first server ping, and a fault landing inside a log line
 // is far rarer than that.
-PlatformMutex g_logMutex;
+LogLock g_logMutex;
 
 // Reopen the file so the filesystem records what has been written.
 //
@@ -134,7 +172,15 @@ bool shouldWriteConsole(McLog::Level level, const char* category)
     if (renderBottomPanelOwned())
         return false;
 #endif
-#if defined(PS2_REMOTE_DEBUG) && PLATFORM_PS2
+#if PLATFORM_PS2 && !defined(PS2_REMOTE_DEBUG)
+    // Normal PS2 builds: stdout is the SIF console, which is not usable this
+    // early in boot. Logging every line there before the IOP/stdio services
+    // are up can block the EE before the first frame. Keep the file/early-log
+    // sink only; PS2_REMOTE_DEBUG still uses stdout because ps2link owns it.
+    (void)level;
+    (void)category;
+    return false;
+#elif defined(PS2_REMOTE_DEBUG) && PLATFORM_PS2
     return !isHighFrequencyTrace(level, category);
 #else
     (void)level;
@@ -172,7 +218,7 @@ void writeFile(const char* line, McLog::Level level, const char* category)
 bool McLog::openSessionFile(const char* directory)
 {
 #if MC_LOG_LEVEL > 0
-    std::lock_guard<PlatformMutex> guard(g_logMutex);
+    std::lock_guard<LogLock> guard(g_logMutex);
 #if defined(PS2_REMOTE_DEBUG) && PLATFORM_PS2
     (void)directory;
     g_earlyLogSize = 0;
@@ -255,7 +301,7 @@ bool McLog::openSessionFile(const char* directory)
 void McLog::flush()
 {
 #if MC_LOG_LEVEL > 0
-    std::lock_guard<PlatformMutex> guard(g_logMutex);
+    std::lock_guard<LogLock> guard(g_logMutex);
     if (g_logFile)
         commitFile();
 #endif
@@ -264,7 +310,7 @@ void McLog::flush()
 void McLog::setSyncWrites(bool enabled)
 {
 #if MC_LOG_LEVEL > 0
-    std::lock_guard<PlatformMutex> guard(g_logMutex);
+    std::lock_guard<LogLock> guard(g_logMutex);
     g_syncWrites = enabled;
     if (enabled && g_logFile)
         std::fflush(g_logFile);
@@ -276,7 +322,7 @@ void McLog::setSyncWrites(bool enabled)
 bool McLog::syncWrites()
 {
 #if MC_LOG_LEVEL > 0
-    std::lock_guard<PlatformMutex> guard(g_logMutex);
+    std::lock_guard<LogLock> guard(g_logMutex);
     return g_syncWrites;
 #else
     return false;
@@ -286,7 +332,7 @@ bool McLog::syncWrites()
 void McLog::resetPlatformLog()
 {
 #if MC_LOG_LEVEL > 0
-    std::lock_guard<PlatformMutex> guard(g_logMutex);
+    std::lock_guard<LogLock> guard(g_logMutex);
     if (g_logFile)
     {
         std::fflush(g_logFile);
@@ -318,7 +364,7 @@ void McLog::write(Level level, const char* category, const char* fmt, ...)
     // can mutate the stream underneath this sequence. The pure getters used
     // below (shouldWriteConsole -> renderBottomPanelOwned) take no locks and
     // log nothing, so the guard cannot recurse or deadlock.
-    std::lock_guard<PlatformMutex> guard(g_logMutex);
+    std::lock_guard<LogLock> guard(g_logMutex);
     if (g_logFile)
         writeFile(line, level, safeCategory);
     else

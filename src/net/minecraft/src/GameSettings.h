@@ -135,7 +135,7 @@ public:
 	// for the main menu; legacyUI still controls the in-game screens. Persisted
 	// now so the option row can be added with the screen itself.
 	bool newMainMenu;
-	// One-shot OCH 101.0 welcome modal. Persisted here and mirrored in a
+	// One-shot OCH 101.2 welcome modal. Persisted here and mirrored in a
 	// dedicated marker file so deleting options.txt alone cannot replay it.
 	bool welcome101Seen;
 	bool legacyLook;

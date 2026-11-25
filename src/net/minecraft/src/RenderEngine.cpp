@@ -833,8 +833,10 @@ int_t RenderEngine::getTexture(const std::string &s)
 	if (!textureValid)
 	{
 		MC_LOG_DEBUG("render", "getTexture('%s'): upload failed, will retry next bind\n", s.c_str());
-		int name = static_cast<int>(texture);
-		renderDeleteTextures(1, &name);
+		// Drop the dimensions/metadata recorded by setupTexture() as well: an
+		// invalid name with stale dimensions made callers treat the failed
+		// upload as a loaded texture and draw an empty/missing quad.
+		deleteTexture(texture);
 		return texture;
 	}
 	textureMap[s] = texture;
@@ -1786,13 +1788,13 @@ void RenderEngine::releaseTexture(const std::string &s)
 		Ps2AsyncAssetLoader::release(normalizedTexturePath(s));
 	asyncTextureLoads.erase(s);
 #endif
+	failedTextures.erase(s);
 	auto it = textureMap.find(s);
 	if (it == textureMap.end())
 		return;
 
 	const int_t texture = it->second;
 	textureMap.erase(it);
-	failedTextures.erase(s);
 	field_28151_c.erase(s);
 	deleteTexture(texture);
 }

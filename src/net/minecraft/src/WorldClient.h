@@ -90,6 +90,10 @@ protected:
 
 private:
 	void trimClientChunkCache();
+	// Chunk the streaming/promotion/eviction paths should centre on. Before
+	// the first server position packet this is the server spawn coordinate
+	// from Packet6, not the local player's still-default 8,64,8 position.
+	bool streamingCenterChunk(int_t &chunkX, int_t &chunkZ) const;
 	void promoteDeferredChunks(const std::vector<Entity *> *priorityEntities = nullptr);
 	bool promoteDeferredChunk(int_t chunkX, int_t chunkZ);
 	void enforceDeferredChunkBudget();

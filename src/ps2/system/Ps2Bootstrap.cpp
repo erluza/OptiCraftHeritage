@@ -63,6 +63,7 @@ bool initialize(int argc, char** argv)
         ps2HaltNoData();
     }
 
+#if MC_LOG_LEVEL > 0
     const std::string installDir = Ps2Assets::installDir();
     // A disc-booted install is read-only. Some CD/DVD IOP drivers do not fail a
     // write attempt cleanly; they leave the SIF RPC call hanging instead of
@@ -83,6 +84,23 @@ bool initialize(int argc, char** argv)
         if (!massRoot.empty() && McLog::openSessionFile(massRoot.c_str()))
             MC_LOG_INFO("platform", "[PS2] debug.log redirected to %s\n", massRoot.c_str());
     }
+    if (!logOpened)
+    {
+        // Host launches (PCSX2/ps2link) and cards can spell the same device
+        // with or without a slash. Try the writable sinks explicitly; the
+        // early log buffer is flushed into whichever one opens.
+        const char* fallbacks[] = {"host:", "host:/", "mass:/", "mass0:/", "mc0:", "mc0:/"};
+        for (const char* candidate : fallbacks)
+        {
+            if (McLog::openSessionFile(candidate))
+            {
+                logOpened = true;
+                MC_LOG_INFO("platform", "[PS2] debug.log opened at %s\n", candidate);
+                break;
+            }
+        }
+    }
+#endif // MC_LOG_LEVEL > 0
 
     MC_LOG_INFO("platform", "[PS2] assets: %s (%s)\n", Ps2Assets::dataDir(), Ps2Assets::sourceName());
     MC_LOG_DEBUG("ps2.boot", "[PS2] assets resolved\n");

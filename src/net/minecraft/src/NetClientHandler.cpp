@@ -586,12 +586,18 @@ void NetClientHandler::handleFlying(Packet10Flying* packet)
     
     if (packet->moving)
     {
-        // Protocol position is the entity's feet; this port keeps posY at the
-        // eye/centre (Entity::setPosition subtracts yOffset when it builds the
-        // bounding box). Taking the wire Y verbatim buries the player 1.62
-        // blocks and makes the server's anti-cheat snap them back every tick.
+        // 1.2.5 and 1.8.9 disagree about the Y in this packet. The native
+        // 1.2.5 server sends the eye/centre in yPosition (stance carries the
+        // feet), so copying it is correct. The 1.8.9 adapter rebuilds the
+        // native packet with the feet in yPosition and has no eye field, so
+        // only that path needs the +yOffset conversion. Applying it to native
+        // 1.2.5 put the player 1.62 blocks above the server position and the
+        // anti-cheat snapped every movement packet back, which is the frozen
+        // "entered a 1.2.5 server but cannot move" report.
         posX = packet->xPosition;
-        posY = packet->yPosition + (double)player->yOffset;
+        posY = packet->yPosition +
+            ((netManager != nullptr && netManager->isTranslating189())
+                ? static_cast<double>(player->yOffset) : 0.0);
         posZ = packet->zPosition;
     }
     

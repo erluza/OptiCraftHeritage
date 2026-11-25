@@ -426,6 +426,15 @@ void SkinManager::scanCustomSkins()
                 continue;
 
             std::string fullPath = PlatformStorage::join(dir, entry);
+            // A directory can be named "*.png" (failed skin download/copy).
+            // Reading it as a file returns filesystem metadata and crashed the
+            // PS2 IOP inside the host read; skip it instead.
+            if (PlatformStorage::pathIsDirectory(fullPath))
+            {
+                MC_LOG_WARN("skins", "[SkinScan] Skipping directory '%s'\n", fullPath.c_str());
+                continue;
+            }
+
             std::vector<unsigned char> rawBytes;
             if (!PlatformStorage::readFile(fullPath, rawBytes) || rawBytes.empty())
             {

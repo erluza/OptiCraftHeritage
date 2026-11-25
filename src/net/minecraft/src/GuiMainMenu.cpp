@@ -70,25 +70,24 @@ namespace
 {
 Random g_mainMenuRand;
 
-// Version label for the title screen footer's bottom-left slot. PS2 and Wii
-// builds report OptiCraft's own build tag instead of the upstream Mojang
-// version, and they show it in both the classic and the Legacy layouts. The
-// build numbers are the owner's call: they stay put until they say otherwise.
+// Version label for the title screen footer's bottom-left slot. Every
+// platform reports OptiCraft's own build tag instead of the upstream Mojang
+// version, and the console builds show it in both the classic and Legacy
+// layouts. The build numbers are the owner's call: they stay put until they
+// say otherwise.
+#define OCH_BUILD_LABEL "101.2"
 #if PLATFORM_PS2
-#define OCH_PS2_BUILD "101.0"
-constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_PS2_BUILD;
-#undef OCH_PS2_BUILD
+constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_BUILD_LABEL;
 #elif PLATFORM_WII
-#define OCH_WII_BUILD "101.0"
-constexpr const char MENU_VERSION_LABEL[] = "OCH WII " OCH_WII_BUILD;
-#undef OCH_WII_BUILD
-// #elif PLATFORM_PC
-// #define OCH_PC_BUILD "97B"
-// constexpr const char MENU_VERSION_LABEL[] = "OCH PC " OCH_PC_BUILD;
-// #undef OCH_PC_BUILD
+constexpr const char MENU_VERSION_LABEL[] = "OCH WII " OCH_BUILD_LABEL;
+#elif PLATFORM_3DS
+constexpr const char MENU_VERSION_LABEL[] = "OCH 3DS " OCH_BUILD_LABEL;
+#elif PLATFORM_PSP
+constexpr const char MENU_VERSION_LABEL[] = "OCH PSP " OCH_BUILD_LABEL;
 #else
-constexpr const char MENU_VERSION_LABEL[] = "Minecraft 1.2.5";
+constexpr const char MENU_VERSION_LABEL[] = "OCH PC " OCH_BUILD_LABEL;
 #endif
+#undef OCH_BUILD_LABEL
 
 #if PLATFORM_3DS
 // The 3DS title's two text moments share one size: the splash under the
@@ -226,11 +225,29 @@ void GuiMainMenu::ensureMenuStyle()
         initGui();
 }
 
+void GuiMainMenu::preloadLegacyPanorama()
+{
+    if (mc == nullptr || mc->renderEngine == nullptr)
+        return;
+
+    const char *path = legacyPanoramaResourcePath(mc->renderEngine);
+    legacyPanoramaAvailable = mc->renderEngine->hasResource(path);
+    if (!legacyPanoramaAvailable || mc->renderEngine->isTextureLoaded(path))
+        return;
+
+    // The first menu frame after a world exit runs while the abandoned World is
+    // still queued for destruction, so its PNG decode can fail and leave the
+    // placeholder texture cached for TEXTURE_RETRY_INTERVAL. By this point the
+    // World has been freed; drop that failure state and try once more.
+    mc->renderEngine->releaseTexture(path);
+    mc->renderEngine->getTexture(path);
+}
+
 void GuiMainMenu::updateScreen()
 {
     ensureMenuStyle();
 #if PLATFORM_PS2 || PLATFORM_PC || PLATFORM_WII
-    // One-shot OCH 101.0 welcome modal. tryOffer() consumes a session latch,
+    // One-shot OCH 101.2 welcome modal. tryOffer() consumes a session latch,
     // so rebuilding the title screen cannot show it twice in one run.
     if (GuiWelcome101::tryOffer(mc))
     {
