@@ -533,9 +533,97 @@ private:
 	SocketOutputBuffer buffer;
 };
 
+class WiiUdpSocket final : public UdpSocket
+{
+public:
+	~WiiUdpSocket() override { close(); }
+
+	bool connect(const std::string &host, int port) override
+	{
+		close();
+		if (host.empty() || port < 1 || port > 65535 || !WiiNetwork::isReady())
+			return false;
+		in_addr resolvedAddress{};
+		if (!resolveHost(host, resolvedAddress))
+			return false;
+		sockaddr_in target{};
+		target.sin_len = sizeof(target);
+		target.sin_family = AF_INET;
+		target.sin_port = htons(static_cast<u16>(port));
+		target.sin_addr = resolvedAddress;
+
+		const s32 s = net_socket(AF_INET, SOCK_DGRAM, 0);
+		if (s < 0)
+			return false;
+		WiiNetwork::acquireSocket();
+		if (net_connect(s, reinterpret_cast<sockaddr *>(&target), sizeof(target)) < 0)
+		{
+			net_close(s);
+			WiiNetwork::releaseSocket();
+			return false;
+		}
+		fd_.store(s, std::memory_order_release);
+		closing_.store(false, std::memory_order_release);
+		return true;
+	}
+
+	int recvPacket(void *buffer, int maxLength) override
+	{
+		if (buffer == nullptr || maxLength <= 0)
+			return -1;
+		const s32 s = fd_.load(std::memory_order_acquire);
+		if (s < 0 || closing_.load(std::memory_order_acquire))
+			return -1;
+		const int timeoutMs = readTimeoutMs_.load(std::memory_order_acquire);
+		struct pollsd pfd{};
+		pfd.socket = s;
+		pfd.events = POLLIN;
+		const s32 ready = net_poll(&pfd, 1, timeoutMs > 0 ? timeoutMs : 50);
+		if (ready == 0)
+			return 0;
+		if (ready < 0)
+			return -1;
+		const s32 r = net_recv(s, buffer, maxLength, 0);
+		return r > 0 ? static_cast<int>(r) : (r == 0 ? 0 : -1);
+	}
+
+	bool sendPacket(const void *data, int length) override
+	{
+		if (data == nullptr || length <= 0)
+			return false;
+		const s32 s = fd_.load(std::memory_order_acquire);
+		if (s < 0 || closing_.load(std::memory_order_acquire))
+			return false;
+		return net_send(s, data, length, 0) == length;
+	}
+
+	void setReadTimeout(int timeoutMs) override
+	{
+		readTimeoutMs_.store(timeoutMs > 0 ? timeoutMs : 0, std::memory_order_release);
+	}
+
+	void close() override
+	{
+		closing_.store(true, std::memory_order_release);
+		const s32 s = fd_.load(std::memory_order_acquire);
+		if (s >= 0)
+		{
+			fd_.store(-1, std::memory_order_release);
+			net_close(s);
+			WiiNetwork::releaseSocket();
+		}
+	}
+
+private:
+	std::atomic<s32> fd_{-1};
+	std::atomic<bool> closing_{false};
+	std::atomic<int> readTimeoutMs_{50};
+};
+
 }
 
 std::unique_ptr<Socket> createSocket() { return std::make_unique<WiiSocket>(); }
+std::unique_ptr<UdpSocket> createUdpSocket() { return std::make_unique<WiiUdpSocket>(); }
 std::unique_ptr<std::istream> createInputStream(Socket &socket) { return std::make_unique<SocketInputStream>(socket); }
 std::unique_ptr<std::ostream> createOutputStream(Socket &socket) { return std::make_unique<SocketOutputStream>(socket); }
 

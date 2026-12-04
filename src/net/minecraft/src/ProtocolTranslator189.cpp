@@ -10,6 +10,8 @@
 
 #include "AuthJson.h"
 #include "platform/Log.h"
+#include "protocol/PreFlatteningMappings.h"
+#include "protocol/WireCodec.h"
 
 namespace translator189
 {
@@ -119,62 +121,6 @@ void framePlain189(uint32_t id, const std::vector<uint8_t> &payload,
 	out.varint(static_cast<uint32_t>(body.b.size()));
 	out.raw(body.b);
 	frame = std::move(out.b);
-}
-
-char legacyColorCode(const std::string &color)
-{
-	if (color == "black") return '0';
-	if (color == "dark_blue") return '1';
-	if (color == "dark_green") return '2';
-	if (color == "dark_aqua") return '3';
-	if (color == "dark_red") return '4';
-	if (color == "dark_purple") return '5';
-	if (color == "gold") return '6';
-	if (color == "gray" || color == "grey") return '7';
-	if (color == "dark_gray" || color == "dark_grey") return '8';
-	if (color == "blue") return '9';
-	if (color == "green") return 'a';
-	if (color == "aqua") return 'b';
-	if (color == "red") return 'c';
-	if (color == "light_purple" || color == "light_pink") return 'd';
-	if (color == "yellow") return 'e';
-	if (color == "white") return 'f';
-	return '\0';
-}
-
-void appendFormatCode(std::string &out, char code)
-{
-	if (code != '\0')
-	{
-		out += "\xC2\xA7";
-		out.push_back(code);
-	}
-}
-
-void chatWalk(const AuthJson::Value &node, std::string &out, char inheritedColor = '7')
-{
-	if (node.type == AuthJson::Value::Type::String)
-	{
-		out += node.text;
-		return;
-	}
-	if (node.type != AuthJson::Value::Type::Object)
-		return;
-	char color = inheritedColor;
-	if (const AuthJson::Value *colorValue = node.member("color"))
-		if (colorValue->type == AuthJson::Value::Type::String)
-			color = legacyColorCode(colorValue->text);
-	if (color != inheritedColor)
-		appendFormatCode(out, color);
-	if (const AuthJson::Value *text = node.member("text"))
-		if (text->type == AuthJson::Value::Type::String)
-			out += text->text;
-	if (const AuthJson::Value *extra = node.member("extra"))
-		if (extra->type == AuthJson::Value::Type::Array)
-			for (const AuthJson::Value &child : extra->array)
-				chatWalk(child, out, color);
-	if (color != inheritedColor)
-		appendFormatCode(out, inheritedColor);
 }
 
 // 1.2.5 entity-action -> 1.8 entity-action.
@@ -520,12 +466,7 @@ void decodePosition(int64_t v, int32_t &x, int32_t &y, int32_t &z)
 
 std::string chatToText(const std::string &json)
 {
-	AuthJson::Value root;
-	if (!AuthJson::parse(json, root))
-		return json;
-	std::string out;
-	chatWalk(root, out);
-	return out;
+	return protocol::chatJsonToLegacy(json);
 }
 
 std::string sanitizeMotd(const std::string &text)
@@ -816,13 +757,39 @@ bool (*g_nativeItemWantsNbt)(int16_t id125) = nullptr;
 bool (*g_gzipCompress)(const uint8_t *in, std::size_t len, std::vector<uint8_t> &out) = nullptr;
 bool (*g_gzipDecompress)(const uint8_t *in, std::size_t len, std::vector<uint8_t> &out) = nullptr;
 
+bool skipSlotNbt189(Cursor &c, const uint8_t **nbtStartOut = nullptr,
+                    std::size_t *nbtLenOut = nullptr)
+{
+	if (c.left < 1)
+		return false;
+	const uint8_t *nbt = c.p;
+	std::size_t blobLen = 0;
+	if (nbt[0] != 0)
+	{
+		blobLen = skipNbt(nbt, c.left);
+		if (blobLen == 0)
+			return false;
+		c.skip(blobLen);
+	}
+	else
+	{
+		c.skip(1);
+	}
+	if (nbtStartOut != nullptr)
+		*nbtStartOut = nbt;
+	if (nbtLenOut != nullptr)
+		*nbtLenOut = blobLen;
+	return c.ok;
+}
+
+protocol::MappedItem mapItem189To125Pair(int16_t id189, int16_t damage189)
+{
+	return protocol::mapPreFlatteningItemToNative(id189, damage189, g_nativeItemExists);
+}
+
 int16_t mapItemId189To125(int16_t id189)
 {
-	if (id189 < 0)
-		return -1;
-	if (g_nativeItemExists != nullptr && !g_nativeItemExists(id189))
-		return -1; // not decodable natively: an empty slot is the safe form
-	return id189;
+	return mapItem189To125Pair(id189, 0).id;
 }
 
 bool convertSlot189To125(Cursor &c, Writer &w)
@@ -843,60 +810,33 @@ bool convertSlot189To125(Cursor &c, Writer &w)
 	if (!c.ok)
 		return false;
 
-	// Protocol 47 slot tail: a single 0x00 byte when the item carries no
-	// NBT, otherwise the uncompressed named compound itself -- there is no
-	// short length prefix on this side (the native form is the one that
-	// has one). Reading a length here consumes the compound's first bytes
-	// and desyncs every later slot of a WindowItems frame, so the packet
-	// gets dropped.
-	const uint8_t *nbt = c.p;
+	const uint8_t *nbt = nullptr;
 	std::size_t blobLen = 0;
-	if (c.left < 1)
-		return false;
-	if (nbt[0] != 0)
-	{
-		blobLen = skipNbt(nbt, c.left);
-		if (blobLen == 0)
-			return false; // malformed compound: drop the frame, stay in sync
-		c.skip(blobLen);
-	}
-	else
-	{
-		c.skip(1); // the 0x00 "no NBT" marker
-	}
-	if (!c.ok)
+	if (!skipSlotNbt189(c, &nbt, &blobLen))
 		return false;
 
-	const int16_t id125 = mapItemId189To125(id189);
-	if (id125 < 0)
+	const protocol::MappedItem mapped = mapItem189To125Pair(id189, damage);
+	if (mapped.id < 0)
 	{
 		w.i16(-1); // neutral marker: the slot must still land on the wire
 		return true;
 	}
 
-	w.i16(id125);
+	w.i16(mapped.id);
 	w.u8(count);
-	w.i16(damage);
-	// The native reader consumes the NBT field only for items it marks
-	// damageable or tag-sharing, so the native side must follow that rule
-	// or later slots in the same packet desync. The native payload is a
-	// short length plus the GZIP'd compound; the 1.8 one arrived
-	// uncompressed, so the zlib layer owns that step.
-	if (g_nativeItemWantsNbt == nullptr || g_nativeItemWantsNbt(id125))
+	w.i16(mapped.damage);
+	if (g_nativeItemWantsNbt == nullptr || g_nativeItemWantsNbt(mapped.id))
 	{
 		std::vector<uint8_t> gz;
 		if (blobLen > 0 && g_gzipCompress != nullptr && g_gzipCompress(nbt, blobLen, gz) &&
-		    gz.size() <= 32767) // the native length field is a short
+		    gz.size() <= 32767)
 		{
 			w.i16(static_cast<int16_t>(gz.size()));
 			w.raw(gz.data(), gz.size());
 		}
 		else
 		{
-			// No NBT to carry, or the zlib hook is absent (unit tests): the
-			// native "none" form. Better an item without its tag than a
-			// frame the reader cannot parse.
-			w.i16(-1); // the native reader throws on a zero length
+			w.i16(-1);
 		}
 	}
 	return true;
@@ -915,8 +855,6 @@ bool convertSlot125To189(Cursor &c, Writer &w)
 	const uint8_t count = c.u8();
 	const int16_t damage = c.i16();
 
-	// Native NBT is conditional on the item (same rule the native reader
-	// applies), but 1.8.9 always writes the tail.
 	int16_t nbtLen = -1;
 	const uint8_t *nbt = nullptr;
 	if (g_nativeItemWantsNbt == nullptr || g_nativeItemWantsNbt(id125))
@@ -935,19 +873,18 @@ bool convertSlot125To189(Cursor &c, Writer &w)
 	if (!c.ok)
 		return false;
 
-	w.i16(id125);
+	const protocol::MappedItem srv =
+	    protocol::mapNativeItemToPreFlattening(id125, damage, kTargetProtocol);
+	w.i16(srv.id);
 	w.u8(count);
-	w.i16(damage);
+	w.i16(srv.damage);
 	std::vector<uint8_t> raw;
 	if (nbtLen > 0 && g_gzipDecompress != nullptr && g_gzipDecompress(nbt, static_cast<std::size_t>(nbtLen), raw))
 	{
-		// Protocol 47 writes the compound itself; no length prefix.
 		w.raw(raw.data(), raw.size());
 	}
 	else
 	{
-		// The 1.8.9 "no NBT" marker is ONE 0x00 byte -- writing the native
-		// '-1' here (two bytes) would shift the rest of the frame.
 		w.u8(0);
 	}
 	return true;
@@ -978,36 +915,49 @@ bool convertChunkSections(uint16_t bitmask, const uint8_t *data, std::size_t len
 	if (len != expected)
 		return false;
 
-	// Decode ids into scratch; metadata packs straight to nibbles.
-	static uint16_t scratchIds[16][4096];
-	static uint8_t scratchMetas[16][2048];
-	for (int k = 0; k < presentCount; k++)
-	{
-		const uint8_t *blocks = data + static_cast<std::size_t>(k) * kBlockPlane;
-		for (int i = 0; i < 4096; i++)
-		{
-			const uint16_t v = static_cast<uint16_t>(
-			    blocks[i * 2] | (static_cast<uint16_t>(blocks[i * 2 + 1]) << 8));
-			scratchIds[k][i] = static_cast<uint16_t>(v >> 4);
-			const uint8_t meta = static_cast<uint8_t>(v & 0xF);
-			if (i & 1)
-				scratchMetas[k][i >> 1] |= static_cast<uint8_t>(meta << 4);
-			else
-				scratchMetas[k][i >> 1] = meta;
-		}
-	}
+	// Heap-allocated re-entrant scratch (zero .bss on consoles) storing
+	// metadata nibbles across present sections. Primary low bytes stream
+	// directly to `raw` on pass 1, and optional high nibbles (>255) write
+	// on pass 2 from a single 2 KiB Add nibble buffer.
+	std::vector<uint8_t> metaPlanes(static_cast<std::size_t>(presentCount) * kNibblePlane, 0);
+	bool sectionHasHigh[16] = {};
 
 	const std::size_t lightBase = static_cast<std::size_t>(presentCount) * kBlockPlane;
 	const std::size_t skyBase = lightBase + static_cast<std::size_t>(presentCount) * kNibblePlane;
 
-	// 1.2.5 (protocol 29) Packet51 payload, plane-major as well: id arrays,
-	// metadata arrays, block light, sky light, then the Add arrays.
 	Writer raw;
+	raw.b.reserve(static_cast<std::size_t>(presentCount) * (4096u + 6144u));
+
+	// Pass 1: primary LSB bytes + packed metadata nibbles + track >255 Add sections
 	for (int k = 0; k < presentCount; k++)
+	{
+		const uint8_t *blocks = data + static_cast<std::size_t>(k) * kBlockPlane;
+		uint8_t *metas = metaPlanes.data() + static_cast<std::size_t>(k) * kNibblePlane;
 		for (int i = 0; i < 4096; i++)
-			raw.u8(static_cast<uint8_t>(scratchIds[k][i] & 0xFF));
-	for (int k = 0; k < presentCount; k++)
-		raw.raw(scratchMetas[k], kNibblePlane);
+		{
+			const uint16_t v = static_cast<uint16_t>(
+			    blocks[i * 2] | (static_cast<uint16_t>(blocks[i * 2 + 1]) << 8));
+			const uint16_t srcId = static_cast<uint16_t>(v >> 4);
+			const uint8_t srcMeta = static_cast<uint8_t>(v & 0xF);
+			uint16_t dstId = srcId;
+			uint8_t dstMeta = srcMeta;
+			if (srcId < 256)
+			{
+				const protocol::MappedBlock mb = protocol::mapPreFlatteningBlock(srcId, srcMeta);
+				dstId = mb.id;
+				dstMeta = mb.meta;
+			}
+			raw.u8(static_cast<uint8_t>(dstId & 0xFF));
+			if (dstId > 255)
+				sectionHasHigh[k] = true;
+			if (i & 1)
+				metas[i >> 1] |= static_cast<uint8_t>((dstMeta & 0xF) << 4);
+			else
+				metas[i >> 1] = static_cast<uint8_t>(dstMeta & 0xF);
+		}
+	}
+
+	raw.raw(metaPlanes.data(), metaPlanes.size());
 	for (int k = 0; k < presentCount; k++)
 		raw.raw(data + lightBase + static_cast<std::size_t>(k) * kNibblePlane, kNibblePlane);
 	for (int k = 0; k < presentCount; k++)
@@ -1018,29 +968,30 @@ bool convertChunkSections(uint16_t bitmask, const uint8_t *data, std::size_t len
 			for (std::size_t i = 0; i < kNibblePlane; i++)
 				raw.u8(0xFF);
 	}
-	static uint8_t scratchAdd[2048];
+
+	std::vector<uint8_t> addNibbles(kNibblePlane, 0);
 	uint16_t add = 0;
 	for (int k = 0; k < presentCount; k++)
 	{
-		bool anyHigh = false;
-		for (int i = 0; i < 4096; i++)
-			if (scratchIds[k][i] > 255)
-			{
-				anyHigh = true;
-				break;
-			}
-		if (!anyHigh)
+		if (!sectionHasHigh[k])
 			continue;
 		add |= static_cast<uint16_t>(1u << present[k]);
+		const uint8_t *blocks = data + static_cast<std::size_t>(k) * kBlockPlane;
 		for (int i = 0; i < 4096; i++)
 		{
-			const uint8_t hi = static_cast<uint8_t>((scratchIds[k][i] >> 8) & 0xF);
+			const uint16_t v = static_cast<uint16_t>(
+			    blocks[i * 2] | (static_cast<uint16_t>(blocks[i * 2 + 1]) << 8));
+			const uint16_t srcId = static_cast<uint16_t>(v >> 4);
+			const uint8_t srcMeta = static_cast<uint8_t>(v & 0xF);
+			const uint16_t dstId =
+			    (srcId < 256) ? protocol::mapPreFlatteningBlock(srcId, srcMeta).id : srcId;
+			const uint8_t hi = static_cast<uint8_t>((dstId >> 8) & 0xF);
 			if (i & 1)
-				scratchAdd[i >> 1] |= static_cast<uint8_t>(hi << 4);
+				addNibbles[i >> 1] |= static_cast<uint8_t>(hi << 4);
 			else
-				scratchAdd[i >> 1] = hi;
+				addNibbles[i >> 1] = hi;
 		}
-		raw.raw(scratchAdd, 2048);
+		raw.raw(addNibbles.data(), kNibblePlane);
 	}
 	primaryOut = bitmask;
 	addOut = add;
@@ -1306,12 +1257,10 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 	{
 		// Native 1.2.5 Update Sign (Packet130): x(i32), y(SHORT), z(i32),
 		// 4 strings (u16 char count + UTF-16BE). 1.8.9 serverbound 0x12
-		// update_sign: location (packed position), 4 strings (VarInt byte
-		// count + UTF-8). Only the position encoding, the Y width and the
-		// string encoding differ; sign lines stay 15 characters in the
-		// native GUI.
-		int32_t x = 0, y = 0, z = 0;
-		decodePosition(c.i64(), x, y, z);
+		// update_sign: location (packed position), 4 strings (VarInt UTF-8).
+		const int32_t x = c.i32();
+		const int32_t y = c.i16();
+		const int32_t z = c.i32();
 		std::string lines[4];
 		for (int i = 0; i < 4; i++)
 		{
@@ -1335,6 +1284,7 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 		const int8_t windowId = c.i8();
 		if (!c.ok || c.left != 0)
 			return false;
+		s.openWindows.erase(static_cast<uint8_t>(windowId));
 		Writer w;
 		w.u8(static_cast<uint8_t>(windowId));
 		emit189(0x0D, w, framesOut);
@@ -1342,18 +1292,8 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 	}
 	case kNWindowClick:
 	{
-		// Native 1.2.5 Window Click (Packet102): windowId(BYTE),
-		// slot(SHORT), button(BYTE), action(SHORT), shift(BOOL), item(Slot).
-		// 1.8.9: windowId(BYTE), slot(SHORT), button(BYTE), action(SHORT),
-		// mode(BYTE), item(Slot). The action number stays a SHORT on protocol
-		// 47 (minecraft-data 1.8: window_click -> [u8, i16, i8, i16, i8, slot]);
-		// a varint collapses to one byte below 0x80 and shifts every byte that
-		// follows, so the server parses the item stack as the click mode and
-		// throws on the next frame. That is the "click an item and get
-		// disconnected" case: the local cursor stack is empty on the first
-		// click, so action 1 wrote one byte and the server read two.
 		const int8_t windowId = c.i8();
-		const int16_t slot = c.i16();
+		int16_t slot = c.i16();
 		const int8_t button = c.i8();
 		const int16_t action = c.i16();
 		const bool shift = c.u8() != 0;
@@ -1362,6 +1302,14 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 			return false;
 		if (!c.ok || c.left != 0)
 			return false;
+		// 1.8 Enchanting Table inserted a lapis lazuli slot at index 1;
+		// native slots >= 1 shift +1 on the serverbound wire.
+		const auto wit = s.openWindows.find(static_cast<uint8_t>(windowId));
+		if (wit != s.openWindows.end() &&
+		    wit->second == Session189::WindowKind189::Enchantment && slot >= 1)
+		{
+			slot = static_cast<int16_t>(slot + 1);
+		}
 		Writer w;
 		w.u8(static_cast<uint8_t>(windowId));
 		w.i16(slot);
@@ -1409,7 +1357,7 @@ bool translateServerbound(Session189 &s, uint8_t nativeId,
 			return false;
 		if (!c.ok || c.left != 0)
 			return false;
-		if (slot < 0 || slot > 39)
+		if (slot < 0 || slot > 44)
 			return true; // not a player-inventory index: drop, stay in sync
 		Writer w;
 		w.i16(slot);
@@ -1524,8 +1472,9 @@ const MetaMap kCreeperMaps[] = {{16, kMeta189Byte, 16, kMeta189Byte}, // fuse st
                                 {17, kMeta189Byte, 17, kMeta189Byte}}; // powered
 const MetaMap kEndermanMaps[] = {{16, kMeta189Short, 16, kMeta189Byte}, // carried block id
                                  {18, kMeta189Byte, 17, kMeta189Byte}}; // screaming
-const MetaMap kDragonMaps[] = {{16, kMeta189Int, 16, kMeta189Int},
-                               {16, kMeta189Float, 16, kMeta189Int}}; // boss health
+const MetaMap kDragonMaps[] = {{6, kMeta189Float, 16, kMeta189Int}, // 1.8 Living health -> boss bar
+                               {16, kMeta189Int, 16, kMeta189Int},
+                               {16, kMeta189Float, 16, kMeta189Int}};
 const MetaMap kBoatMaps[] = {{17, kMeta189Int, 17, kMeta189Int}, // time since hit
                              {18, kMeta189Int, 18, kMeta189Int}, // forward dir
                              {19, kMeta189Float, 19, kMeta189Int}}; // damage taken
@@ -1671,15 +1620,8 @@ bool convertEntityMetadata189To125(Cursor &c, EntityKind kind, Writer &w,
 			{
 				slotCount = c.u8();
 				slotDamage = c.i16();
-				const int16_t nbtLen = c.i16();
-				if (!c.ok || nbtLen < -1)
+				if (!skipSlotNbt189(c))
 					return false;
-				if (nbtLen > 0)
-				{
-					if (static_cast<std::size_t>(nbtLen) > c.left)
-						return false;
-					c.skip(static_cast<std::size_t>(nbtLen));
-				}
 			}
 			break;
 		case kMeta189Pos:
@@ -2184,6 +2126,7 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		s.dimension.store(dim, std::memory_order_release);
 		s.entityKinds.clear();
 		s.pendingObjects.clear();
+		s.openWindows.clear();
 		Writer w;
 		w.i32(eid); // native Packet1Login: the first int doubles as the entity id
 		w.str125(s.username, 16);
@@ -2194,6 +2137,20 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		w.u8(128); // world height
 		w.u8(maxPlayers);
 		pushNative(out, kNLogin, w);
+		{
+			Writer brand;
+			brand.str189("MC|Brand");
+			brand.str189("vanilla");
+			emit189(0x17, brand, out.replyFrames);
+
+			Writer settings;
+			settings.str189("en_US");
+			settings.i8(6);
+			settings.u8(0);
+			settings.u8(1);
+			settings.u8(0x7F);
+			emit189(0x15, settings, out.replyFrames);
+		}
 		return;
 	}
 	case kChat:
@@ -2271,11 +2228,12 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		// client rebuilds its world; drop our bookkeeping with it.
 		s.entityKinds.clear();
 		s.pendingObjects.clear();
+		s.openWindows.clear();
 		Writer w;
 		w.i32(dim);
 		w.u8(difficulty);
 		w.u8(mode == 1 ? 1 : 0);
-		w.i16(128); // world height
+		w.i16(256); // Heritage world height is 256
 		w.str125(level.empty() ? "default" : level, 16);
 		pushNative(out, kNRespawn, w);
 		return;
@@ -2373,11 +2331,12 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		if (id189 >= 0)
 		{
 			c.u8(); // count: not representable
-			damage = c.i16();
-			const int16_t nbtLen = c.i16();
-			if (nbtLen > 0)
-				c.skip(static_cast<std::size_t>(nbtLen));
-			id125 = mapItemId189To125(id189);
+			const int16_t dmg189 = c.i16();
+			if (!skipSlotNbt189(c))
+				return;
+			const protocol::MappedItem mapped = mapItem189To125Pair(id189, dmg189);
+			id125 = mapped.id;
+			damage = mapped.damage;
 		}
 		if (!c.ok)
 			return;
@@ -2464,7 +2423,7 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		if (plan.defer)
 		{
 			// Items and potions carry their payload in the follow-up
-			// metadata; park the position until it arrives.
+			// metadata; park the position + velocity until it arrives.
 			if (s.pendingObjects.size() >= 512)
 				s.pendingObjects.erase(s.pendingObjects.begin());
 			PendingObject pending;
@@ -2472,6 +2431,15 @@ void translateClientbound(Session189 &s, uint32_t id189,
 			pending.x = x;
 			pending.y = y;
 			pending.z = z;
+			if (data > 0)
+			{
+				pending.hasVel = true;
+				pending.vx = c.i16();
+				pending.vy = c.i16();
+				pending.vz = c.i16();
+				if (!c.ok)
+					return;
+			}
 			s.pendingObjects[eid] = pending;
 			s.entityKinds[eid] =
 			    plan.potion ? EntityKind::Potion : EntityKind::Item;
@@ -2725,14 +2693,15 @@ void translateClientbound(Session189 &s, uint32_t id189,
 			{
 				if (pending->second.item)
 				{
-					const int16_t id125 = mapItemId189To125(harvest.id189);
-					if (id125 >= 0)
+					const protocol::MappedItem mapped =
+					    mapItem189To125Pair(harvest.id189, harvest.damage);
+					if (mapped.id >= 0)
 					{
 						Writer spawn;
 						spawn.i32(eid);
-						spawn.i16(id125);
+						spawn.i16(mapped.id);
 						spawn.u8(harvest.count == 0 ? 1 : harvest.count);
-						spawn.i16(harvest.damage);
+						spawn.i16(mapped.damage);
 						spawn.i32(pending->second.x);
 						spawn.i32(pending->second.y);
 						spawn.i32(pending->second.z);
@@ -2744,10 +2713,6 @@ void translateClientbound(Session189 &s, uint32_t id189,
 				}
 				else
 				{
-					// The item damage is the potion type; it rides in the
-					// thrower field the native EntityPotion ctor consumes.
-					// The three speed shorts are read iff thrower > 0 and
-					// ignored by the potion branch of the handler.
 					const int32_t damage = harvest.damage;
 					Writer spawn;
 					spawn.i32(eid);
@@ -2758,11 +2723,20 @@ void translateClientbound(Session189 &s, uint32_t id189,
 					spawn.i32(damage);
 					if (damage > 0)
 					{
-						spawn.i16(0);
-						spawn.i16(0);
-						spawn.i16(0);
+						spawn.i16(pending->second.vx);
+						spawn.i16(pending->second.vy);
+						spawn.i16(pending->second.vz);
 					}
 					pushNative(out, kNVehicleSpawn, spawn);
+				}
+				if (pending->second.hasVel)
+				{
+					Writer vel;
+					vel.i32(eid);
+					vel.i16(pending->second.vx);
+					vel.i16(pending->second.vy);
+					vel.i16(pending->second.vz);
+					pushNative(out, kNEntityVelocity, vel);
 				}
 			}
 			s.pendingObjects.erase(pending);
@@ -2847,35 +2821,52 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		const uint8_t slots = c.u8();
 		if (!c.ok)
 			return;
-		// Only the six native container types map; the rest (villager,
-		// beacon, anvil, hopper, horse) are dropped. The native window
-		// handlers ignore ids they never opened, so the follow-up items
-		// and slot writes for a dropped window are ignored safely too.
+		if (type == "EntityHorse" || type == "minecraft:horse")
+		{
+			c.i32(); // entityId
+			if (!c.ok)
+				return;
+		}
 		int nativeType = -1;
+		Session189::WindowKind189 kind = Session189::WindowKind189::Other;
 		if (type == "minecraft:chest")
+		{
 			nativeType = 0;
+			kind = Session189::WindowKind189::Chest;
+		}
 		else if (type == "minecraft:crafting_table")
+		{
 			nativeType = 1;
+			kind = Session189::WindowKind189::Workbench;
+		}
 		else if (type == "minecraft:furnace")
+		{
 			nativeType = 2;
+			kind = Session189::WindowKind189::Furnace;
+		}
 		else if (type == "minecraft:dispenser" || type == "minecraft:dropper")
+		{
 			nativeType = 3;
+			kind = Session189::WindowKind189::Dispenser;
+		}
 		else if (type == "minecraft:enchanting_table")
+		{
 			nativeType = 4;
+			kind = Session189::WindowKind189::Enchantment;
+		}
 		else if (type == "minecraft:brewing_stand")
+		{
 			nativeType = 5;
+			kind = Session189::WindowKind189::Brewing;
+		}
 		if (nativeType < 0)
 		{
-			// RF-17: villager, anvil, beacon, hopper, horse. Nothing opens
-			// (the native handlers ignore window ids they never saw), but
-			// silence looks like a bug, so say so in chat. The key resolves
-			// through StringTranslate, which carries a fallback for builds
-			// whose language file predates it.
 			Writer m;
 			m.str125("container.notSupported", 119);
 			pushNative(out, kNChat, m);
 			return;
 		}
+		s.openWindows[windowId] = kind;
 		Writer w;
 		w.u8(windowId);
 		w.i8(static_cast<int8_t>(nativeType));
@@ -2889,6 +2880,7 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		const uint8_t windowId = c.u8();
 		if (!c.ok)
 			return;
+		s.openWindows.erase(windowId);
 		Writer w;
 		w.i8(static_cast<int8_t>(windowId));
 		pushNative(out, kNCloseWindow, w);
@@ -2897,10 +2889,22 @@ void translateClientbound(Session189 &s, uint32_t id189,
 	case kSetSlot:
 	{
 		const int8_t windowId = c.i8(); // -1 = the held cursor item
-		const int16_t slot = c.i16();
+		int16_t slot = c.i16();
 		Writer stack;
 		if (!convertSlot189To125(c, stack))
 			return;
+		if (windowId > 0)
+		{
+			const auto wit = s.openWindows.find(static_cast<uint8_t>(windowId));
+			if (wit != s.openWindows.end() &&
+			    wit->second == Session189::WindowKind189::Enchantment)
+			{
+				if (slot == 1)
+					return; // 1.8 lapis slot has no 1.2.5 counterpart
+				if (slot >= 2)
+					slot = static_cast<int16_t>(slot - 1);
+			}
+		}
 		Writer w;
 		w.i8(windowId);
 		w.i16(slot);
@@ -2914,16 +2918,26 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		const int16_t count = c.i16();
 		if (!c.ok || count < 0)
 			return;
-		Writer w;
-		w.i8(static_cast<int8_t>(windowId));
-		w.i16(count);
+		const auto wit = s.openWindows.find(windowId);
+		const bool isEnchant =
+		    wit != s.openWindows.end() &&
+		    wit->second == Session189::WindowKind189::Enchantment;
+		std::vector<std::vector<uint8_t>> convertedSlots;
+		convertedSlots.reserve(static_cast<std::size_t>(count));
 		for (int16_t i = 0; i < count; i++)
 		{
 			Writer stack;
 			if (!convertSlot189To125(c, stack))
 				return;
-			w.raw(stack.b);
+			if (isEnchant && i == 1)
+				continue; // skip 1.8 lapis slot
+			convertedSlots.push_back(std::move(stack.b));
 		}
+		Writer w;
+		w.i8(static_cast<int8_t>(windowId));
+		w.i16(static_cast<int16_t>(convertedSlots.size()));
+		for (const auto &sb : convertedSlots)
+			w.raw(sb);
 		pushNative(out, kNWindowItems, w);
 		return;
 	}
@@ -2975,10 +2989,28 @@ void translateClientbound(Session189 &s, uint32_t id189,
 	case kUpdateProgressBar:
 	{
 		const uint8_t windowId = c.u8();
-		const int16_t property = c.i16();
+		int16_t property = c.i16();
 		const int16_t value = c.i16();
 		if (!c.ok)
 			return;
+		const auto wit = s.openWindows.find(windowId);
+		if (wit != s.openWindows.end())
+		{
+			if (wit->second == Session189::WindowKind189::Furnace)
+			{
+				// 1.8 furnace: 0=burnTime, 1=maxBurn, 2=cookTime, 3=totalCook
+				// Native 1.2.5 furnace: 0=cookTime, 1=burnTime, 2=currentItemBurnTime
+				if (property == 0) property = 1;
+				else if (property == 1) property = 2;
+				else if (property == 2) property = 0;
+				else return;
+			}
+			else if (wit->second == Session189::WindowKind189::Enchantment &&
+			         property > 2)
+			{
+				return; // drop 1.8 enchant seed / hint properties
+			}
+		}
 		Writer w;
 		w.i8(static_cast<int8_t>(windowId));
 		w.i16(property);
@@ -3046,7 +3078,11 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		converted.add = add;
 		converted.raw = std::move(raw);
 		if (biome != nullptr)
-			converted.biome.assign(biome, biome + 256);
+		{
+			converted.biome.resize(256);
+			for (int i = 0; i < 256; i++)
+				converted.biome[static_cast<std::size_t>(i)] = protocol::mapBiomeTo125(biome[i]);
+		}
 		// The prechunk + mapchunk pair is emitted once, by the IO layer's
 		// appendDecoded; pushing a prechunk here as well would make the
 		// native client load the chunk twice.
@@ -3111,7 +3147,10 @@ void translateClientbound(Session189 &s, uint32_t id189,
 			if (!convertChunkSections(m.mask, c.p, payload, skylight, converted.primary,
 			                          converted.add, converted.raw))
 				return;
-			converted.biome.assign(c.p + payload, c.p + payload + 256);
+			converted.biome.resize(256);
+			for (int bi = 0; bi < 256; bi++)
+				converted.biome[static_cast<std::size_t>(bi)] =
+				    protocol::mapBiomeTo125(c.p[payload + static_cast<std::size_t>(bi)]);
 			out.chunks.push_back(std::move(converted));
 			c.p += need;
 			c.left -= need;
@@ -3124,8 +3163,6 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		const uint32_t count = c.varint();
 		if (!c.ok || count > 4096)
 			return;
-		// 1.8.9 record: 2-byte position + varint block state; native: a
-		// 4-byte record of position + packed (id<<4|meta).
 		std::vector<uint16_t> records;
 		records.reserve(static_cast<std::size_t>(count) * 2);
 		for (uint32_t i = 0; i < count; i++)
@@ -3134,8 +3171,13 @@ void translateClientbound(Session189 &s, uint32_t id189,
 			const uint32_t blockId = c.varint();
 			if (!c.ok)
 				return;
+			const uint16_t srcId = static_cast<uint16_t>((blockId >> 4) & 0xFFF);
+			const uint8_t srcMeta = static_cast<uint8_t>(blockId & 0xF);
+			const protocol::MappedBlock mb =
+			    (srcId < 256) ? protocol::mapPreFlatteningBlock(srcId, srcMeta)
+			                  : protocol::MappedBlock{srcId, srcMeta};
 			records.push_back(coord);
-			records.push_back(static_cast<uint16_t>(blockId & 0xFFF));
+			records.push_back(static_cast<uint16_t>(((mb.id & 0xFFF) << 4) | (mb.meta & 0xF)));
 		}
 		if (records.empty())
 			return;
@@ -3156,12 +3198,36 @@ void translateClientbound(Session189 &s, uint32_t id189,
 		const uint32_t blockId = c.varint();
 		if (!c.ok)
 			return;
+		const uint16_t srcId = static_cast<uint16_t>((blockId >> 4) & 0xFFF);
+		const uint8_t srcMeta = static_cast<uint8_t>(blockId & 0xF);
+		const protocol::MappedBlock mb =
+		    (srcId < 256) ? protocol::mapPreFlatteningBlock(srcId, srcMeta)
+		                  : protocol::MappedBlock{srcId, srcMeta};
+		if (mb.id >= 256)
+		{
+			// Packet53BlockChange only carries 8-bit block type! Emit a 1-entry
+			// Packet52MultiBlockChange whose data record carries full 12-bit ids.
+			const int32_t cx = x >> 4;
+			const int32_t cz = z >> 4;
+			const uint16_t coord = static_cast<uint16_t>(
+			    (((x & 0xF) << 12) | ((z & 0xF) << 8) | (y & 0xFF)));
+			const uint16_t data = static_cast<uint16_t>(((mb.id & 0xFFF) << 4) | (mb.meta & 0xF));
+			Writer w;
+			w.i32(cx);
+			w.i32(cz);
+			w.i16(1);
+			w.i32(4);
+			w.u16(coord);
+			w.u16(data);
+			pushNative(out, kNMultiBlock, w);
+			return;
+		}
 		Writer w;
 		w.i32(x);
 		w.u8(static_cast<uint8_t>(y));
 		w.i32(z);
-		w.u8(static_cast<uint8_t>((blockId >> 4) & 0xFF)); // block id
-		w.u8(static_cast<uint8_t>(blockId & 0xF));         // metadata
+		w.u8(static_cast<uint8_t>(mb.id & 0xFF));
+		w.u8(static_cast<uint8_t>(mb.meta & 0xF));
 		pushNative(out, kNBlockChange, w);
 		return;
 	}
@@ -3369,7 +3435,7 @@ void translateClientbound(Session189 &s, uint32_t id189,
 	{
 		const uint32_t action = c.varint();
 		const uint32_t count = c.varint();
-		if (!c.ok || count > 256)
+		if (!c.ok || count > 1024)
 			return;
 		for (uint32_t i = 0; i < count; i++)
 		{
@@ -3409,9 +3475,22 @@ void translateClientbound(Session189 &s, uint32_t id189,
 			case 1: // update gamemode: no native field
 				c.varint();
 				break;
-			case 2: // update latency: parsed and dropped (a re-add with no
-				c.varint(); // fresh name would dupe the native entry)
+			case 2: // update latency: NetClientHandler updates playerInfoMap[name] in-place
+			{
+				const int32_t ping = c.svarint();
+				const auto entry = s.playerNames.find(uuid);
+				if (entry != s.playerNames.end() && !entry->second.empty())
+				{
+					Writer w;
+					w.str125(entry->second, 16);
+					w.u8(1);
+					w.i16(static_cast<int16_t>(ping < 0
+					                               ? 0
+					                               : (ping > 32767 ? 32767 : ping)));
+					pushNative(out, kNPlayerList, w);
+				}
 				break;
+			}
 			case 3: // update display name: not representable
 				if (c.u8() != 0)
 					c.str189();
@@ -3456,6 +3535,28 @@ void translateClientbound(Session189 &s, uint32_t id189,
 	case kDisconnect:
 	{
 		pushKick(out, chatToText(c.str189()));
+		return;
+	}
+	case kPlaySetCompression:
+	{
+		s.compressionThreshold.store(c.svarint(), std::memory_order_release);
+		return;
+	}
+	case kResourcePackSend:
+	{
+		(void)c.str189(); // url
+		const std::string hash = c.str189();
+		if (!c.ok)
+			return;
+		// Acknowledge ACCEPTED (3) and LOADED (0) so vanilla/Bungee/Proxy
+		// servers requiring resource-pack handshake do not kick the client.
+		for (int32_t status : {3, 0})
+		{
+			Writer w;
+			w.str189(hash);
+			w.varint(status);
+			emit189(0x19, w, out.replyFrames);
+		}
 		return;
 	}
 	default:

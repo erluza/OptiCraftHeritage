@@ -27,6 +27,9 @@ private:
     LegacyOptionCheckbox *viewBobbingCheckbox;
     LegacyOptionCheckbox *cloudsCheckbox;
     LegacyOptionCheckbox *fogCheckbox;
+    // PS2 only: reversible Performance Mode and its 30 FPS cap unlock.
+    LegacyOptionCheckbox *performanceModeCheckbox;
+    LegacyOptionCheckbox *unlockFpsCheckbox;
     // Wii only: the EFB->XFB deflicker filter; null elsewhere.
     LegacyOptionCheckbox *deflickerCheckbox;
 };

@@ -98,6 +98,7 @@ void GuiSlotServer::drawSlot(int_t index, int_t x, int_t y, int_t, Tessellator *
     std::string host;
     std::string motd;
     std::string playerCount;
+    int_t displayProto = ProtocolVersions::kAutoVersion;
     long_t lag = -2;
     bool polled = false;
     bool shouldPoll = false;
@@ -107,6 +108,9 @@ void GuiSlotServer::drawSlot(int_t index, int_t x, int_t y, int_t, Tessellator *
         host = server->host;
         motd = server->motd;
         playerCount = server->playerCount;
+        displayProto = (server->version != ProtocolVersions::kAutoVersion)
+                           ? server->version
+                           : server->detectedVersion;
         lag = server->lag;
         polled = server->polled;
 #if defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
@@ -159,7 +163,12 @@ void GuiSlotServer::drawSlot(int_t index, int_t x, int_t y, int_t, Tessellator *
         serverUtils ? PLAYER_COUNT_RIGHT : PLAYER_COUNT_RIGHT_NO_BUTTONS;
 
     FontRenderer *font = parentGui->getFontRenderer();
-    parentGui->drawString(font, name, x + 2, y + 1, 0xffffff);
+    const std::string badge = "[" + ProtocolVersions::displayBadge(displayProto) + "]";
+    const int_t badgeWidth = font->getStringWidth(badge);
+    const std::string trimmedName = font->trimStringToWidth(name, 198 - badgeWidth);
+    parentGui->drawString(font, trimmedName, x + 2, y + 1, 0xffffff);
+    parentGui->drawString(font, badge, x + 201 - badgeWidth, y + 1,
+                          protocol::isBedrockProtocol(static_cast<int>(displayProto)) ? 0x55ffff : 0xa0d8ff);
     const std::string visibleMotd = font->trimStringToWidth(motd, INFO_ICON_X - 12);
     parentGui->drawString(font, visibleMotd, x + 2, y + 12, 0x808080);
     parentGui->drawString(font, playerCount, x + playerCountRight - font->getStringWidth(playerCount), y + 12, 0x808080);

@@ -384,6 +384,16 @@ else()
         "will be produced. Dolphin can still load bin/wii/OptiCraft.elf directly.")
 endif()
 
+if(EXISTS "${CMAKE_SOURCE_DIR}/resources/proto/proto.pak")
+    add_custom_command(TARGET OptiCraft POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${WII_APP_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/resources/proto/proto.pak" "${WII_APP_DIR}/proto.pak"
+        COMMENT "Packaging ${WII_APP_DIR}/proto.pak"
+        VERBATIM
+    )
+endif()
+
 # Staging data/ is a few thousand file copies, far slower than the link itself,
 # so it is a separate target instead of a POST_BUILD step. Run it once, and again
 # whenever the assets change:

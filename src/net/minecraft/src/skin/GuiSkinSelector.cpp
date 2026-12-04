@@ -1,6 +1,7 @@
 #include "GuiSkinSelector.h"
 #include "GuiLoadSkinsMenu.h"
 #include "GuiDownloadSkin.h"
+#include "GuiSkinGenderOptions.h"
 #include "SkinManager.h"
 #include "GuiButton.h"
 #include "Minecraft.h"
@@ -45,6 +46,7 @@ constexpr int_t BUTTON_ID_LOAD_SKINS = 11;
 constexpr int_t BUTTON_ID_DELETE_SKIN = 12;
 constexpr int_t BUTTON_ID_DOWNLOAD_SKIN = 13;
 constexpr int_t BUTTON_ID_POSE = 20;
+constexpr int_t BUTTON_ID_GENDER_OPTIONS = 21;
 
 const char *const poseNamesEn[3] = { "Walk", "Sneak", "Attack" };
 const char *const poseNamesEs[3] = { "Caminar", "Agacharse", "Atacar" };
@@ -69,6 +71,7 @@ GuiSkinSelector::GuiSkinSelector(GuiScreen *parent, bool isPlayer2)
     , walkSpeed(0.0f)
     , walkPos(0.0f)
     , attackSwing(0.0f)
+    , previewAgeTicks(0.0f)
     , previewModel(nullptr)
     , dialogLeft(0)
     , dialogTop(0)
@@ -87,6 +90,7 @@ GuiSkinSelector::GuiSkinSelector(GuiScreen *parent, bool isPlayer2)
     , buttonLoadSkins(nullptr)
     , buttonDownloadSkin(nullptr)
     , buttonDeleteSkin(nullptr)
+    , buttonGenderOptions(nullptr)
 #if PLATFORM_PS2
     , ps2ActionReleaseLatch(true)
     , stickNavLatched(false)
@@ -247,26 +251,26 @@ void GuiSkinSelector::initGui()
     const int_t btnH = isLowRes ? 16 : 18;
 
     std::string poseText = isEs ? (std::string("Pose: ") + poseNamesEs[currentPose]) : (std::string("Pose: ") + poseNamesEn[currentPose]);
-    buttonPose = new GuiButton(BUTTON_ID_POSE, 0, btnY, isLowRes ? 68 : 74, btnH, poseText);
+    buttonPose = new GuiButton(BUTTON_ID_POSE, 0, btnY, isLowRes ? 56 : 62, btnH, poseText);
 
     if (currentPackIndex == 1 && !SkinManager::getCustomSkins().empty())
     {
-        buttonDeleteSkin = new GuiButton(BUTTON_ID_DELETE_SKIN, 0, btnY, isLowRes ? 58 : 64, btnH, isEs ? "Eliminar" : "Delete");
+        buttonDeleteSkin = new GuiButton(BUTTON_ID_DELETE_SKIN, 0, btnY, isLowRes ? 48 : 54, btnH, isEs ? "Elimin." : "Delete");
     }
     else
     {
         buttonDeleteSkin = nullptr;
     }
 
-    buttonDownloadSkin = new GuiButton(BUTTON_ID_DOWNLOAD_SKIN, 0, btnY, isLowRes ? 68 : 74, btnH, isEs ? "Descargar" : "Download");
-    buttonLoadSkins = new GuiButton(BUTTON_ID_LOAD_SKINS, 0, btnY, isLowRes ? 68 : 74, btnH, isEs ? "Cargar USB" : "Load USB");
+    buttonDownloadSkin = new GuiButton(BUTTON_ID_DOWNLOAD_SKIN, 0, btnY, isLowRes ? 56 : 62, btnH, isEs ? "Descarg." : "Download");
+    buttonLoadSkins = new GuiButton(BUTTON_ID_LOAD_SKINS, 0, btnY, isLowRes ? 56 : 62, btnH, isEs ? "Cargar" : "Load USB");
 
     if (!isPlayer2Skin)
     {
 #if defined(CTR_PLATFORM)
         buttonPlayer2Skin = nullptr;
 #else
-        buttonPlayer2Skin = new GuiButton(BUTTON_ID_PLAYER2, 0, btnY, isLowRes ? 58 : 64, btnH, isEs ? "Skin P2" : "P2 Skin");
+        buttonPlayer2Skin = new GuiButton(BUTTON_ID_PLAYER2, 0, btnY, isLowRes ? 46 : 52, btnH, isEs ? "Skin P2" : "P2 Skin");
 #endif
     }
     else
@@ -274,9 +278,12 @@ void GuiSkinSelector::initGui()
         buttonPlayer2Skin = nullptr;
     }
 
+    buttonGenderOptions = new GuiButton(BUTTON_ID_GENDER_OPTIONS, 0, btnY, isLowRes ? 54 : 60, btnH, isEs ? "Opciones" : "Gender");
+
     // Lay out bottom row buttons centered
     std::vector<GuiButton*> rowButtons;
     rowButtons.push_back(buttonPose);
+    rowButtons.push_back(buttonGenderOptions);
     if (buttonDeleteSkin != nullptr) rowButtons.push_back(buttonDeleteSkin);
     rowButtons.push_back(buttonDownloadSkin);
     rowButtons.push_back(buttonLoadSkins);
@@ -438,6 +445,16 @@ void GuiSkinSelector::handleSpecializedMenuInput()
         return;
     }
 
+    // Start: Open skin gender / model options
+    if ((pressed & PS2_PAD_START) != 0)
+    {
+        if (mc != nullptr && mc->sndManager != nullptr)
+            mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
+        const SkinEntry *centerSkin = SkinManager::getSkin(currentPackIndex, currentSkinIndex);
+        mc->displayGuiScreen(new GuiSkinGenderOptions(this, isPlayer2Skin, centerSkin != nullptr ? centerSkin->id : ""));
+        return;
+    }
+
     // L2 / R2: Switch between skin packs (tabs)
     if ((pressed & (PS2_PAD_L2 | PS2_PAD_R2)) != 0)
     {
@@ -569,6 +586,17 @@ void GuiSkinSelector::updateScreen()
     {
         attackSwing = 0.0f;
     }
+
+    previewAgeTicks += 1.0f;
+    if (mc != nullptr && mc->gameSettings != nullptr)
+    {
+        const PlayerGenderConfig &cfg = isPlayer2Skin ? mc->gameSettings->genderConfigP2 : mc->gameSettings->genderConfigP1;
+        previewLeftPhys.tickPreview(cfg, 0.0f, walkPos, walkSpeed, attackSwing, currentPose == 1, false);
+        if (cfg.uniboob)
+            previewRightPhys = previewLeftPhys;
+        else
+            previewRightPhys.tickPreview(cfg, 0.0f, walkPos, walkSpeed, attackSwing, currentPose == 1, true);
+    }
 }
 
 void GuiSkinSelector::keyTyped(char_t c, int_t key)
@@ -612,6 +640,13 @@ void GuiSkinSelector::keyTyped(char_t c, int_t key)
     if (key == lwjgl::Keyboard::KEY_DELETE)
     {
         deleteCurrentCustomSkin();
+        return;
+    }
+
+    if (key == lwjgl::Keyboard::KEY_O || key == lwjgl::Keyboard::KEY_G)
+    {
+        const SkinEntry *centerSkin = SkinManager::getSkin(currentPackIndex, currentSkinIndex);
+        mc->displayGuiScreen(new GuiSkinGenderOptions(this, isPlayer2Skin, centerSkin != nullptr ? centerSkin->id : ""));
         return;
     }
 
@@ -846,6 +881,13 @@ void GuiSkinSelector::actionPerformed(GuiButton *button)
     else if (button->id == BUTTON_ID_DELETE_SKIN)
     {
         deleteCurrentCustomSkin();
+    }
+    else if (button->id == BUTTON_ID_GENDER_OPTIONS)
+    {
+        if (mc != nullptr && mc->sndManager != nullptr)
+            mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
+        const SkinEntry *centerSkin = SkinManager::getSkin(currentPackIndex, currentSkinIndex);
+        mc->displayGuiScreen(new GuiSkinGenderOptions(this, isPlayer2Skin, centerSkin != nullptr ? centerSkin->id : ""));
     }
 }
 
@@ -1129,17 +1171,28 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
                 renderRotate(-135.0f, 0.0f, 1.0f, 0.0f);
 
                 const bool isCenter = (k == 3);
+                previewModel->isChild = false;
+                if (isCenter && mc != nullptr && mc->gameSettings != nullptr)
+                {
+                    const PlayerGenderConfig &gCfg = isPlayer2Skin ? mc->gameSettings->genderConfigP2 : mc->gameSettings->genderConfigP1;
+                    previewModel->setGenderFromConfig(&gCfg, &previewLeftPhys, &previewRightPhys, partialTick, false, false);
+                }
+                else
+                {
+                    previewModel->clearGenderParams();
+                }
+
                 if (isCenter && currentPose == 1) // Sneak
                 {
                     previewModel->isSneak = true;
                     previewModel->onGround = -9999.0f;
-                    previewModel->render(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0625f);
+                    previewModel->render(0.0f, 0.0f, previewAgeTicks + partialTick, 0.0f, 0.0f, 0.0625f);
                 }
                 else if (isCenter && currentPose == 2) // Attack
                 {
                     previewModel->isSneak = false;
                     previewModel->onGround = attackSwing;
-                    previewModel->render(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0625f);
+                    previewModel->render(0.0f, 0.0f, previewAgeTicks + partialTick, 0.0f, 0.0f, 0.0625f);
                 }
                 else // Walk / Idle
                 {
@@ -1147,8 +1200,9 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
                     previewModel->onGround = -9999.0f;
                     float s = isCenter ? walkSpeed : walkSpeed * 0.5f;
                     float p = isCenter ? walkPos : walkPos * 0.5f;
-                    previewModel->render(p, s, 0.0f, 0.0f, 0.0f, 0.0625f);
+                    previewModel->render(p, s, previewAgeTicks + partialTick, 0.0f, 0.0f, 0.0625f);
                 }
+                previewModel->clearGenderParams();
 
                 RenderHelper::disableStandardItemLighting();
                 renderPopMatrix();
@@ -1216,9 +1270,9 @@ void GuiSkinSelector::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick
     const std::string buttons[] = {"Cross", "Circle", "Square", "Triangle", "Select"};
     const std::string actions[] = {uiText("Select"), uiText("Back"), "Pose", uiText("Load"), "P1/P2"};
     drawControlHintRow(mc, width, footerY - 14, buttons, actions, 5);
-    const std::string navigation[] = {"L1/R1", "L2/R2"};
-    const std::string navigationActions[] = {uiText("Skin"), uiText("Tab")};
-    drawControlHintRow(mc, width, footerY, navigation, navigationActions, 2);
+    const std::string navigation[] = {"L1/R1", "L2/R2", "Start"};
+    const std::string navigationActions[] = {uiText("Skin"), uiText("Tab"), isEs ? "Opciones" : "Options"};
+    drawControlHintRow(mc, width, footerY, navigation, navigationActions, 3);
 #elif PLATFORM_WII
     const std::string buttons[] = {"A", "B", "1", "2"};
     const std::string actions[] = {uiText("Select"), uiText("Back"), "Pose", uiText("Tab")};

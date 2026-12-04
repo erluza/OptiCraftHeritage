@@ -126,11 +126,14 @@ EncryptionAdapter_189::~EncryptionAdapter_189()
 
 bool EncryptionAdapter_189::setupEncryption(const uint8_t *payload, std::size_t len)
 {
-	// Parse: serverId(String), publicKeyLen(VarInt), publicKey(byte[]),
-	// verifyTokenLen(VarInt), verifyToken(byte[]).
+	return setupEncryption(payload, len, false);
+}
+
+bool EncryptionAdapter_189::setupEncryption(const uint8_t *payload, std::size_t len,
+                                            bool shortLengths)
+{
 	std::size_t off = 0;
 
-	// serverId: VarInt length + UTF-8 bytes.
 	if (off >= len)
 		return false;
 	uint32_t serverIdLen = 0;
@@ -150,41 +153,52 @@ bool EncryptionAdapter_189::setupEncryption(const uint8_t *payload, std::size_t 
 	const uint8_t *serverId = payload + off;
 	off += serverIdLen;
 
-	// publicKeyLen: VarInt.
+	auto readLen = [&](uint32_t &outLen) -> bool {
+		if (shortLengths)
+		{
+			if (off + 2 > len)
+				return false;
+			outLen = static_cast<uint32_t>((static_cast<uint16_t>(payload[off]) << 8) |
+			                               payload[off + 1]);
+			off += 2;
+			return true;
+		}
+		outLen = 0;
+		uint32_t sh = 0;
+		for (int i = 0; i < 5; ++i)
+		{
+			if (off >= len)
+				return false;
+			uint8_t b = payload[off++];
+			outLen |= static_cast<uint32_t>(b & 0x7F) << sh;
+			if (!(b & 0x80))
+				return true;
+			sh += 7;
+		}
+		return false;
+	};
+
 	uint32_t publicKeyLen = 0;
-	shift = 0;
-	for (int i = 0; i < 5; ++i)
-	{
-		if (off >= len)
-			return false;
-		uint8_t b = payload[off++];
-		publicKeyLen |= static_cast<uint32_t>(b & 0x7F) << shift;
-		if (!(b & 0x80))
-			break;
-		shift += 7;
-	}
-	if (off + publicKeyLen > len)
+	if (!readLen(publicKeyLen) || off + publicKeyLen > len)
 		return false;
 	const uint8_t *publicKeyDer = payload + off;
 	off += publicKeyLen;
 
-	// verifyTokenLen: VarInt.
 	uint32_t verifyTokenLen = 0;
-	shift = 0;
-	for (int i = 0; i < 5; ++i)
-	{
-		if (off >= len)
-			return false;
-		uint8_t b = payload[off++];
-		verifyTokenLen |= static_cast<uint32_t>(b & 0x7F) << shift;
-		if (!(b & 0x80))
-			break;
-		shift += 7;
-	}
-	if (off + verifyTokenLen > len)
+	if (!readLen(verifyTokenLen) || off + verifyTokenLen > len)
 		return false;
 	const uint8_t *verifyToken = payload + off;
 	off += verifyTokenLen;
+
+	return setupEncryptionRaw(serverId, serverIdLen, publicKeyDer, publicKeyLen,
+	                          verifyToken, verifyTokenLen, shortLengths);
+}
+
+bool EncryptionAdapter_189::setupEncryptionRaw(const uint8_t *serverId, std::size_t serverIdLen,
+                                               const uint8_t *publicKeyDer, std::size_t publicKeyLen,
+                                               const uint8_t *verifyToken, std::size_t verifyTokenLen,
+                                               bool shortLengths)
+{
 
 	// Parse the server's RSA public key from DER SubjectPublicKeyInfo
 	// (the context itself is initialized once, by the Impl constructor).
@@ -271,14 +285,21 @@ bool EncryptionAdapter_189::setupEncryption(const uint8_t *payload, std::size_t 
 		return false;
 	}
 
-	// Build the Encryption Response payload.
 	std::vector<uint8_t> resp;
-	writeVarint(resp, static_cast<uint32_t>(encryptedSharedSecret.size()));
-	resp.insert(resp.end(), encryptedSharedSecret.begin(),
-	            encryptedSharedSecret.end());
-	writeVarint(resp, static_cast<uint32_t>(encryptedVerifyToken.size()));
-	resp.insert(resp.end(), encryptedVerifyToken.begin(),
-	            encryptedVerifyToken.end());
+	auto emitField = [&](const std::vector<uint8_t> &blob) {
+		if (shortLengths)
+		{
+			resp.push_back(static_cast<uint8_t>((blob.size() >> 8) & 0xFF));
+			resp.push_back(static_cast<uint8_t>(blob.size() & 0xFF));
+		}
+		else
+		{
+			writeVarint(resp, static_cast<uint32_t>(blob.size()));
+		}
+		resp.insert(resp.end(), blob.begin(), blob.end());
+	};
+	emitField(encryptedSharedSecret);
+	emitField(encryptedVerifyToken);
 	encryptionResponse_ = std::move(resp);
 
 	// Install AES-128-CFB8 with key = IV = shared secret (the contexts
@@ -341,7 +362,30 @@ bool EncryptionAdapter_189::computeSessionHash(const uint8_t *serverId,
 	mbedtls_sha1_finish(&sha, hash);
 	mbedtls_sha1_free(&sha);
 
-	sessionHash_ = hexEncode(hash, sizeof(hash));
+	// Format as Java's `new BigInteger(digest).toString(16)`: signed 160-bit
+	// two's complement without leading zeroes (with '-' prefix if negative).
+	const bool negative = (hash[0] & 0x80u) != 0;
+	if (negative)
+	{
+		uint16_t carry = 1;
+		for (int i = 19; i >= 0; --i)
+		{
+			const uint16_t v = static_cast<uint16_t>(static_cast<uint8_t>(~hash[i])) + carry;
+			hash[i] = static_cast<uint8_t>(v & 0xFFu);
+			carry = v >> 8;
+		}
+	}
+	const std::string raw = hexEncode(hash, sizeof(hash));
+	const std::size_t firstNonZero = raw.find_first_not_of('0');
+	if (firstNonZero == std::string::npos)
+	{
+		sessionHash_ = "0";
+	}
+	else
+	{
+		const std::string trimmed = raw.substr(firstNonZero);
+		sessionHash_ = negative ? ("-" + trimmed) : trimmed;
+	}
 	return true;
 }
 

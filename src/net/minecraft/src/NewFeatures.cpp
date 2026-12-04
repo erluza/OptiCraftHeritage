@@ -28,9 +28,16 @@
 #include "NewFeatureBedItem.h"
 #include "NewFeatureBlock.h"
 #include "NewFeatureCutout.h"
+#include "NewFeatureButton.h"
+#include "NewFeatureFence.h"
 #include "NewFeatureGlass.h"
+#include "NewFeaturePlant.h"
+#include "NewFeaturePressurePlate.h"
+#include "NewFeatureTrapDoor.h"
 #include "NewFeatureSign.h"
 #include "NewFeatureSignItem.h"
+#include "NewFeatureSlab.h"
+#include "NewFeatureSlabItem.h"
 #include "NewFeatureStairDisplay.h"
 #include "NewFeatureStairDisplayItem.h"
 #include "NewFeatureStairs.h"
@@ -223,6 +230,39 @@ void registerBlocks()
     s_xrayTableBuilt = false;
     s_blocks.reserve(kNewFeatureDefCount);
 
+    auto assignNetherPointer = [](const char *key, Block *block) {
+        if (key == nullptr || block == nullptr)
+            return;
+        if (std::strcmp(key, "crimson_nylium") == 0) Block::crimsonNylium = block;
+        else if (std::strcmp(key, "warped_nylium") == 0) Block::warpedNylium = block;
+        else if (std::strcmp(key, "crimson_fungus") == 0) Block::crimsonFungus = block;
+        else if (std::strcmp(key, "warped_fungus") == 0) Block::warpedFungus = block;
+        else if (std::strcmp(key, "crimson_roots") == 0) Block::crimsonRoots = block;
+        else if (std::strcmp(key, "warped_roots") == 0) Block::warpedRoots = block;
+        else if (std::strcmp(key, "nether_sprouts") == 0) Block::netherSprouts = block;
+        else if (std::strcmp(key, "weeping_vines") == 0) Block::weepingVines = block;
+        else if (std::strcmp(key, "twisting_vines") == 0) Block::twistingVines = block;
+        else if (std::strcmp(key, "magma_block") == 0) Block::magmaBlock = block;
+        else if (std::strcmp(key, "crying_obsidian") == 0) Block::cryingObsidian = block;
+        else if (std::strcmp(key, "soul_fire") == 0) Block::soulFire = block;
+        else if (std::strcmp(key, "soul_torch") == 0) Block::soulTorch = block;
+        else if (std::strcmp(key, "soul_lantern") == 0) Block::soulLantern = block;
+        else if (std::strcmp(key, "respawn_anchor") == 0) Block::respawnAnchor = block;
+        else if (std::strcmp(key, "soul_soil") == 0) Block::soulSoil = block;
+        else if (std::strcmp(key, "blackstone") == 0) Block::blackstone = block;
+        else if (std::strcmp(key, "polished_blackstone") == 0) Block::polishedBlackstone = block;
+        else if (std::strcmp(key, "basalt") == 0) Block::basalt = block;
+        else if (std::strcmp(key, "crimson_stem") == 0) Block::crimsonStem = block;
+        else if (std::strcmp(key, "warped_stem") == 0) Block::warpedStem = block;
+        else if (std::strcmp(key, "nether_wart_block") == 0) Block::netherWartBlock = block;
+        else if (std::strcmp(key, "warped_wart_block") == 0) Block::warpedWartBlock = block;
+        else if (std::strcmp(key, "shroomlight") == 0) Block::shroomlight = block;
+        else if (std::strcmp(key, "nether_gold_ore") == 0) Block::netherGoldOre = block;
+        else if (std::strcmp(key, "nether_quartz_ore") == 0) Block::netherQuartzOre = block;
+        else if (std::strcmp(key, "bone_block") == 0) Block::boneBlock = block;
+        else if (std::strcmp(key, "gilded_blackstone") == 0) Block::gildedBlackstone = block;
+    };
+
     // Four display blocks own the stair inventory icons. They deliberately do
     // not enter s_blocks: the creative page adds their item stacks with the
     // per-stair damage instead of the generic block item. Block::setBlockName
@@ -239,17 +279,23 @@ void registerBlocks()
         Material *mat = def.material == 1 ? Material::leaves
                       : def.material == 2 ? Material::glass
                       : def.material == 3 ? Material::wood
+                      : def.material == 4 ? Material::plants
+                      : def.material == 5 ? Material::vine
                       : Material::rock;
         StepSound *sound = def.material == 1 ? Block::soundGrassFootstep
                           : def.material == 2 ? Block::soundGlassFootstep
                           : def.material == 3 ? Block::soundWoodFootstep
+                          : def.material == 4 ? Block::soundGrassFootstep
+                          : def.material == 5 ? Block::soundGrassFootstep
                           : Block::soundStoneFootstep;
         const char *atlas = def.textureSet == 3 ? "/newfeatures2.png" : "/newfeatures.png";
         if (def.kind == 1)
         {
-            s_blocks.push_back(new NewFeatureCutout(def.id, def.tile, mat, def.key,
-                                                    def.hardness, def.resistance,
-                                                    sound, def.light, atlas));
+            Block *block = new NewFeatureCutout(def.id, def.tile, mat, def.key,
+                                                def.hardness, def.resistance,
+                                                sound, def.light, atlas);
+            s_blocks.push_back(block);
+            assignNetherPointer(def.key, block);
         }
         else if (def.kind == 2)
         {
@@ -282,6 +328,42 @@ void registerBlocks()
                                                     def.key, def.hardness, def.resistance,
                                                     def.itemId, def.variant));
         }
+        else if (def.kind == 8)
+        {
+            Block *block = new NewFeaturePlant(def.id, def.tile, mat, def.key,
+                                               def.hardness, def.resistance, def.light,
+                                               atlas, def.variant);
+            s_blocks.push_back(block);
+            assignNetherPointer(def.key, block);
+        }
+        else if (def.kind == 9 || def.kind == 10)
+        {
+            const int_t singleId = def.kind == 9 ? def.id : def.variant;
+            const int_t doubleId = def.kind == 9 ? def.itemId : def.id;
+            s_blocks.push_back(new NewFeatureSlab(def.id, def.tile, def.topTile, def.bottomTile,
+                                                  def.key, def.hardness, def.resistance, sound,
+                                                  atlas, def.kind == 10, singleId, doubleId));
+        }
+        else if (def.kind == 11)
+        {
+            s_blocks.push_back(new NewFeatureFence(def.id, def.tile, mat, def.key,
+                                                   def.hardness, def.resistance, atlas));
+        }
+        else if (def.kind == 12)
+        {
+            s_blocks.push_back(new NewFeatureTrapDoor(def.id, def.tile, mat, def.key,
+                                                      def.hardness, def.resistance, atlas));
+        }
+        else if (def.kind == 13)
+        {
+            s_blocks.push_back(new NewFeatureButton(def.id, def.tile, def.key,
+                                                    def.hardness, def.resistance, atlas));
+        }
+        else if (def.kind == 14)
+        {
+            s_blocks.push_back(new NewFeaturePressurePlate(def.id, def.tile, def.key,
+                                                           def.hardness, def.resistance, atlas));
+        }
         else if (std::strcmp(def.key, "copper_ore") == 0)
         {
             // Copper is the one New Feature ore that already exists in the
@@ -303,6 +385,7 @@ void registerBlocks()
                 Block::ancientDebris = block;
             else if (std::strcmp(def.key, "netherite_block") == 0)
                 Block::netheriteBlock = block;
+            assignNetherPointer(def.key, block);
         }
     }
 
@@ -349,8 +432,29 @@ void registerItems()
     for (int i = 0; i < kNewFeatureDefCount; ++i)
     {
         const NewFeatureDef &def = kNewFeatureDefs[i];
-        if (def.textureSet == 3 && def.kind <= 3)
+        if (def.textureSet != 3)
+            continue;
+        if (def.kind <= 3)
+        {
             new ItemBlock(def.id - 256);
+        }
+        else if (def.kind == 8)
+        {
+            ItemBlock *item = new ItemBlock(def.id - 256);
+            if (def.itemIcon >= 0)
+            {
+                item->setIconIndex(def.itemIcon);
+                item->setTextureFile("/newfeatures_items.png");
+            }
+        }
+        else if (def.kind == 9)
+        {
+            new NewFeatureSlabItem(def.id - 256, def.id, def.itemId);
+        }
+        else if (def.kind == 11 || def.kind == 12 || def.kind == 13 || def.kind == 14)
+        {
+            new ItemBlock(def.id - 256);
+        }
     }
 
     // Main copper/netherite items. The internal ids are above the bed/sign
@@ -659,7 +763,9 @@ const NewFeatureDef *findDef(int blockId)
 bool isPlainFeatureBlock(int blockId)
 {
     const NewFeatureDef *def = findDef(blockId);
-    return def != nullptr && def->kind <= 3;
+    return def != nullptr && (def->kind <= 3 || def->kind == 8 || def->kind == 9 ||
+                              def->kind == 11 || def->kind == 12 ||
+                              def->kind == 13 || def->kind == 14);
 }
 
 bool isXrayBlock(int blockId)

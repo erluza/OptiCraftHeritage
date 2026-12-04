@@ -65,6 +65,9 @@
 #include "InventoryPlayer.h"
 #include "WorldChunkManager.h"
 #include "BiomeGenBase.h"
+#include "BiomeGenNether.h"
+#include "NewFeatures.h"
+#include "java/System.h"
 #include "EntitySmokeFX.h"
 #include "EntityRainFX.h"
 #include "Tessellator.h"
@@ -332,6 +335,8 @@ EntityRenderer::EntityRenderer(Minecraft* minecraft)
     fogColorRed = 0.0f;
     fogColorGreen = 0.0f;
     fogColorBlue = 0.0f;
+    netherAmbientCooldown = 0;
+    nextNetherAmbientSound = 0;
     fogColor2 = 0.0f;
     fogColor1 = 0.0f;
     fovModifierHand[0] = 1.0f;
@@ -2890,9 +2895,72 @@ void EntityRenderer::updateFogColor(float partialTicks)
     const float skyB = (float)skyColor->zCoord;
 
     Vec3D *fogColor = world->getFogColor(partialTicks);
+    const float previousFogRed = fogColorRed;
+    const float previousFogGreen = fogColorGreen;
+    const float previousFogBlue = fogColorBlue;
     fogColorRed = (float)fogColor->xCoord;
     fogColorGreen = (float)fogColor->yCoord;
     fogColorBlue = (float)fogColor->zCoord;
+
+    // New Features Nether: per-biome fog. The previous frame is blended in so
+    // crossing a biome boundary does not snap the whole frame colour.
+    if (world->worldProvider != nullptr && world->worldProvider->isHellWorld &&
+        NewFeatures::enabledForWorld(world) && mc->renderViewEntity != nullptr)
+    {
+        const int_t biomeX = MathHelper::floor_double(mc->renderViewEntity->posX);
+        const int_t biomeZ = MathHelper::floor_double(mc->renderViewEntity->posZ);
+        BiomeGenBase *biome = world->getBiomeGenForCoords(biomeX, biomeZ);
+        if (biome != nullptr && biome->netherFogColor != 0)
+        {
+            const float targetR = (float)((biome->netherFogColor >> 16) & 0xff) / 255.0f;
+            const float targetG = (float)((biome->netherFogColor >> 8) & 0xff) / 255.0f;
+            const float targetB = (float)(biome->netherFogColor & 0xff) / 255.0f;
+            fogColorRed = previousFogRed * 0.82f + targetR * 0.18f;
+            fogColorGreen = previousFogGreen * 0.82f + targetG * 0.18f;
+            fogColorBlue = previousFogBlue * 0.82f + targetB * 0.18f;
+        }
+
+        if (biome != nullptr && biome->ambientParticle != 0 && netherAmbientCooldown-- <= 0)
+        {
+            const double px = mc->renderViewEntity->posX;
+            const double py = mc->renderViewEntity->posY;
+            const double pz = mc->renderViewEntity->posZ;
+            const char *particle = "smoke";
+            if (biome->ambientParticle == static_cast<int_t>(NetherAmbientParticle::CrimsonSpore))
+                particle = "reddust";
+            else if (biome->ambientParticle == static_cast<int_t>(NetherAmbientParticle::WarpedSpore))
+                particle = "portal";
+
+            const int count = 1 + (random.nextInt(100) < 30 ? 1 : 0);
+            for (int i = 0; i < count; ++i)
+            {
+                world->spawnParticle(particle,
+                                     px + random.nextFloat() * 16.0f - 8.0f,
+                                     py + random.nextFloat() * 8.0f - 3.0f,
+                                     pz + random.nextFloat() * 16.0f - 8.0f,
+                                     0.0, -0.01, 0.0);
+            }
+            netherAmbientCooldown = 18 + random.nextInt(22);
+        }
+
+        // Reuse the existing Nether audio bank for rare biome ambience. The
+        // 26.3 client jar does not ship its .ogg files, so this keeps the
+        // console download self-contained instead of adding dead assets.
+        const long_t now = System::currentTimeMillis();
+        if (now >= nextNetherAmbientSound && mc->gameSettings->soundVolume > 0.0f)
+        {
+            const char *sound = "ambient.cave.cave";
+            float volume = 0.18f;
+            if (biome->biomeID == 27) { sound = "random.fizz"; volume = 0.12f; }
+            else if (biome->biomeID == 25) { sound = "mob.zombiepig.zpig"; volume = 0.12f; }
+            else if (biome->biomeID == 26) { sound = "mob.endermen.idle"; volume = 0.10f; }
+            else if (biome->biomeID == 24) { sound = "ambient.cave.cave"; volume = 0.12f; }
+            world->playSoundEffect(mc->renderViewEntity->posX, mc->renderViewEntity->posY,
+                                   mc->renderViewEntity->posZ, sound, volume,
+                                   0.75f + random.nextFloat() * 0.25f);
+            nextNetherAmbientSound = now + 30000L + static_cast<long_t>(random.nextInt(60000));
+        }
+    }
 
     if (mc->gameSettings->renderDistance < 2)
     {

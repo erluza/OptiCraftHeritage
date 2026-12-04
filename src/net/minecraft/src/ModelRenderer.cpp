@@ -129,6 +129,14 @@ ModelRenderer* ModelRenderer::addBox(const std::string& name, float x, float y, 
     return this;
 }
 
+ModelRenderer* ModelRenderer::addCustomUVBox(float x, float y, float z, int_t sizeX, int_t sizeY, int_t sizeZ,
+                                             float scale, const CustomBoxFaceUV faceUVs[5], bool skipBackFace)
+{
+    invalidateCompiledGeometry();
+    cubeList.push_back(new ModelBox(this, x, y, z, sizeX, sizeY, sizeZ, scale, faceUVs, skipBackFace));
+    return this;
+}
+
 void ModelRenderer::addChild(ModelRenderer* child)
 {
     if (child != nullptr)

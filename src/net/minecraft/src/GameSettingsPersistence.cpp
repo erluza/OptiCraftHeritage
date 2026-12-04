@@ -12,6 +12,8 @@
 #include <locale>
 #include <sstream>
 #endif
+#include <cstring>
+#include <functional>
 #include <stdexcept>
 #include <unordered_set>
 
@@ -118,6 +120,73 @@ static int_t parseIntJava(const std::string &value)
 	return parsed;
 }
 
+namespace
+{
+	bool loadGenderConfigKey(PlayerGenderConfig &cfg, const char *prefix,
+	                         const std::string &key, const std::string &value,
+	                         const std::function<float(const std::string &)> &parseFloatFn)
+	{
+		const std::size_t prefixLen = std::strlen(prefix);
+		if (key.compare(0, prefixLen, prefix) != 0)
+			return false;
+		const std::string field = key.substr(prefixLen);
+		if (field == "gender")
+		{
+			const int_t raw = parseIntJava(value);
+			cfg.gender = (raw >= 0 && raw <= 2) ? static_cast<PlayerGender>(raw) : PlayerGender::Male;
+			return true;
+		}
+		if (field == "size")               { cfg.breastSize = parseFloatFn(value); return true; }
+		if (field == "xOffset")            { cfg.xOffset = parseFloatFn(value); return true; }
+		if (field == "yOffset")            { cfg.yOffset = parseFloatFn(value); return true; }
+		if (field == "zOffset")            { cfg.zOffset = parseFloatFn(value); return true; }
+		if (field == "cleavage")           { cfg.cleavage = parseFloatFn(value); return true; }
+		if (field == "physics")            { cfg.physicsEnabled = (value == "true"); return true; }
+		if (field == "uniboob")            { cfg.uniboob = (value == "true"); return true; }
+		if (field == "bounce")             { cfg.bounceMultiplier = parseFloatFn(value); return true; }
+		if (field == "floppy")             { cfg.floppiness = parseFloatFn(value); return true; }
+		if (field == "breathing")          { cfg.breathingAnimation = (value == "true"); return true; }
+		if (field == "showInArmor")        { cfg.showInArmor = (value == "true"); return true; }
+		if (field == "overrideArmorPhys")  { cfg.overrideArmorPhysics = (value == "true"); return true; }
+		if (field == "hurtSounds")         { cfg.femaleHurtSounds = (value == "true"); return true; }
+		if (field == "voicePitch")         { cfg.voicePitch = parseFloatFn(value); return true; }
+		if (field == "otherPlayers")       { cfg.applyToOtherPlayers = (value == "true"); return true; }
+		return false;
+	}
+
+	template <typename Writer>
+	void writeGenderConfigKeys(Writer &w, const char *prefix, const PlayerGenderConfig &cfg)
+	{
+		w << prefix << "gender:" << static_cast<int_t>(cfg.gender) << "\n";
+		w << prefix << "size:" << cfg.breastSize << "\n";
+		w << prefix << "xOffset:" << cfg.xOffset << "\n";
+		w << prefix << "yOffset:" << cfg.yOffset << "\n";
+		w << prefix << "zOffset:" << cfg.zOffset << "\n";
+		w << prefix << "cleavage:" << cfg.cleavage << "\n";
+		w << prefix << "physics:" << (cfg.physicsEnabled ? "true" : "false") << "\n";
+		w << prefix << "uniboob:" << (cfg.uniboob ? "true" : "false") << "\n";
+		w << prefix << "bounce:" << cfg.bounceMultiplier << "\n";
+		w << prefix << "floppy:" << cfg.floppiness << "\n";
+		w << prefix << "breathing:" << (cfg.breathingAnimation ? "true" : "false") << "\n";
+		w << prefix << "showInArmor:" << (cfg.showInArmor ? "true" : "false") << "\n";
+		w << prefix << "overrideArmorPhys:" << (cfg.overrideArmorPhysics ? "true" : "false") << "\n";
+		w << prefix << "hurtSounds:" << (cfg.femaleHurtSounds ? "true" : "false") << "\n";
+		w << prefix << "voicePitch:" << cfg.voicePitch << "\n";
+		w << prefix << "otherPlayers:" << (cfg.applyToOtherPlayers ? "true" : "false") << "\n";
+	}
+
+	void insertGenderKnownKeys(std::unordered_set<std::string> &knownKeys, const char *prefix)
+	{
+		static const char *const kFields[] = {
+			"gender", "size", "xOffset", "yOffset", "zOffset", "cleavage",
+			"physics", "uniboob", "bounce", "floppy", "breathing",
+			"showInArmor", "overrideArmorPhys", "hurtSounds", "voicePitch", "otherPlayers"
+		};
+		for (const char *f : kFields)
+			knownKeys.insert(std::string(prefix) + f);
+	}
+}
+
 void GameSettings::loadOptions()
 {
 	bool loadedLegacyGuiScaleRestore = false;
@@ -202,10 +271,19 @@ void GameSettings::loadOptions()
 					selectedSkinP2 = value;
 					SkinManager::setSelectedSkinIdP2(value);
 				}
+				{
+					auto parseFn = [this](const std::string &v) { return this->parseFloat(v); };
+					loadGenderConfigKey(genderConfigP1, "genderP1_", key, value, parseFn);
+					loadGenderConfigKey(genderConfigP2, "genderP2_", key, value, parseFn);
+				}
 				if (key == "legacyUI")
 					legacyUI = value == "true";
 				if (key == "newMainMenu")
 					newMainMenu = value == "true";
+				if (key == "performanceMode")
+					performanceMode = value == "true";
+				if (key == "unlockFps")
+					unlockFps = value == "true";
 				if (key == "newMainMenuDefault101")
 					sawNewMainMenuDefault101 = value == "true";
 				if (key == "welcome101Seen")
@@ -440,6 +518,22 @@ void GameSettings::loadOptions()
 	fovSetting = Config::limit(fovSetting, 0.0f, 1.0f);
 
 	ofRenderDistanceFine = platformViewDistanceClampFine(ofRenderDistanceFine);
+#if PLATFORM_PS2
+	// Invariants, independent of key order in options.txt:
+	//   - Performance Mode pins the effective distance to rung 2 (32 blocks).
+	//   - the 30 FPS unlock only exists while Performance Mode is enabled.
+	unlockFps = unlockFps && performanceMode;
+	if (performanceMode)
+	{
+		if (ofRenderDistanceFine > PS2_PERFORMANCE_FINE_BLOCKS)
+		{
+			ofRenderDistanceFine = PS2_PERFORMANCE_FINE_BLOCKS;
+			platformGameSettingsUpdateRenderDistanceFromFine(ofRenderDistanceFine, renderDistance);
+		}
+	}
+#endif
+	genderConfigP1.clamp();
+	genderConfigP2.clamp();
 	platformGameSettingsFinalizeLoad(*this);
 	PlatformUserSettings::setControllerDeadzone(controllerDeadzone);
 #if PLATFORM_PC
@@ -495,7 +589,7 @@ void GameSettings::saveOptions()
 	std::unordered_set<std::string> knownKeys = {
 		"music", "sound", "invertYMouse", "mouseSensitivity", "fov", "viewDistance",
 		"guiScale", "particles", "bobView", "anaglyph3d", "advancedOpengl", "fpsLimit",
-		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI", "newMainMenu", "newMainMenuDefault101", "welcome101Seen",
+		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI", "newMainMenu", "performanceMode", "unlockFps", "newMainMenuDefault101", "welcome101Seen",
 		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "pocketOptimizations", "dynamicLights", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
 		"alternativeControllerLayout", "wiiAlternativeControls", "controllerDeadzone", "wiiStickDeadzone",
 		#if defined(CTR_PLATFORM)
@@ -526,6 +620,10 @@ void GameSettings::saveOptions()
 	knownKeys.insert("options.aspectRatio");
 	knownKeys.insert("options.aspectratio");
 	#endif
+	insertGenderKnownKeys(knownKeys, "genderP1_");
+	insertGenderKnownKeys(knownKeys, "genderP2_");
+	genderConfigP1.clamp();
+	genderConfigP2.clamp();
 	knownKeys.insert("splitscreenVertical");
 	platformGameSettingsAddKnownKeys(knownKeys);
 	for (KeyBinding *binding : keyBindings)
@@ -582,8 +680,12 @@ void GameSettings::saveOptions()
 	printwriter << "serverVersion:" << serverVersion << "\n";
 	printwriter << "selectedSkin:" << selectedSkin << "\n";
 	printwriter << "selectedSkinP2:" << selectedSkinP2 << "\n";
+	writeGenderConfigKeys(printwriter, "genderP1_", genderConfigP1);
+	writeGenderConfigKeys(printwriter, "genderP2_", genderConfigP2);
 	printwriter << "legacyUI:" << (legacyUI ? "true" : "false") << "\n";
 	printwriter << "newMainMenu:" << (newMainMenu ? "true" : "false") << "\n";
+	printwriter << "performanceMode:" << (performanceMode ? "true" : "false") << "\n";
+	printwriter << "unlockFps:" << (unlockFps && performanceMode ? "true" : "false") << "\n";
 	printwriter << "newMainMenuDefault101:true\n";
 	printwriter << "welcome101Seen:" << (welcome101Seen ? "true" : "false") << "\n";
 	printwriter << "legacyLook:" << (legacyLook ? "true" : "false") << "\n";

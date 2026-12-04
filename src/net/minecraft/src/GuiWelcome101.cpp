@@ -224,7 +224,7 @@ void GuiWelcome101::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
         return;
 
     const float titleScale = m_panel.w >= 520 ? 1.75f : 1.2f;
-    const std::string title = "Welcome to OCH 101.2!";
+    const std::string title = "Welcome to OCH 105.0!";
     renderPushMatrix();
     renderTranslate(static_cast<float>(m_panel.x + m_panel.w / 2),
                     static_cast<float>(m_panel.y + 12), 0.0f);

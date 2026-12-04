@@ -12,6 +12,9 @@
 #include "net/minecraft/src/Minecraft.h"
 #include "platform/PlatformConfig.h"
 #include "platform/PlatformUserSettings.h"
+#if PLATFORM_PS2
+#include "ps2/tuning/Ps2CoreTuning.h"
+#endif
 
 namespace
 {
@@ -27,6 +30,8 @@ enum LegacyVideoButtonId
     BUTTON_BRIGHTNESS = 306,
     BUTTON_DEFLICKER = 307,
     BUTTON_POCKET_OPTIMIZATIONS = 308,
+    BUTTON_PERFORMANCE_MODE = 310,
+    BUTTON_UNLOCK_FPS = 311,
     BUTTON_DONE = 399
 };
 
@@ -36,7 +41,8 @@ LegacyVideoOptions::LegacyVideoOptions(GuiScreen *parent, GameSettings *settings
     LegacyOptionsBackgroundMode backgroundModeValue)
     : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), pocketOptimizationsCheckbox(nullptr),
       graphicsCheckbox(nullptr), smoothLightingCheckbox(nullptr), dynamicLightsCheckbox(nullptr),
-      viewBobbingCheckbox(nullptr), cloudsCheckbox(nullptr), fogCheckbox(nullptr), deflickerCheckbox(nullptr)
+      viewBobbingCheckbox(nullptr), cloudsCheckbox(nullptr), fogCheckbox(nullptr),
+      performanceModeCheckbox(nullptr), unlockFpsCheckbox(nullptr), deflickerCheckbox(nullptr)
 {
 }
 
@@ -45,7 +51,10 @@ void LegacyVideoOptions::initGui()
 #if PLATFORM_WII
     const int_t rowCount = 9;
 #elif PLATFORM_PS2
-    const int_t rowCount = 8;
+    // Base rows + Performance Mode + Unlock FPS. The unlock row stays in the
+    // list but is disabled while Performance Mode is off, so toggling the mode
+    // never rebuilds/deletes the button mid-click.
+    const int_t rowCount = 10;
 #elif defined(CTR_PLATFORM)
     // Fancy Graphics is hidden on 3DS (it blacks the screen out), matching
     // the common GuiVideoSettings menu, and the Brightness slider with it:
@@ -84,6 +93,16 @@ void LegacyVideoOptions::initGui()
     controlList.push_back(smoothLightingCheckbox);
     controlList.push_back(dynamicLightsCheckbox);
     controlList.push_back(viewBobbingCheckbox);
+
+#if PLATFORM_PS2
+    performanceModeCheckbox = new LegacyOptionCheckbox(BUTTON_PERFORMANCE_MODE,
+        x, legacyLayout.rowY(row++), w, h, "Performance Mode", settings->performanceMode);
+    controlList.push_back(performanceModeCheckbox);
+    unlockFpsCheckbox = new LegacyOptionCheckbox(BUTTON_UNLOCK_FPS,
+        x, legacyLayout.rowY(row++), w, h, "Unlock FPS", settings->unlockFps);
+    unlockFpsCheckbox->enabled = settings->performanceMode;
+    controlList.push_back(unlockFpsCheckbox);
+#endif
 
 #if !(PLATFORM_PS2 || PLATFORM_WII)
     cloudsCheckbox = new LegacyOptionCheckbox(BUTTON_CLOUDS, x, legacyLayout.rowY(row++), w, h,
@@ -138,6 +157,13 @@ void LegacyVideoOptions::syncCheckboxes()
         cloudsCheckbox->setChecked(legacyCloudsChecked(settings->ofClouds));
     if (fogCheckbox != nullptr)
         fogCheckbox->setChecked(legacyFogChecked(settings->ofFogOff));
+    if (performanceModeCheckbox != nullptr)
+        performanceModeCheckbox->setChecked(settings->performanceMode);
+    if (unlockFpsCheckbox != nullptr)
+    {
+        unlockFpsCheckbox->setChecked(settings->unlockFps && settings->performanceMode);
+        unlockFpsCheckbox->enabled = settings->performanceMode;
+    }
     if (deflickerCheckbox != nullptr)
         deflickerCheckbox->setChecked(settings->wiiDeflicker);
 }
@@ -186,6 +212,29 @@ void LegacyVideoOptions::actionPerformed(GuiButton *button)
         settings->saveOptions();
         syncCheckboxes();
         return;
+#if PLATFORM_PS2
+    case BUTTON_PERFORMANCE_MODE:
+        settings->performanceMode = !settings->performanceMode;
+        if (!settings->performanceMode)
+            settings->unlockFps = false;
+        settings->saveOptions();
+        {
+            const float performanceFraction =
+                static_cast<float>(PS2_PERFORMANCE_VIEW_RADIUS - PS2_VIEW_DISTANCE_MIN_RADIUS) /
+                static_cast<float>(PS2_VIEW_DISTANCE_MAX_RADIUS - PS2_VIEW_DISTANCE_MIN_RADIUS);
+            settings->setOptionFloatValue(EnumOptions::RENDER_DISTANCE_FINE,
+                                          settings->performanceMode ? performanceFraction : 1.0f);
+        }
+        syncCheckboxes();
+        return;
+    case BUTTON_UNLOCK_FPS:
+        if (!settings->performanceMode)
+            return;
+        settings->unlockFps = !settings->unlockFps;
+        settings->saveOptions();
+        syncCheckboxes();
+        return;
+#endif
     case BUTTON_DONE:
         returnToParent();
         return;

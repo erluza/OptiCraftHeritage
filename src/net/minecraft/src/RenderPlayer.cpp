@@ -26,6 +26,7 @@
 RenderPlayer::RenderPlayer() : RenderLiving(new ModelBiped(0.0f), 0.5f) {
     modelBipedMain = (ModelBiped*)mainModel;
     modelArmorChestplate = new ModelBiped(1.0f);
+    modelArmorChestplate->configureBreastBoxes(true);
     modelArmor = new ModelBiped(0.5f);
     field_208_f = 0;
 }
@@ -74,6 +75,10 @@ int RenderPlayer::setArmorModel(EntityPlayer* entityPlayer, int i, float)
     model->bipedLeftArm->showModel = i == 1;
     model->bipedRightLeg->showModel = i == 2 || i == 3;
     model->bipedLeftLeg->showModel = i == 2 || i == 3;
+    if (model->bipedBreastLeft != nullptr)
+        model->bipedBreastLeft->showModel = (i == 1);
+    if (model->bipedBreastRight != nullptr)
+        model->bipedBreastRight->showModel = (i == 1);
     setRenderPassModel(model);
     return stack->isItemEnchanted() ? 15 : 1;
 }
@@ -99,6 +104,15 @@ void RenderPlayer::renderPlayer(EntityPlayer* entityPlayer, double d, double d1,
     modelArmorChestplate->heldItemRight = modelArmor->heldItemRight = modelBipedMain->heldItemRight = heldItemRight;
     modelArmorChestplate->aimedBow = modelArmor->aimedBow = modelBipedMain->aimedBow = aimedBow;
     modelArmorChestplate->isSneak = modelArmor->isSneak = modelBipedMain->isSneak = entityPlayer->isSneaking();
+
+    const PlayerGenderConfig* genderCfg = entityPlayer->resolveGenderConfig();
+    const BreastArmorProfile chestArmor = entityPlayer->getChestplateArmorProfile();
+    modelBipedMain->setGenderFromConfig(genderCfg, &entityPlayer->breastLeftPhysics, &entityPlayer->breastRightPhysics,
+                                        f1, false, chestArmor.coversBreasts);
+    modelArmorChestplate->setGenderFromConfig(genderCfg, &entityPlayer->breastLeftPhysics, &entityPlayer->breastRightPhysics,
+                                              f1, true, chestArmor.coversBreasts);
+    modelArmor->clearGenderParams();
+
     double renderY = d1 - static_cast<double>(entityPlayer->yOffset);
     if (entityPlayer->isSneaking() && dynamic_cast<EntityPlayerSP*>(entityPlayer) == nullptr) {
         renderY -= 0.125;
@@ -106,6 +120,8 @@ void RenderPlayer::renderPlayer(EntityPlayer* entityPlayer, double d, double d1,
 
     RenderLiving::doRenderLiving(entityPlayer, d, renderY, d2, f, f1);
 
+    modelBipedMain->clearGenderParams();
+    modelArmorChestplate->clearGenderParams();
     modelArmorChestplate->aimedBow = modelArmor->aimedBow = modelBipedMain->aimedBow = false;
     modelArmorChestplate->isSneak = modelArmor->isSneak = modelBipedMain->isSneak = false;
     modelArmorChestplate->heldItemRight = modelArmor->heldItemRight = modelBipedMain->heldItemRight = 0;

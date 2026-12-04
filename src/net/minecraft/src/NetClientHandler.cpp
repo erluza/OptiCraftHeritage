@@ -596,7 +596,7 @@ void NetClientHandler::handleFlying(Packet10Flying* packet)
         // "entered a 1.2.5 server but cannot move" report.
         posX = packet->xPosition;
         posY = packet->yPosition +
-            ((netManager != nullptr && netManager->isTranslating189())
+            ((netManager != nullptr && netManager->usesClientYOffset())
                 ? static_cast<double>(player->yOffset) : 0.0);
         posZ = packet->zPosition;
     }

@@ -25,6 +25,7 @@ public:
 
 	void generateHellTerrain(int_t i, int_t j, byte_t *abyte0);  // func_4059_a
 	void replaceHellBlocks(int_t i, int_t j, byte_t *abyte0);    // func_4058_b
+	void applyNetherSurface(Chunk *chunk);
 
 	Chunk *prepareChunk(int_t i, int_t j) override;
 	Chunk *provideChunk(int_t i, int_t j) override;
@@ -58,6 +59,7 @@ public:
 
 private:
 	World *worldObj;
+	bool modernNether = false;
 
 	TerrainNoiseBuffer field_4163_o;
 	TerrainNoiseBuffer field_4162_p;

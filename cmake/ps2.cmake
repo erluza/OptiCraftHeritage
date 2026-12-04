@@ -56,6 +56,9 @@ option(PS2_ENABLE_PSMT8 "Store game textures as 8-bit palettized PSMT8 + CT16 CL
 option(PS2_MERGE_WATER_TOPS "Experimental bounded still-water surface merging" OFF)
 option(PS2_RENDER_STATS "Enable verbose PS2 render statistics counters" OFF)
 option(PS2_OPTIMIZATION_VALIDATION "Enable low-overhead counters for validating PS2 optimization paths" OFF)
+option(PS2_PERF_HARNESS "Build the automatic PS2 performance harness (tutorial boot, no save prompt, uncapped FPS, render-distance sweep)" OFF)
+option(PS2_PERF_LOWRES "Harness A/B option: 512x448 internal framebuffer instead of 640x448" OFF)
+option(PS2_PERF_FOG_CULL "Harness A/B option: cull terrain at 80% of the fog edge" OFF)
 option(PS2_REMOTE_DEBUG "Enable hardware remote debugging through ps2link/ps2client" OFF)
 option(FIREBALL_TRACE "Write ghast/fireball/explosion diagnostics to fireball.log on first event" OFF)
 option(PS2_ENABLE_SOUND "Enable PS2 audsrv ADPCM sound backend" ON)
@@ -364,6 +367,10 @@ target_compile_definitions(OptiCraft PRIVATE
     $<$<BOOL:${PS2_ENABLE_PSMT8}>:PS2_ENABLE_PSMT8>
     $<$<BOOL:${PS2_RENDER_STATS}>:PS2_RENDER_STATS>
     $<$<BOOL:${PS2_OPTIMIZATION_VALIDATION}>:PS2_OPTIMIZATION_VALIDATION>
+    $<$<BOOL:${PS2_PERF_HARNESS}>:PS2_PERF_HARNESS=1>
+    $<$<BOOL:${PS2_PERF_LOWRES}>:PS2_FB_WIDTH=512>
+    $<$<BOOL:${PS2_PERF_LOWRES}>:PS2_FB_HEIGHT=448>
+    $<$<BOOL:${PS2_PERF_FOG_CULL}>:PS2_FOG_CULL_FRACTION=0.8f>
     $<$<BOOL:${PS2_MERGE_WATER_TOPS}>:PS2_MERGE_WATER_TOPS>
     $<$<BOOL:${PS2_REMOTE_DEBUG}>:PS2_REMOTE_DEBUG>
     $<$<BOOL:${FIREBALL_TRACE}>:FIREBALL_TRACE=1>
@@ -520,6 +527,16 @@ else()
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:OptiCraft>" "${PS2_APP_DIR}/OptiCraft.elf"
         COMMENT "Validating and packaging ${PS2_APP_DIR}/OptiCraft.elf"
+        VERBATIM
+    )
+endif()
+
+if(EXISTS "${CMAKE_SOURCE_DIR}/resources/proto/proto.pak")
+    add_custom_command(TARGET OptiCraft POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${PS2_APP_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/resources/proto/proto.pak" "${PS2_APP_DIR}/proto.pak"
+        COMMENT "Packaging ${PS2_APP_DIR}/proto.pak"
         VERBATIM
     )
 endif()

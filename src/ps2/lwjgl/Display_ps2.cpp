@@ -8,11 +8,13 @@
 #include "lwjgl/Display.h"
 
 #include "client/Minecraft.h"
+#include "net/minecraft/src/GameSettings.h"
 #include "net/minecraft/src/GuiScreen.h"
 #include "ps2/render/Ps2Tuning.h"
 #include "ps2/render/Ps2Draw2D.h"
 #include "ps2/render/Ps2Graphics.h"
 #include "ps2/render/Ps2GsQueue.h"
+#include "ps2/tuning/Ps2CoreTuning.h"
 #include "ps2/render/Ps2RenderBackend.h"
 #include "ps2/input/Ps2Input.h"
 #include "ps2/render/Ps2RenderPhase.h"
@@ -158,6 +160,9 @@ namespace
     };
 
     static Ps2PerfCounters s_perf;
+    // Monotonic across the periodic report resets, so the perf harness can
+    // tell whether the chunk-build queue has actually drained.
+    static unsigned long s_chunkBuildTotal = 0;
 
     // Render-phase attribution, in EE cycles. See Ps2RenderPhase.h.
     static unsigned long s_renderPhase[PS2_RPHASE_COUNT] = {};
@@ -239,6 +244,12 @@ extern "C" void ps2_perf_add_chunk_build_ns(long long ns, int vertices)
     ps2_perf_add_sample(ns, s_perf.chunkBuildSumNs, s_perf.chunkBuildMaxNs, s_perf.chunkBuildCount);
     if (vertices > 0)
         s_perf.chunkBuildVerts += vertices;
+    ++s_chunkBuildTotal;
+}
+
+extern "C" unsigned long ps2_perf_total_chunk_builds()
+{
+    return s_chunkBuildTotal;
 }
 
 extern "C" void ps2_perf_add_tick_ns(long long ns, int ticks)
@@ -650,7 +661,7 @@ namespace lwjgl
 namespace Display
 {
 
-static DisplayMode s_mode(640, 448);
+static DisplayMode s_mode(PS2_FB_WIDTH, PS2_FB_HEIGHT);
 static bool s_closeRequested = false;
 
 void clearStartupFramebuffers()
@@ -766,21 +777,22 @@ void swapBuffers()
     MC_LOG_TRACE("frame", "[PS2] frame %ld: present active=%d ctx=%d first=%d\n",
                  s_frame, activeBeforeFlip, contextBeforeFlip, firstBeforeFlip);
 
-#if PS2_TARGET_FPS > 0
+#if 1 // runtime pacing: Performance Mode can unlock the 30 FPS cap
     // Frame pacing uses the EE hardware clock rather than System::nanoTime().
     // The latter can resolve to a dead newlib timer on PS2; when that happened
     // the old fallback paid every configured field even if the frame had already
     // overrun its budget. The hardware clock is monotonic and already backs the
     // renderer's per-frame budgets.
-    static int s_fieldsPerFrame = 0;
-    if (s_fieldsPerFrame == 0)
-    {
-        const int fieldHz = (gsGlobal->Mode == GS_MODE_PAL) ? 50 : 60;
-        s_fieldsPerFrame = Ps2FramePacingPolicy::fieldsPerFrame(fieldHz, PS2_TARGET_FPS);
-    }
+    int targetFps = PS2_TARGET_FPS;
+    Minecraft *pacingMc = Minecraft::getMinecraft();
+    if (pacingMc != nullptr && pacingMc->gameSettings != nullptr &&
+        pacingMc->gameSettings->unlockFps)
+        targetFps = 0; // uncapped: present on every field
+    const int fieldHz = (gsGlobal->Mode == GS_MODE_PAL) ? 50 : 60;
+    const int fieldsPerFrame = Ps2FramePacingPolicy::fieldsPerFrame(fieldHz, targetFps);
 
     static std::uint64_t s_lastPresentUs = 0;
-    const std::uint64_t periodUs = Ps2FramePacingPolicy::targetPeriodUs(PS2_TARGET_FPS);
+    const std::uint64_t periodUs = Ps2FramePacingPolicy::targetPeriodUs(targetFps);
 
     // The first field is not optional. DISPFB2 is not latched at vblank, so the
     // flip below lands on whatever raster line the CRTC is scanning: presenting
@@ -800,7 +812,7 @@ void swapBuffers()
     long long pacingWaitNs = 0;
     int extraFieldsWaited = 0;
 #endif
-    for (int field = 1; field < s_fieldsPerFrame; ++field)
+    for (int field = 1; field < fieldsPerFrame; ++field)
     {
         const std::uint64_t nowUs = PlatformCompat::getMonotonicMicros();
         if (!Ps2FramePacingPolicy::shouldWaitForTarget(s_lastPresentUs, nowUs, periodUs))

@@ -155,6 +155,8 @@ private:
     float fogColorRed;
     float fogColorGreen;
     float fogColorBlue;
+    int netherAmbientCooldown = 0;
+    long_t nextNetherAmbientSound = 0;
     float fogColor2;  // Valor anterior de niebla
     float fogColor1;  // Valor actual de niebla
     float fovModifierHand[2];

@@ -14,6 +14,10 @@
 #if PLATFORM_PS2
 #include "ps2/input/Ps2PadState.h"
 #endif
+#ifdef PS2_PERF_HARNESS
+#include "net/minecraft/src/legacy/LegacyTutorialWorld.h"
+#include "ps2/perf/Ps2PerfHarness.h"
+#endif
 #include "platform/Diagnostics.h"
 #include "platform/Profiler.h"
 #include "platform/WorldLoadTrace.h"
@@ -759,6 +763,17 @@ void Minecraft::startGame()
         displayGuiScreen(new GuiConnecting(this, serverName, serverPort));
     else
         displayGuiScreen(new GuiMainMenu());
+
+#ifdef PS2_PERF_HARNESS
+    {
+        std::string tutorialError;
+        if (LegacyTutorialWorld::play(this, tutorialError))
+            MC_LOG_INFO("perf", "[PERF] tutorial world loaded\n");
+        else
+            MC_LOG_ERROR("perf", "[PERF] tutorial load failed: %s\n", tutorialError.c_str());
+    }
+#endif
+
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " startGame end currentScreen=%p\n", (void*)currentScreen);
     platformMemoryCheckpoint("startGame end");
 }
@@ -1043,6 +1058,9 @@ void Minecraft::run()
                     }
                 }
                 long_t l2 = System::nanoTime() - l1;
+#ifdef PS2_PERF_HARNESS
+                Ps2PerfHarness::tick(this, l2);
+#endif
                 ClientProfiler::ticks(l2, clientTicksThisFrame);
                 checkGLError("Pre render");
                 RenderBlocks::fancyGrass = gameSettings->fancyGraphics;
@@ -1120,6 +1138,9 @@ void Minecraft::run()
                     const long_t clientRenderStartNs = System::nanoTime();
                     entityRenderer->updateCameraAndRender(timer->renderPartialTicks);
                     clientRenderNs = System::nanoTime() - clientRenderStartNs;
+#ifdef PS2_PERF_HARNESS
+                    Ps2PerfHarness::render(this, clientRenderNs);
+#endif
                     ClientProfiler::render(clientRenderNs);
 
                     if (validateHeapThisFrame)
@@ -1207,6 +1228,9 @@ void Minecraft::run()
 
                 checkGLError("Post render");
                 i++;
+#ifdef PS2_PERF_HARNESS
+                Ps2PerfHarness::frame(this, System::nanoTime() - clientFrameStartNs);
+#endif
                 isGamePaused = !isMultiplayerWorld() &&
                                currentScreen != nullptr &&
                                currentScreen->doesGuiPauseGame();
@@ -2246,14 +2270,14 @@ void Minecraft::runTick()
                 else
                 {
                     if (playerController->isInCreativeMode())
-                        displayPlayerScreen(0, new GuiContainerCreative(thePlayer));
+                        displayPlayerScreen(0, GuiContainerCreative::create(thePlayer));
                     else
                         displayPlayerScreen(0, new GuiInventory(thePlayer));
                 }
                 continue;
             }
             if (playerController->isInCreativeMode())
-                displayGuiScreen(new GuiContainerCreative(thePlayer));
+                displayGuiScreen(GuiContainerCreative::create(thePlayer));
             else
                 displayGuiScreen(new GuiInventory(thePlayer));
         }

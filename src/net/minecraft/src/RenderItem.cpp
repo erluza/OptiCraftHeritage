@@ -1,4 +1,6 @@
 #include "RenderItem.h"
+#include "EndPortalTexture.h"
+#include "NetherPortalTexture.h"
 #include "NewFeatures.h"
 #include "java/Arithmetic.h"
 #include "java/System.h"
@@ -8,6 +10,7 @@
 #include "EntityItem.h"
 #include "ItemStack.h"
 #include "Block.h"
+#include "BlockPortal.h"
 #include "Tessellator.h"
 #include "Item.h"
 #include "RenderManager.h"
@@ -19,31 +22,73 @@
 namespace {
 void renderEndPortalGuiIcon(RenderEngine *renderEngine, int x, int y, float zLevel) {
     Tessellator *tessellator = &Tessellator::instance;
+    const int endPortalTexture = EndPortalTexture::get();
 
     renderDisable(RenderCapability::Lighting);
     renderEnable(RenderCapability::Blend);
     renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
     renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
-    renderEngine->bindTexture(renderEngine->getTexture("/misc/tunnel.png"));
 
-    tessellator->startDrawingQuads();
-    tessellator->addVertexWithUV(x, y + 16, zLevel, 0.0f, 1.0f);
-    tessellator->addVertexWithUV(x + 16, y + 16, zLevel, 1.0f, 1.0f);
-    tessellator->addVertexWithUV(x + 16, y, zLevel, 1.0f, 0.0f);
-    tessellator->addVertexWithUV(x, y, zLevel, 0.0f, 0.0f);
-    tessellator->draw();
+    if (endPortalTexture > 0)
+    {
+        const float time = (float)(System::currentTimeMillis() % 30000LL) / 30000.0f;
 
-    renderEngine->bindTexture(renderEngine->getTexture("/misc/particlefield.png"));
-    renderBlendFunc(RenderBlendFactor::One, RenderBlendFactor::One);
-    renderColor4f(0.25f, 0.45f, 0.75f, 1.0f);
+        // A near-black teal field keeps a 16x16 icon readable; the 26.3
+        // stars are added on top so their black background stays transparent.
+        renderDisable(RenderCapability::Texture2D);
+        renderColor4f(0.012f, 0.038f, 0.070f, 1.0f);
+        tessellator->startDrawingQuads();
+        tessellator->addVertex(x, y + 16, zLevel);
+        tessellator->addVertex(x + 16, y + 16, zLevel);
+        tessellator->addVertex(x + 16, y, zLevel);
+        tessellator->addVertex(x, y, zLevel);
+        tessellator->draw();
+        renderEnable(RenderCapability::Texture2D);
 
-    tessellator->startDrawingQuads();
-    tessellator->addVertexWithUV(x, y + 16, zLevel, 0.0f, 1.0f);
-    tessellator->addVertexWithUV(x + 16, y + 16, zLevel, 1.0f, 1.0f);
-    tessellator->addVertexWithUV(x + 16, y, zLevel, 1.0f, 0.0f);
-    tessellator->addVertexWithUV(x, y, zLevel, 0.0f, 0.0f);
-    tessellator->draw();
+        renderEngine->bindTexture(endPortalTexture);
+        renderBlendFunc(RenderBlendFactor::One, RenderBlendFactor::One);
 
+        // Main star layer.
+        renderColor4f(0.85f, 0.92f, 1.0f, 1.0f);
+        tessellator->startDrawingQuads();
+        tessellator->addVertexWithUV(x, y + 16, zLevel, time, 1.0f + time * 0.7f);
+        tessellator->addVertexWithUV(x + 16, y + 16, zLevel, 1.0f + time, 1.0f + time * 0.7f);
+        tessellator->addVertexWithUV(x + 16, y, zLevel, 1.0f + time, time * 0.7f);
+        tessellator->addVertexWithUV(x, y, zLevel, time, time * 0.7f);
+        tessellator->draw();
+
+        // Sparse offset layer for the depth the 26.3 portal has.
+        renderColor4f(0.20f, 0.35f, 0.60f, 1.0f);
+        tessellator->startDrawingQuads();
+        tessellator->addVertexWithUV(x, y + 16, zLevel, 0.37f + time * 0.5f, 0.63f);
+        tessellator->addVertexWithUV(x + 16, y + 16, zLevel, 1.37f + time * 0.5f, 0.63f);
+        tessellator->addVertexWithUV(x + 16, y, zLevel, 1.37f + time * 0.5f, 1.63f);
+        tessellator->addVertexWithUV(x, y, zLevel, 0.37f + time * 0.5f, 1.63f);
+        tessellator->draw();
+    }
+    else
+    {
+        // Legacy fallback if the embedded texture could not be uploaded.
+        renderEngine->bindTexture(renderEngine->getTexture("/misc/tunnel.png"));
+        tessellator->startDrawingQuads();
+        tessellator->addVertexWithUV(x, y + 16, zLevel, 0.0f, 1.0f);
+        tessellator->addVertexWithUV(x + 16, y + 16, zLevel, 1.0f, 1.0f);
+        tessellator->addVertexWithUV(x + 16, y, zLevel, 1.0f, 0.0f);
+        tessellator->addVertexWithUV(x, y, zLevel, 0.0f, 0.0f);
+        tessellator->draw();
+
+        renderEngine->bindTexture(renderEngine->getTexture("/misc/particlefield.png"));
+        renderBlendFunc(RenderBlendFactor::One, RenderBlendFactor::One);
+        renderColor4f(0.25f, 0.45f, 0.75f, 1.0f);
+        tessellator->startDrawingQuads();
+        tessellator->addVertexWithUV(x, y + 16, zLevel, 0.0f, 1.0f);
+        tessellator->addVertexWithUV(x + 16, y + 16, zLevel, 1.0f, 1.0f);
+        tessellator->addVertexWithUV(x + 16, y, zLevel, 1.0f, 0.0f);
+        tessellator->addVertexWithUV(x, y, zLevel, 0.0f, 0.0f);
+        tessellator->draw();
+    }
+
+    renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
     renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     renderDisable(RenderCapability::Blend);
     renderEnable(RenderCapability::Lighting);
@@ -222,6 +267,37 @@ void RenderItem::drawItemIntoGui(FontRenderer* fontrenderer, RenderEngine* rende
     if (Block::endPortal != nullptr && i == Block::endPortal->blockID) {
         renderEndPortalGuiIcon(renderengine, l, i1, zLevel);
         renderEnable(RenderCapability::CullFace);
+        return;
+    }
+    if (Block::portal != nullptr && i == Block::portal->blockID) {
+        // The Nether portal item uses a flat 16x16 icon; the 3D cube path
+        // would show a solid purple block. Prefer the embedded 26.3 frame so
+        // the icon stays readable when dynamic portal animation is off.
+        const int portalTexture = NetherPortalTexture::get();
+        renderDisable(RenderCapability::Lighting);
+        renderEnable(RenderCapability::Blend);
+        renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
+        renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        if (portalTexture > 0)
+        {
+            renderengine->bindTexture(portalTexture);
+            Tessellator *tessellator = &Tessellator::instance;
+            tessellator->startDrawingQuads();
+            tessellator->addVertexWithUV(l, i1 + 16, zLevel, 0.0f, 1.0f);
+            tessellator->addVertexWithUV(l + 16, i1 + 16, zLevel, 1.0f, 1.0f);
+            tessellator->addVertexWithUV(l + 16, i1, zLevel, 1.0f, 0.0f);
+            tessellator->addVertexWithUV(l, i1, zLevel, 0.0f, 0.0f);
+            tessellator->draw();
+        }
+        else
+        {
+            renderengine->bindTexture(renderengine->getTexture("/terrain.png"));
+            renderTexturedQuad(l, i1, (k % 16) * 16, (k / 16) * 16, 16, 16);
+        }
+        renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
+        renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        renderDisable(RenderCapability::Blend);
+        renderEnable(RenderCapability::Lighting);
         return;
     }
     // Atlas-2 block items use ids above 255; resolve the block through the

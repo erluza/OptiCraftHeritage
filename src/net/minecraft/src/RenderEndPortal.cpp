@@ -1,6 +1,7 @@
 #include "RenderEndPortal.h"
 
 #include "ActiveRenderInfo.h"
+#include "EndPortalTexture.h"
 #include "Tessellator.h"
 #include "TileEntityEndPortal.h"
 #include "TileEntityRenderer.h"
@@ -138,72 +139,87 @@ void RenderEndPortal::renderConsoleLayers(double x, double y, double z, float pa
     (void)partialTick;
     const float portalY = 12.0f / 16.0f;
     const tess_coord_t renderX = static_cast<tess_coord_t>(x);
-    const tess_coord_t renderY = static_cast<tess_coord_t>(y);
     const tess_coord_t renderZ = static_cast<tess_coord_t>(z);
-    const tess_coord_t renderPortalY = renderY + static_cast<tess_coord_t>(portalY);
-    const float time = static_cast<float>(System::currentTimeMillis() % 700000LL) / 700000.0f;
-    Random random(31100LL);
+    const tess_coord_t renderPortalY = static_cast<tess_coord_t>(y + static_cast<double>(portalY));
+    const tess_coord_t renderX1 = renderX + static_cast<tess_coord_t>(1.0);
+    const tess_coord_t renderZ1 = renderZ + static_cast<tess_coord_t>(1.0);
+    const float time = static_cast<float>(System::currentTimeMillis() % 30000LL) / 30000.0f;
+    // Offset the sampled star field per block so a 3x3 portal reads as one
+    // continuous surface instead of nine copies of the same tile.
+    const float baseU = time + static_cast<float>(x * 0.37 + z * 0.61);
+    const float baseV = time * 0.65f + static_cast<float>(x * 0.13 + z * 0.29);
+    const float glowU = 0.37f + time * 0.5f + static_cast<float>(x * 0.21 + z * 0.43);
+    const float glowV = 0.63f + time * 0.2f + static_cast<float>(x * 0.17 + z * 0.31);
+    const int endPortalTexture = EndPortalTexture::get();
 
     renderDisable(RenderCapability::Lighting);
     renderEnable(RenderCapability::Blend);
 
-    for (int layer = 0; layer < 16; ++layer)
+    if (endPortalTexture <= 0)
     {
-        float depth = static_cast<float>(16 - layer);
-        float textureScale = 1.0f / 16.0f;
-        float brightness = 1.0f / (depth + 1.0f);
-
-        if (layer == 0)
+        // Texture upload failed; keep the block readable as a dark portal
+        // plane instead of leaving an invisible technical block.
+        renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
+        renderColor4f(0.04f, 0.02f, 0.10f, 1.0f);
+        renderDisable(RenderCapability::Texture2D);
+        Tessellator &fallback = Tessellator::instance;
+        fallback.startDrawingQuads();
+        fallback.addVertex(renderX, renderPortalY, renderZ);
+        fallback.addVertex(renderX, renderPortalY, renderZ1);
+        fallback.addVertex(renderX1, renderPortalY, renderZ1);
+        fallback.addVertex(renderX1, renderPortalY, renderZ);
+        fallback.draw();
+        renderEnable(RenderCapability::Texture2D);
+    }
+    else
+    {
+        // Opaque near-black teal field. The star texture is added on top so
+        // its black background does not hide the field.
+        renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
+        renderColor4f(0.012f, 0.038f, 0.070f, 1.0f);
+        renderDisable(RenderCapability::Texture2D);
         {
-            bindTextureByName("/misc/tunnel.png");
-            brightness = 0.1f;
-            textureScale = 2.0f / 16.0f;
-            renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
+            Tessellator &field = Tessellator::instance;
+            field.startDrawingQuads();
+            field.addVertex(renderX, renderPortalY, renderZ);
+            field.addVertex(renderX, renderPortalY, renderZ1);
+            field.addVertex(renderX1, renderPortalY, renderZ1);
+            field.addVertex(renderX1, renderPortalY, renderZ);
+            field.draw();
         }
-        else
+        renderEnable(RenderCapability::Texture2D);
+
+        renderBindTexture(endPortalTexture);
+        renderBlendFunc(RenderBlendFactor::One, RenderBlendFactor::One);
+
+        // Main 26.3 star layer.
+        renderColor4f(0.85f, 0.92f, 1.0f, 1.0f);
         {
-            if (layer == 1)
-                bindTextureByName("/misc/particlefield.png");
-            renderBlendFunc(RenderBlendFactor::One, RenderBlendFactor::One);
-            if (layer == 1)
-                textureScale = 0.5f;
+            Tessellator &base = Tessellator::instance;
+            base.startDrawingQuads();
+            base.addVertexWithUV(renderX, renderPortalY, renderZ, baseU, baseV);
+            base.addVertexWithUV(renderX, renderPortalY, renderZ1, baseU, 1.0f + baseV);
+            base.addVertexWithUV(renderX1, renderPortalY, renderZ1, 1.0f + baseU, 1.0f + baseV);
+            base.addVertexWithUV(renderX1, renderPortalY, renderZ, 1.0f + baseU, baseV);
+            base.draw();
         }
 
-        const float angle = static_cast<float>(layer * layer * 4321 + layer * 9) * 2.0f * 3.14159265358979323846f / 180.0f;
-        const float cosine = std::cos(angle);
-        const float sine = std::sin(angle);
-        auto uv = [&](float localX, float localZ, float &u, float &v)
+        // A second additive pass gives the starfield the subtle layered depth
+        // of the modern portal without the old tunnel/particlefield noise.
+        renderColor4f(0.20f, 0.35f, 0.60f, 1.0f);
         {
-            float tx = localX - 0.5f;
-            float tz = localZ - 0.5f;
-            const float rx = tx * cosine - tz * sine;
-            const float rz = tx * sine + tz * cosine;
-            u = (rx + 0.5f) * textureScale;
-            v = (rz + 0.5f) * textureScale + time;
-        };
-
-        float red = random.nextFloat() * 0.5f + 0.1f;
-        float green = random.nextFloat() * 0.5f + 0.4f;
-        float blue = random.nextFloat() * 0.5f + 0.5f;
-        if (layer == 0)
-            red = green = blue = 1.0f;
-
-        float u0, v0, u1, v1, u2, v2, u3, v3;
-        uv(0.0f, 0.0f, u0, v0);
-        uv(0.0f, 1.0f, u1, v1);
-        uv(1.0f, 1.0f, u2, v2);
-        uv(1.0f, 0.0f, u3, v3);
-
-        Tessellator &tessellator = Tessellator::instance;
-        tessellator.startDrawingQuads();
-        tessellator.setColorRGBA_F(red * brightness, green * brightness, blue * brightness, 1.0f);
-        tessellator.addVertexWithUV(renderX, renderPortalY, renderZ, u0, v0);
-        tessellator.addVertexWithUV(renderX, renderPortalY, renderZ + static_cast<tess_coord_t>(1.0), u1, v1);
-        tessellator.addVertexWithUV(renderX + static_cast<tess_coord_t>(1.0), renderPortalY, renderZ + static_cast<tess_coord_t>(1.0), u2, v2);
-        tessellator.addVertexWithUV(renderX + static_cast<tess_coord_t>(1.0), renderPortalY, renderZ, u3, v3);
-        tessellator.draw();
+            Tessellator &glow = Tessellator::instance;
+            glow.startDrawingQuads();
+            glow.addVertexWithUV(renderX, renderPortalY, renderZ, glowU, glowV);
+            glow.addVertexWithUV(renderX, renderPortalY, renderZ1, glowU, 1.0f + glowV);
+            glow.addVertexWithUV(renderX1, renderPortalY, renderZ1, 1.0f + glowU, 1.0f + glowV);
+            glow.addVertexWithUV(renderX1, renderPortalY, renderZ, 1.0f + glowU, glowV);
+            glow.draw();
+        }
     }
 
+    renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
+    renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
     renderDisable(RenderCapability::Blend);
     renderEnable(RenderCapability::Lighting);
 }

@@ -16,6 +16,14 @@ namespace Ps2SaveSetup
 
 void selectStorage()
 {
+#ifdef PS2_PERF_HARNESS
+    // The harness runs the read-only tutorial world from the pak and never
+    // touches a memory card: no prompt, no mcman init, no save path.
+    MC_LOG_INFO("save", "[PS2][perf] save prompt skipped; storage disabled\n");
+    Ps2SaveStorage::setTarget(Ps2SaveStorage::Target::Disabled);
+    return;
+#endif
+
     MC_LOG_INFO("save", "[PS2] save location prompt...\n");
     const SaveLocation saveLocation = ps2_show_saves_prompt();
     MC_LOG_INFO("save", "[PS2] save loc: %d\n", static_cast<int>(saveLocation));

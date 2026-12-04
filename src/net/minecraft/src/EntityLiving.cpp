@@ -977,13 +977,13 @@ bool EntityLiving::attackEntityFrom(Entity *entity, int_t i)
 	{
 		if (flag)
 		{
-			worldObj->playSoundAtEntity(this, getDeathSound(), getSoundVolume(), rand.nextFloatDifference() * 0.2f + 1.0f);
+			worldObj->playSoundAtEntity(this, getDeathSound(), getSoundVolume(), getSoundPitch());
 		}
 		onDeath(entity);
 	}
 	else if (flag)
 	{
-		worldObj->playSoundAtEntity(this, getHurtSound(), getSoundVolume(), rand.nextFloatDifference() * 0.2f + 1.0f);
+		worldObj->playSoundAtEntity(this, getHurtSound(), getSoundVolume(), getSoundPitch());
 	}
 	return true;
 }
@@ -2106,12 +2106,12 @@ void EntityLiving::handleHealthUpdate(byte_t byte0)
 		heartsLife = heartsHalvesLife;
 		hurtTime = maxHurtTime = 10;
 		attackedAtYaw = 0.0f;
-		worldObj->playSoundAtEntity(this, getHurtSound(), getSoundVolume(), rand.nextFloatDifference() * 0.2f + 1.0f);
+		worldObj->playSoundAtEntity(this, getHurtSound(), getSoundVolume(), getSoundPitch());
 		attackEntityFrom(DamageSource::generic, 0);
 	}
 	else if (byte0 == 3)
 	{
-		worldObj->playSoundAtEntity(this, getDeathSound(), getSoundVolume(), rand.nextFloatDifference() * 0.2f + 1.0f);
+		worldObj->playSoundAtEntity(this, getDeathSound(), getSoundVolume(), getSoundPitch());
 		health = 0;
 		onDeath(DamageSource::generic);
 	}

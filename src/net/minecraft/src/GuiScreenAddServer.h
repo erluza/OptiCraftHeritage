@@ -1,6 +1,7 @@
 #pragma once
 
 #include "GuiScreen.h"
+#include "protocol/ProtocolRegistry.h"
 #include "java/Type.h"
 
 class GuiButton;
@@ -26,6 +27,7 @@ protected:
 
 private:
     void updateAddButtonState();
+    void cycleEra();
     void cycleVersion();
     void updateVersionButtonLabel();
 
@@ -33,9 +35,11 @@ private:
     GuiTextField *serverAddress;
     GuiTextField *serverName;
     GuiButton *buttonAdd;
+    GuiButton *buttonEra;
     GuiButton *buttonVersion;
     ServerNBTStorage *serverNBTStorage;
-    // Per-server wire protocol (ProtocolVersions::kAutoVersion = follow the
-    // global default); written back to serverNBTStorage on Add.
+    protocol::ProtocolEra selectedEra;
+    // Per-server wire protocol (ProtocolVersions::kAutoVersion = Auto-Detect);
+    // written back to serverNBTStorage on Add.
     int_t selectedVersion;
 };

@@ -4,6 +4,7 @@
 
 #if PLATFORM_PS2
 #include "client/Minecraft.h"
+#include "net/minecraft/src/GameSettings.h"
 #include "net/minecraft/src/ChunkProvider.h"
 #include "net/minecraft/src/ChunkProviderLoadOrGenerate.h"
 #include "net/minecraft/src/Config.h"
@@ -112,6 +113,9 @@ int_t platformViewDistanceVisibleRadius()
 	// Packet51 burst was still arriving. Clamp the whole pipeline (renderer
 	// grid, fog, cache and unload radii) to the multiplayer budget.
 	Minecraft *minecraft = Minecraft::getMinecraft();
+	if (minecraft != nullptr && minecraft->gameSettings != nullptr &&
+	    minecraft->gameSettings->performanceMode && radius > PS2_PERFORMANCE_VIEW_RADIUS)
+		radius = PS2_PERFORMANCE_VIEW_RADIUS;
 	if (minecraft != nullptr && minecraft->theWorld != nullptr &&
 	    minecraft->theWorld->multiplayerWorld && radius > PS2_MP_MAX_VIEW_DISTANCE_RADIUS)
 		radius = PS2_MP_MAX_VIEW_DISTANCE_RADIUS;

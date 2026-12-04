@@ -1,14 +1,19 @@
 #include "WorldProviderHell.h"
 #include "WorldChunkManagerHell.h"
+#include "WorldChunkManagerNether.h"
 #include "ChunkProviderHell.h"
 #include "BiomeGenBase.h"
 #include "Block.h"
+#include "NewFeatures.h"
 #include "World.h"
 #include "Vec3D.h"
 
 void WorldProviderHell::registerWorldChunkManager()
 {
-    worldChunkMgr = new WorldChunkManagerHell(BiomeGenBase::hell, 1.0, 0.0);
+    if (NewFeatures::enabledForWorld(worldObj))
+        worldChunkMgr = new WorldChunkManagerNether(worldObj != nullptr ? worldObj->getRandomSeed() : 0LL);
+    else
+        worldChunkMgr = new WorldChunkManagerHell(BiomeGenBase::hell, 1.0, 0.0);
     isNether    = true;
     isHellWorld = true;
     hasNoSky    = true;

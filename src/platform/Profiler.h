@@ -63,3 +63,9 @@ void platformProfileMobSpawn(long long ns);
 void platformProfileSaveWorldInfo(long long ns);
 void platformProfileMapStorage(long long ns);
 void platformProfileChunkEvict(long long ns);
+
+#ifdef PS2_PLATFORM
+// Monotonic chunk-build counter for the perf harness; not reset with the
+// periodic report counters.
+extern "C" unsigned long ps2_perf_total_chunk_builds();
+#endif

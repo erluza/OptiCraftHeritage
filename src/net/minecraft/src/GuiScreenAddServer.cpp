@@ -12,9 +12,15 @@
 
 GuiScreenAddServer::GuiScreenAddServer(GuiScreen *parent, ServerNBTStorage *server)
     : parentGui(parent), serverAddress(nullptr), serverName(nullptr), buttonAdd(nullptr),
-      buttonVersion(nullptr), serverNBTStorage(server),
+      buttonEra(nullptr), buttonVersion(nullptr), serverNBTStorage(server),
+      selectedEra(protocol::ProtocolEra::Auto),
       selectedVersion(server != nullptr ? server->version : ProtocolVersions::kAutoVersion)
 {
+    if (selectedVersion != ProtocolVersions::kAutoVersion)
+    {
+        if (const auto *d = protocol::findProtocol(static_cast<int>(selectedVersion)))
+            selectedEra = d->era;
+    }
 }
 
 GuiScreenAddServer::~GuiScreenAddServer()
@@ -54,10 +60,12 @@ void GuiScreenAddServer::initGui()
     // focus follows the screen instead of skipping directly to Add/Cancel.
     controlList.push_back(new GuiTextFieldSelector(10, width / 2 - 100, 76, 200, 20));
     controlList.push_back(new GuiTextFieldSelector(11, width / 2 - 100, 116, 200, 20));
-    // Sits between the address field and the action buttons so the pad
-    // focus order keeps matching the visual top-to-bottom order.
-    controlList.push_back(buttonVersion = new GuiButton(2, width / 2 - 100, height / 4 + 84,
-                                                        200, 20, ""));
+    // Era + Version buttons sit side by side between the address field and
+    // Add/Cancel so D-pad/mouse selection never scrolls past 40 versions blindly.
+    controlList.push_back(buttonEra = new GuiButton(3, width / 2 - 100, height / 4 + 84,
+                                                    78, 20, ""));
+    controlList.push_back(buttonVersion = new GuiButton(2, width / 2 - 18, height / 4 + 84,
+                                                        118, 20, ""));
     updateVersionButtonLabel();
     controlList.push_back(buttonAdd = new GuiButton(0, width / 2 - 100, height / 4 + 108,
                                                     translate->translateKey("addServer.add")));
@@ -90,6 +98,11 @@ void GuiScreenAddServer::actionPerformed(GuiButton *button)
     else if (button->id == 1)
     {
         if (parentGui != nullptr) parentGui->confirmClicked(false, 0);
+    }
+    else if (button->id == 3)
+    {
+        cycleEra();
+        updateVersionButtonLabel();
     }
     else if (button->id == 2)
     {
@@ -174,38 +187,91 @@ void GuiScreenAddServer::updateAddButtonState()
     buttonAdd->enabled = valid;
 }
 
+void GuiScreenAddServer::cycleEra()
+{
+    switch (selectedEra)
+    {
+    case protocol::ProtocolEra::Auto:
+        selectedEra = protocol::ProtocolEra::ModernJava;
+        break;
+    case protocol::ProtocolEra::ModernJava:
+        selectedEra = protocol::ProtocolEra::PreFlattening;
+        break;
+    case protocol::ProtocolEra::PreFlattening:
+        selectedEra = protocol::ProtocolEra::Legacy;
+        break;
+    case protocol::ProtocolEra::Legacy:
+        selectedEra = protocol::ProtocolEra::Bedrock;
+        break;
+    case protocol::ProtocolEra::Bedrock:
+    default:
+        selectedEra = protocol::ProtocolEra::Auto;
+        break;
+    }
+
+    if (selectedEra == protocol::ProtocolEra::Auto)
+    {
+        selectedVersion = ProtocolVersions::kAutoVersion;
+        return;
+    }
+
+    const auto *cur = protocol::findProtocol(static_cast<int>(selectedVersion));
+    if (cur != nullptr && cur->era == selectedEra &&
+        ProtocolVersions::isEnabledForAdapter(cur->id))
+        return;
+
+    for (const auto &d : protocol::allProtocols())
+    {
+        if (d.id != protocol::kAutoProtocol && d.era == selectedEra &&
+            ProtocolVersions::isEnabledForAdapter(d.id))
+        {
+            selectedVersion = static_cast<int_t>(d.id);
+            return;
+        }
+    }
+}
+
 void GuiScreenAddServer::cycleVersion()
 {
-    // Auto -> next supported version -> ... -> wrap back to Auto. Registry
-    // entries the build cannot speak stay unselectable until the matching
-    // translation adapter exists (see ProtocolVersion.h).
-    const auto &versions = ProtocolVersions::all();
-    int_t next = ProtocolVersions::kAutoVersion;
-    bool takeNext = selectedVersion == ProtocolVersions::kAutoVersion;
-    for (std::size_t i = 0; i < versions.size(); i++)
+    const auto &all = protocol::allProtocols();
+    const bool allowAuto = (selectedEra == protocol::ProtocolEra::Auto);
+    int_t next = allowAuto ? ProtocolVersions::kAutoVersion : selectedVersion;
+    int_t firstInEra = ProtocolVersions::kAutoVersion;
+    bool takeNext = (selectedVersion == ProtocolVersions::kAutoVersion);
+    bool wrapped = false;
+
+    for (const auto &d : all)
     {
-        const ProtocolVersionInfo &info = versions[i];
-        if (!info.supported)
+        if (d.id == protocol::kAutoProtocol || !ProtocolVersions::isEnabledForAdapter(d.id))
             continue;
+        if (!allowAuto && d.era != selectedEra)
+            continue;
+        if (firstInEra == ProtocolVersions::kAutoVersion)
+            firstInEra = static_cast<int_t>(d.id);
         if (takeNext)
         {
-            next = info.protocolId;
+            next = static_cast<int_t>(d.id);
+            wrapped = true;
             break;
         }
-        if (info.protocolId == selectedVersion)
+        if (static_cast<int_t>(d.id) == selectedVersion)
             takeNext = true;
     }
+
+    if (!wrapped && !allowAuto && firstInEra != ProtocolVersions::kAutoVersion)
+        next = firstInEra;
+
     selectedVersion = next;
 }
 
 void GuiScreenAddServer::updateVersionButtonLabel()
 {
+    if (buttonEra != nullptr)
+        buttonEra->displayString = std::string(uiText("Era")) + ": " + ProtocolVersions::eraLabel(selectedEra);
     if (buttonVersion == nullptr)
         return;
-    const std::string versionName = selectedVersion == ProtocolVersions::kAutoVersion
-                                        ? uiText("Auto")
-                                        : ProtocolVersions::displayName(selectedVersion);
-    buttonVersion->displayString = uiText("Version") + ": " + versionName;
+    const std::string badge = ProtocolVersions::displayBadge(selectedVersion);
+    buttonVersion->displayString = std::string(uiText("Ver")) + ": " + badge;
 }
 
 void GuiScreenAddServer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)

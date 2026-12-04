@@ -5,7 +5,7 @@
 
 class Minecraft;
 
-// One-shot OCH 101.2 welcome modal. Both buttons dismiss it; dismissal is
+// One-shot OCH 105.0 welcome modal. Both buttons dismiss it; dismissal is
 // persisted both in options.txt and in a marker file so it cannot come back
 // after a normal restart.
 class GuiWelcome101 : public GuiScreen

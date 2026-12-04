@@ -78,6 +78,12 @@ bool BlockPortal::tryToCreatePortal(World *world, int_t i, int_t j, int_t k)
 
 void BlockPortal::onNeighborBlockChange(World *world, int_t i, int_t j, int_t k, int_t l)
 {
+    // The Creative item places a standalone decorative portal with metadata
+    // bit 8. It has no obsidian frame, so the normal frame validator must not
+    // delete it when a neighbour changes.
+    if ((world->getBlockMetadata(i, j, k) & 8) != 0)
+        return;
+
     int_t i1 = 0;
     int_t j1 = 1;
     if (world->getBlockId(i - 1, j, k) == blockID || world->getBlockId(i + 1, j, k) == blockID)
@@ -117,6 +123,30 @@ void BlockPortal::onNeighborBlockChange(World *world, int_t i, int_t j, int_t k,
 
 bool BlockPortal::shouldSideBeRendered(IBlockAccess *iblockaccess, int_t i, int_t j, int_t k, int_t l)
 {
+    // (i,j,k) is the neighbour position. Recover this block's coordinates so
+    // a Creative-placed standalone portal still emits its two broad faces
+    // even though it has no adjacent portal blocks.
+    int_t currentX = i;
+    int_t currentY = j;
+    int_t currentZ = k;
+    if (l == 0) ++currentY;
+    else if (l == 1) --currentY;
+    else if (l == 2) ++currentZ;
+    else if (l == 3) --currentZ;
+    else if (l == 4) ++currentX;
+    else if (l == 5) --currentX;
+
+    if (iblockaccess->getBlockId(currentX, currentY, currentZ) == blockID &&
+        (iblockaccess->getBlockMetadata(currentX, currentY, currentZ) & 8) != 0)
+    {
+        // Match setBlockBoundsBasedOnState(): a portal next to another portal
+        // along X is thin in Z and shows its Z faces; otherwise it is thin in
+        // X and shows its X faces.
+        const bool alongX = iblockaccess->getBlockId(currentX - 1, currentY, currentZ) == blockID ||
+                            iblockaccess->getBlockId(currentX + 1, currentY, currentZ) == blockID;
+        return alongX ? (l == 2 || l == 3) : (l == 4 || l == 5);
+    }
+
     if (iblockaccess->getBlockId(i, j, k) == blockID) return false;
     bool flag  = iblockaccess->getBlockId(i - 1, j, k) == blockID && iblockaccess->getBlockId(i - 2, j, k) != blockID;
     bool flag1 = iblockaccess->getBlockId(i + 1, j, k) == blockID && iblockaccess->getBlockId(i + 2, j, k) != blockID;

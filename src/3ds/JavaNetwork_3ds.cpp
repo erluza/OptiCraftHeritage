@@ -342,6 +342,7 @@ public:
 		releaseSocket();
 		closing.store(false, std::memory_order_release);
 		readInterrupted.store(false, std::memory_order_release);
+		readTimeoutMs.store(0, std::memory_order_release);
 		receivedBytes.store(0, std::memory_order_release);
 		sentBytes.store(0, std::memory_order_release);
 		remoteAddress = host + ":" + std::to_string(port);
@@ -445,19 +446,9 @@ public:
 		    closing.load(std::memory_order_acquire))
 			return -1;
 
-		// The PS2 backend reads from a non-blocking socket and only waits
-		// between attempts; these sockets are O_NONBLOCK too (see
-		// openBlockingConnection), so ask recv() first: with data already
-		// queued -- every packet during a map stream -- one IPC
-		// round-trip returns it, where the select-first shape paid two.
-		//
-		// The wait runs in 20 ms slices (not the Wii's 100 ms) so a
-		// close()/interruptRead() from another thread takes effect promptly
-		// and an idle-arriving packet is never held for more than a slice;
-		// the PS2 buys the same liveness with a 2 ms busy-poll, which on
-		// this console -- where the reader shares its core with the writer
-		// and the CPP worker -- is pure scheduling pressure for the same
-		// result.
+		const int timeoutMs = readTimeoutMs.load(std::memory_order_acquire);
+		const long long deadlineMs = timeoutMs > 0 ? (steadyMs() + timeoutMs) : 0;
+
 		while (!closing.load(std::memory_order_acquire) &&
 		       !readInterrupted.load(std::memory_order_acquire))
 		{
@@ -474,26 +465,32 @@ public:
 			if (errno != EAGAIN && errno != EWOULDBLOCK)
 				return -1; // real read error
 
+			long long sliceUs = 20000;
+			if (timeoutMs > 0)
+			{
+				const long long remainingMs = deadlineMs - steadyMs();
+				if (remainingMs <= 0)
+					return -1;
+				sliceUs = (remainingMs < 20 ? remainingMs : 20) * 1000LL;
+			}
+
 			fd_set readSet;
 			struct timeval tv{};
 			tv.tv_sec = 0;
-			tv.tv_usec = 20000; // 20 ms slices
+			tv.tv_usec = static_cast<long>(sliceUs);
 
 			FD_ZERO(&readSet);
 			FD_SET(socketFd, &readSet);
 
 			const int ready = ::select(socketFd + 1, &readSet, nullptr, nullptr, &tv);
-			// Re-check after the wait: close() may have retired this
-			// descriptor while select() slept, and its number can already
-			// have been recycled by a later connection.
 			if (fd.load(std::memory_order_acquire) != socketFd ||
 			    closing.load(std::memory_order_acquire) ||
 			    readInterrupted.load(std::memory_order_acquire))
 				return -1;
 			if (ready < 0)
 				return -1;
-			// ready == 0 (slice elapsed) or readable: loop, and the
-			// non-blocking recv re-samples for real.
+			if (ready == 0 && timeoutMs > 0 && steadyMs() >= deadlineMs)
+				return -1;
 		}
 		return -1;
 	}
@@ -565,6 +562,11 @@ public:
 		       !closing.load(std::memory_order_acquire);
 	}
 
+	void setReadTimeout(int timeoutMs) override
+	{
+		readTimeoutMs.store(timeoutMs > 0 ? timeoutMs : 0, std::memory_order_release);
+	}
+
 	void interruptRead() override
 	{
 		// Flag only, like the Wii: the select-sliced reader notices within
@@ -605,6 +607,7 @@ private:
 	std::atomic<int> fd{-1};
 	std::atomic_bool closing{true};
 	std::atomic_bool readInterrupted{false};
+	std::atomic<int> readTimeoutMs{0};
 	std::atomic<std::size_t> receivedBytes{0};
 	std::atomic<std::size_t> sentBytes{0};
 	PlatformMutex writeLock;
@@ -726,9 +729,123 @@ private:
 	SocketOutputBuffer buffer;
 };
 
+class DsUdpSocket final : public UdpSocket
+{
+public:
+	~DsUdpSocket() override { close(); }
+
+	bool connect(const std::string &host, int port) override
+	{
+		close();
+		if (host.empty() || port < 1 || port > 65535 || !DsNetwork::initialize())
+			return false;
+
+		sockaddr_in target{};
+		target.sin_family = AF_INET;
+		target.sin_port = htons(static_cast<unsigned short>(port));
+		if (inet_aton(host.c_str(), &target.sin_addr) == 0)
+		{
+			addrinfo hints{};
+			hints.ai_family = AF_INET;
+			hints.ai_socktype = SOCK_DGRAM;
+			addrinfo *head = nullptr;
+			if (getaddrinfo(host.c_str(), nullptr, &hints, &head) != 0 || head == nullptr)
+			{
+				if (head != nullptr) freeaddrinfo(head);
+				return false;
+			}
+			bool ok = false;
+			for (addrinfo *it = head; it != nullptr; it = it->ai_next)
+			{
+				if (it->ai_family == AF_INET && it->ai_addr != nullptr)
+				{
+					std::memcpy(&target.sin_addr,
+					            &reinterpret_cast<sockaddr_in *>(it->ai_addr)->sin_addr,
+					            sizeof(target.sin_addr));
+					ok = true;
+					break;
+				}
+			}
+			freeaddrinfo(head);
+			if (!ok)
+				return false;
+		}
+
+		const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+		if (s < 0)
+			return false;
+		DsNetwork::acquireSocket();
+		if (::connect(s, reinterpret_cast<sockaddr *>(&target), sizeof(target)) < 0)
+		{
+			::close(s);
+			DsNetwork::releaseSocket();
+			return false;
+		}
+		fd_.store(s, std::memory_order_release);
+		closing_.store(false, std::memory_order_release);
+		return true;
+	}
+
+	int recvPacket(void *buffer, int maxLength) override
+	{
+		if (buffer == nullptr || maxLength <= 0)
+			return -1;
+		const int s = fd_.load(std::memory_order_acquire);
+		if (s < 0 || closing_.load(std::memory_order_acquire))
+			return -1;
+		const int timeoutMs = readTimeoutMs_.load(std::memory_order_acquire);
+		fd_set readSet;
+		FD_ZERO(&readSet);
+		FD_SET(s, &readSet);
+		struct timeval tv{};
+		tv.tv_sec = timeoutMs > 0 ? timeoutMs / 1000 : 0;
+		tv.tv_usec = timeoutMs > 0 ? (timeoutMs % 1000) * 1000 : 50000;
+		const int ready = ::select(s + 1, &readSet, nullptr, nullptr, &tv);
+		if (ready == 0)
+			return 0;
+		if (ready < 0)
+			return -1;
+		const ssize_t r = ::recv(s, buffer, static_cast<std::size_t>(maxLength), 0);
+		return r > 0 ? static_cast<int>(r) : (r == 0 ? 0 : -1);
+	}
+
+	bool sendPacket(const void *data, int length) override
+	{
+		if (data == nullptr || length <= 0)
+			return false;
+		const int s = fd_.load(std::memory_order_acquire);
+		if (s < 0 || closing_.load(std::memory_order_acquire))
+			return false;
+		return ::send(s, data, static_cast<std::size_t>(length), 0) == length;
+	}
+
+	void setReadTimeout(int timeoutMs) override
+	{
+		readTimeoutMs_.store(timeoutMs > 0 ? timeoutMs : 0, std::memory_order_release);
+	}
+
+	void close() override
+	{
+		closing_.store(true, std::memory_order_release);
+		const int s = fd_.load(std::memory_order_acquire);
+		if (s >= 0)
+		{
+			fd_.store(-1, std::memory_order_release);
+			::close(s);
+			DsNetwork::releaseSocket();
+		}
+	}
+
+private:
+	std::atomic<int> fd_{-1};
+	std::atomic<bool> closing_{false};
+	std::atomic<int> readTimeoutMs_{50};
+};
+
 }
 
 std::unique_ptr<Socket> createSocket() { return std::make_unique<DsSocket>(); }
+std::unique_ptr<UdpSocket> createUdpSocket() { return std::make_unique<DsUdpSocket>(); }
 std::unique_ptr<std::istream> createInputStream(Socket &socket) { return std::make_unique<SocketInputStream>(socket); }
 std::unique_ptr<std::ostream> createOutputStream(Socket &socket) { return std::make_unique<SocketOutputStream>(socket); }
 

@@ -30,6 +30,12 @@ public:
 	// alive for as long as the Slot referenced it.
 	IInventory *getInventory() const { return inventory; }
 
+	// Some screens (the 26.3 Creative tab) keep one slot set mounted and hide
+	// the rest while a different tab is active. Hidden slots must not draw,
+	// hit-test or take part in D-pad navigation.
+	bool isVisible() const { return visible; }
+	void setVisible(bool value) { visible = value; }
+
 protected:
 	virtual void onCrafting(ItemStack *itemstack, int_t amount);
 	virtual void onCrafting(ItemStack *itemstack);
@@ -42,4 +48,5 @@ public:
 	int_t slotNumber = 0;
 	int_t xDisplayPosition;
 	int_t yDisplayPosition;
+	bool visible = true;
 };

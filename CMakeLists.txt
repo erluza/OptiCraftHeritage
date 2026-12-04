@@ -15,7 +15,21 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/SourceSelection.cmake)
 file(GLOB FDLIBM_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/java/fdlibm/*.c"
 )
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+if(MSVC)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        set_source_files_properties(
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/java/StrictMathCompat.cpp"
+            ${FDLIBM_SOURCES}
+            PROPERTIES COMPILE_OPTIONS "/fp:strict;-fno-strict-aliasing"
+        )
+    else()
+        set_source_files_properties(
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/java/StrictMathCompat.cpp"
+            ${FDLIBM_SOURCES}
+            PROPERTIES COMPILE_OPTIONS "/fp:strict"
+        )
+    endif()
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     set_source_files_properties(
         "${CMAKE_CURRENT_SOURCE_DIR}/src/java/StrictMathCompat.cpp"
         ${FDLIBM_SOURCES}
@@ -28,12 +42,6 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         # walk report). Every consumer of sqrt/atan2/log/pow on the console
         # goes through these TUs, so the flag rides with -ffp-contract=off.
         PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-fno-strict-aliasing"
-    )
-elseif(MSVC)
-    set_source_files_properties(
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/java/StrictMathCompat.cpp"
-        ${FDLIBM_SOURCES}
-        PROPERTIES COMPILE_OPTIONS "/fp:strict"
     )
 endif()
 
@@ -140,13 +148,49 @@ opticraft_add_optional_test(ProtocolTranslator189Tests
     tests/ProtocolTranslator189Tests.cpp
     src/net/minecraft/src/ProtocolTranslator189.cpp
     src/net/minecraft/src/AuthJson.cpp
+    src/net/minecraft/src/protocol/PreFlatteningMappings.cpp
+    src/net/minecraft/src/protocol/ProtocolRegistry.cpp
 )
+if(TARGET ProtocolTranslator189Tests)
+    target_include_directories(ProtocolTranslator189Tests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/net/minecraft/src"
+    )
+endif()
 
 opticraft_add_optional_test(LauncherAccountsTests
     tests/LauncherAccountsTests.cpp
     src/net/minecraft/src/LauncherAccounts.cpp
     src/net/minecraft/src/AuthJson.cpp
 )
+
+opticraft_add_optional_test(MultiVersionProtocolTests
+    tests/MultiVersionProtocolTests.cpp
+    src/net/minecraft/src/CryptoStreamBuf.cpp
+    src/net/minecraft/src/EncryptionAdapter_189.cpp
+    src/net/minecraft/src/protocol/BedrockCrypto.cpp
+    src/net/minecraft/src/protocol/DnsSrv.cpp
+    src/net/minecraft/src/protocol/OcProtoTable.cpp
+    src/net/minecraft/src/protocol/PreFlatteningMappings.cpp
+    src/net/minecraft/src/protocol/ProtocolRegistry.cpp
+    src/net/minecraft/src/protocol/RakNetClient.cpp
+    src/java/JavaNetwork.cpp
+    src/java/System.cpp
+)
+if(TARGET MultiVersionProtocolTests)
+    target_include_directories(MultiVersionProtocolTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/net/minecraft/src"
+        "${CMAKE_CURRENT_SOURCE_DIR}/external/mbedtls/include"
+    )
+    target_compile_definitions(MultiVersionProtocolTests PRIVATE
+        PROTOCOL_STANDALONE_TEST=1
+        OPTICRAFT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    target_link_libraries(MultiVersionProtocolTests PRIVATE mbedcrypto)
+    if(WIN32)
+        target_link_libraries(MultiVersionProtocolTests PRIVATE ws2_32)
+    endif()
+endif()
 
 opticraft_add_optional_test(JavaHashSetTests
     tests/JavaHashSetTests.cpp
@@ -263,6 +307,13 @@ add_subdirectory(external/openal-soft EXCLUDE_FROM_ALL)
 # conserva la política estricta.
 if(TARGET OpenAL AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(OpenAL PRIVATE -Wno-error=function-effects)
+    # clang-cl against MSVC STL: [[clang::nonblocking]] on member pointers breaks std::_Is_memfunptr
+    if(WIN32 AND MSVC)
+        target_compile_options(OpenAL PRIVATE
+            $<$<COMPILE_LANGUAGE:CXX>:-Wno-builtin-macro-redefined>
+            "$<$<COMPILE_LANGUAGE:CXX>:-D__has_cpp_attribute(x)=0>"
+        )
+    endif()
 endif()
 
 # --- Microsoft account login ------------------------------------------------
@@ -499,6 +550,16 @@ if(PC_LEGACY_BUILD)
     set_target_properties(OptiCraft PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY_RELEASE
         "${CMAKE_CURRENT_SOURCE_DIR}/bin/gcc32-legacy-release"
+    )
+endif()
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resources/proto/proto.pak")
+    add_custom_command(TARGET OptiCraft POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/resources/proto/proto.pak"
+            "$<TARGET_FILE_DIR:OptiCraft>/proto.pak"
+        COMMENT "Staging proto.pak beside OptiCraft executable"
+        VERBATIM
     )
 endif()
 

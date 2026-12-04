@@ -29,6 +29,11 @@ std::unique_ptr<Socket> createSocket()
     return nullptr;
 }
 
+std::unique_ptr<UdpSocket> createUdpSocket()
+{
+    return nullptr;
+}
+
 std::unique_ptr<std::istream> createInputStream(Socket &)
 {
     return nullptr;

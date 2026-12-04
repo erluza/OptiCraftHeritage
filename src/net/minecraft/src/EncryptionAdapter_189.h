@@ -40,6 +40,11 @@ public:
 	// verifyToken), generate the shared secret, RSA-encrypt it, and prepare
 	// the Encryption Response. Returns false on malformed input.
 	bool setupEncryption(const uint8_t *payload, std::size_t len);
+	bool setupEncryption(const uint8_t *payload, std::size_t len, bool shortLengths);
+	bool setupEncryptionRaw(const uint8_t *serverId, std::size_t serverIdLen,
+	                        const uint8_t *publicKeyDer, std::size_t publicKeyLen,
+	                        const uint8_t *verifyToken, std::size_t verifyTokenLen,
+	                        bool shortLengths);
 
 	// Returns the Encryption Response packet payload (serverbound, id 0x01):
 	//   VarInt len(128) + encryptedSharedSecret(128) +

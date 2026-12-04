@@ -7,12 +7,23 @@ class PositionTextureVertex;
 class Tessellator;
 class TexturedQuad;
 
+struct CustomBoxFaceUV
+{
+    int u0 = 0;
+    int v0 = 0;
+    int u1 = 0;
+    int v1 = 0;
+};
+
 // net.minecraft.src.ModelBox
 class ModelBox
 {
 public:
     ModelBox(ModelRenderer* renderer, int textureOffsetX, int textureOffsetY,
              float x, float y, float z, int sizeX, int sizeY, int sizeZ, float scale);
+    ModelBox(ModelRenderer* renderer, float x, float y, float z,
+             int sizeX, int sizeY, int sizeZ, float scale,
+             const CustomBoxFaceUV faceUVs[5], bool skipBackFace = true);
     ~ModelBox();
 
     void render(Tessellator* tessellator, float scale) const;

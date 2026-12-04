@@ -425,15 +425,16 @@ int_t GuiMultiplayer::parseIntWithDefault(const std::string &value, int_t defaul
 
 void GuiMultiplayer::splitServerAddress(const std::string &address, std::string &host, int_t &port)
 {
-    host = address;
+    const std::string trimmed = String::trimJava(address);
+    host = trimmed;
     port = 25565;
-    if (!address.empty() && address.front() == '[')
+    if (!trimmed.empty() && trimmed.front() == '[')
     {
-        const std::size_t close = address.find(']');
+        const std::size_t close = trimmed.find(']');
         if (close != std::string::npos && close > 0)
         {
-            host = address.substr(1, close - 1);
-            std::string rest = String::trimJava(address.substr(close + 1));
+            host = String::trimJava(trimmed.substr(1, close - 1));
+            std::string rest = String::trimJava(trimmed.substr(close + 1));
             if (!rest.empty() && rest.front() == ':')
             {
                 int_t parsed = 0;
@@ -443,17 +444,17 @@ void GuiMultiplayer::splitServerAddress(const std::string &address, std::string 
             return;
         }
     }
-    const std::vector<jstring> parts = String::splitJava(address, ':');
+    const std::vector<jstring> parts = String::splitJava(trimmed, ':');
     if (parts.size() == 2)
     {
-        host = parts[0];
+        host = String::trimJava(parts[0]);
         int_t parsed = 0;
         if (String::tryParseInt(String::trimJava(parts[1]), parsed))
             port = parsed;
     }
     else if (parts.size() > 2)
     {
-        host = address;
+        host = trimmed;
     }
 }
 
@@ -501,12 +502,57 @@ void GuiMultiplayer::joinServer(const std::shared_ptr<ServerNBTStorage> &server)
     std::string host;
     int_t port = 25565;
     splitServerAddress(server->host, host, port);
-    // Per-server override wins over the global default (options.txt's
-    // serverVersion); anything the build cannot speak clamps to the native
-    // protocol so a hand-edited entry never reaches Packet1Login.
-    int_t protocolVersion = server->version != ProtocolVersions::kAutoVersion
-                                ? server->version
-                                : mc->gameSettings->serverVersion;
+    const bool explicitPort = server->host.find(':') != std::string::npos;
+
+    int_t configuredVersion = server->version;
+    int_t detectedVersion = ProtocolVersions::kAutoVersion;
+    {
+        std::lock_guard<std::mutex> guard(server->stateMutex);
+        detectedVersion = server->detectedVersion;
+    }
+
+    int_t protocolVersion = configuredVersion;
+    if (configuredVersion == ProtocolVersions::kAutoVersion)
+    {
+        if (detectedVersion != ProtocolVersions::kAutoVersion)
+        {
+            protocolVersion = detectedVersion;
+        }
+        else
+        {
+            int probed = 0;
+            std::string m;
+            int o = -1, mx = -1;
+            long long ms = 0;
+            if (protocol::pollServerUnified(host, static_cast<int>(port), protocol::kAutoProtocol,
+                                            probed, m, o, mx, ms, nullptr) &&
+                probed > 0)
+            {
+                protocolVersion = static_cast<int_t>(probed);
+            }
+            else if (!explicitPort)
+            {
+                // Also probe Bedrock default UDP port 19132 if bare hostname didn't specify a port
+                if (protocol::pollServerUnified(host, 19132, protocol::kBedrockAutoProtocol,
+                                                probed, m, o, mx, ms, nullptr) &&
+                    probed > 0)
+                {
+                    port = 19132;
+                    protocolVersion = static_cast<int_t>(probed);
+                }
+            }
+        }
+    }
+    if (!explicitPort && protocol::isBedrockProtocol(static_cast<int>(protocolVersion)))
+        port = 19132;
+    // Never downgrade an unresolved Auto-Detect join to legacy 1.2.5 (29):
+    // 1.2.5's raw 0x02 binary handshake makes every 1.7-26.x Netty server
+    // drop the connection silently ("End of stream"). Use Netty 1.8.9 (47)
+    // on Java ports or Bedrock Auto on 19132 so ViaVersion/proxies answer cleanly.
+    if (protocolVersion == ProtocolVersions::kAutoVersion)
+        protocolVersion = (port == 19132)
+            ? static_cast<int_t>(protocol::kBedrockAutoProtocol)
+            : static_cast<int_t>(protocol::kProtocol189);
     protocolVersion = ProtocolVersions::resolveSupported(protocolVersion);
     mc->displayGuiScreen(new GuiConnecting(mc, host, port, protocolVersion));
 #endif
@@ -881,116 +927,51 @@ void GuiMultiplayer::pollServer(const std::shared_ptr<ServerNBTStorage> &server)
     std::string host;
     int_t port = 25565;
     splitServerAddress(server->host, host, port);
+    const bool explicitPort = server->host.find(':') != std::string::npos;
 
-    std::unique_ptr<JavaNetwork::Socket> socket = JavaNetwork::createSocket();
-    if (socket == nullptr || !socket->connect(host, port))
+    int_t version = server->version;
+    if (!explicitPort && protocol::isBedrockProtocol(static_cast<int>(version)))
+        port = 19132;
+
+    int resolvedProto = static_cast<int>(version);
+    std::string motd;
+    int online = -1;
+    int maximum = -1;
+    long long lagMs = 0;
+    std::vector<std::string> playerNames;
+    bool ok = protocol::pollServerUnified(host, static_cast<int>(port), static_cast<int>(version),
+                                          resolvedProto, motd, online, maximum, lagMs, &playerNames);
+    if (!ok && version == ProtocolVersions::kAutoVersion && !explicitPort)
     {
-        markOffline();
-        return;
+        // Auto-Detect bare hostname: also check Bedrock default UDP port 19132.
+        if (protocol::pollServerUnified(host, 19132, protocol::kBedrockAutoProtocol,
+                                        resolvedProto, motd, online, maximum, lagMs, &playerNames))
+            ok = true;
     }
-    // Bounded status exchange: the server list must never park the worker on
-    // a host that accepts TCP and then never answers the ping.
-    socket->setReadTimeout(5000);
-
-    // 1.8.9-pinned rows (or Auto following a 1.8.9 global default) answer
-    // the 1.8 status handshake instead of the 0xFE ping.
-    {
-        int_t version = server->version;
-        if (version == ProtocolVersions::kAutoVersion)
-        {
-            Minecraft *mc = Minecraft::getMinecraft();
-            version = (mc != nullptr && mc->gameSettings != nullptr)
-                          ? mc->gameSettings->serverVersion
-                          : ProtocolVersions::kNativeVersion;
-        }
-        version = ProtocolVersions::resolveSupported(version);
-        if (version == translator189::kTargetProtocol)
-        {
-            std::string motd;
-            int online = 0;
-            int maximum = 0;
-            long long lagMs = 0;
-            std::vector<std::string> playerNames;
-            socket->close();
-            if (!Translator189Connection::pollStatus(host, (int)port, motd, online, maximum, lagMs,
-                                                     &playerNames))
-            {
-                markOffline();
-                return;
-            }
-            const std::string resolvedMotd = "\xC2\xA7" "7" + motd;
-            const std::string resolvedCount = online >= 0 && maximum > 0
-                ? "\xC2\xA7" "7" + std::to_string(online) + "\xC2\xA7" "8/" "\xC2\xA7" "7" + std::to_string(maximum)
-                : "\xC2\xA7" "8???";
-            {
-                std::lock_guard<std::mutex> guard(server->stateMutex);
-                server->motd = resolvedMotd;
-                server->playerCount = resolvedCount;
-                server->playerNames.clear();
-                server->playerNames.reserve(playerNames.size());
-                for (const std::string &name : playerNames)
-                    server->playerNames.emplace_back(name);
-                ++server->playerNamesRevision;
-            }
-            return;
-        }
-    }
-
-    std::unique_ptr<std::istream> input = JavaNetwork::createInputStream(*socket);
-    const char ping = (char)254;
-    if (!socket->write(&ping, 1))
+    if (!ok)
     {
         markOffline();
         return;
     }
 
-    const int packetId = input->get();
-    if (packetId != 255)
-    {
-        markOffline();
-        return;
-    }
-
-    std::string response;
-    try
-    {
-        response = Packet::readString(*input, 256);
-    }
-    catch (...)
-    {
-        markOffline();
-        return;
-    }
-    socket->close();
-
-    std::vector<jstring> fields;
-    const std::string delimiter = "\xC2\xA7";
-    std::size_t fieldStart = 0;
-    for (std::size_t separator = response.find(delimiter); separator != std::string::npos;
-         separator = response.find(delimiter, fieldStart))
-    {
-        fields.emplace_back(response.substr(fieldStart, separator - fieldStart));
-        fieldStart = separator + delimiter.size();
-    }
-    fields.emplace_back(response.substr(fieldStart));
-    std::string motd = fields.empty() ? response : std::string(fields[0]);
-    int_t online = -1;
-    int_t maximum = -1;
-    if (fields.size() >= 3)
-    {
-        String::tryParseInt(fields[1], online);
-        String::tryParseInt(fields[2], maximum);
-    }
     const std::string resolvedMotd = "\xC2\xA7" "7" + motd;
     const std::string resolvedCount = online >= 0 && maximum > 0
         ? "\xC2\xA7" "7" + std::to_string(online) + "\xC2\xA7" "8/" "\xC2\xA7" "7" + std::to_string(maximum)
         : "\xC2\xA7" "8???";
     {
         std::lock_guard<std::mutex> guard(server->stateMutex);
+        server->lag = static_cast<long_t>(std::max<long long>(0, lagMs));
+        server->detectedVersion = static_cast<int_t>(resolvedProto);
         server->motd = resolvedMotd;
         server->playerCount = resolvedCount;
         server->playerNames.clear();
+        server->playerNames.reserve(playerNames.size());
+        for (const std::string &name : playerNames)
+            server->playerNames.emplace_back(name);
         ++server->playerNamesRevision;
+        if (server->activity.size() >= ServerNBTStorage::kMaxActivityEntries)
+            server->activity.erase(server->activity.begin());
+        server->activity.push_back(ServerActivityEntry{System::currentTimeMillis(), server->lag, resolvedCount});
     }
 #endif
 }

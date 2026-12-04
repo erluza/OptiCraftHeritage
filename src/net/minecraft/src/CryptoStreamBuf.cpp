@@ -29,7 +29,7 @@ std::streambuf::int_type CryptoIStreamBuf::underflow()
 		setg(reinterpret_cast<char *>(plain_.data() + plainPos_),
 		     reinterpret_cast<char *>(plain_.data() + plainPos_),
 		     reinterpret_cast<char *>(plain_.data() + plain_.size()));
-		return static_cast<int_type>(*gptr());
+		return std::char_traits<char>::to_int_type(*gptr());
 	}
 
 	// Read a block of ciphertext from the underlying socket streambuf.
@@ -66,7 +66,7 @@ std::streambuf::int_type CryptoIStreamBuf::underflow()
 	setg(reinterpret_cast<char *>(plain_.data()),
 	     reinterpret_cast<char *>(plain_.data()),
 	     reinterpret_cast<char *>(plain_.data() + plain_.size()));
-	return static_cast<int_type>(*gptr());
+	return std::char_traits<char>::to_int_type(*gptr());
 }
 
 // ---------------------------------------------------------------------------
@@ -95,7 +95,11 @@ std::streambuf::int_type CryptoOStreamBuf::overflow(std::streambuf::int_type c)
 
 std::streambuf::int_type CryptoOStreamBuf::sync()
 {
-	return flushLocked() ? 0 : -1;
+	if (!flushLocked())
+		return -1;
+	if (underlying_ != nullptr && underlying_->pubsync() != 0)
+		return -1;
+	return 0;
 }
 
 std::streamsize CryptoOStreamBuf::xsputn(const char_type *s, std::streamsize n)
@@ -110,6 +114,8 @@ std::streamsize CryptoOStreamBuf::xsputn(const char_type *s, std::streamsize n)
 
 bool CryptoOStreamBuf::flushLocked()
 {
+	if (underlying_ == nullptr)
+		return false;
 	if (pending_.empty())
 		return true;
 

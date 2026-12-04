@@ -366,3 +366,44 @@
 2175 | Stripped Warped Hyphae | Hifas de distorsionado sin corteza
 2176 | Bamboo Mosaic | Mosaico de bambú
 2177 | Block of Stripped Bamboo | Bloque de bambú sin corteza
+2200 | Crimson Nylium | Nylium carmesí
+2201 | Warped Nylium | Nylium distorsionado
+2202 | Crimson Fungus | Hongo carmesí
+2203 | Warped Fungus | Hongo distorsionado
+2204 | Crimson Roots | Raíces carmesí
+2205 | Warped Roots | Raíces distorsionadas
+2206 | Nether Sprouts | Brotes del Nether
+2207 | Weeping Vines | Enredaderas lloronas
+2208 | Twisting Vines | Enredaderas retorcidas
+2209 | Magma Block | Bloque de magma
+2210 | Crying Obsidian | Obsidiana llorona
+2211 | Soul Fire | Fuego de alma
+2212 | Soul Torch | Antorcha de alma
+2213 | Soul Lantern | Linterna de alma
+2214 | Respawn Anchor | Ancla de reaparición
+2233 | Crimson Fence | Cerca carmesí
+2234 | Warped Fence | Cerca distorsionada
+2235 | Crimson Trapdoor | Trampilla carmesí
+2236 | Warped Trapdoor | Trampilla distorsionada
+2237 | Crimson Button | Botón carmesí
+2238 | Warped Button | Botón distorsionado
+2239 | Crimson Pressure Plate | Placa de presión carmesí
+2240 | Warped Pressure Plate | Placa de presión distorsionada
+2215 | Nether Brick Slab | Losa de ladrillos del Nether
+2216 | Nether Brick Slab | Losa de ladrillos del Nether
+2217 | Red Nether Brick Slab | Losa de ladrillos del Nether rojos
+2218 | Red Nether Brick Slab | Losa de ladrillos del Nether rojos
+2219 | Blackstone Slab | Losa de piedra negra
+2220 | Blackstone Slab | Losa de piedra negra
+2221 | Polished Blackstone Slab | Losa de piedra negra pulida
+2222 | Polished Blackstone Slab | Losa de piedra negra pulida
+2223 | Polished Blackstone Brick Slab | Losa de ladrillos de piedra negra pulida
+2224 | Polished Blackstone Brick Slab | Losa de ladrillos de piedra negra pulida
+2225 | Quartz Slab | Losa de cuarzo
+2226 | Quartz Slab | Losa de cuarzo
+2227 | Smooth Quartz Slab | Losa de cuarzo liso
+2228 | Smooth Quartz Slab | Losa de cuarzo liso
+2229 | Crimson Slab | Losa carmesí
+2230 | Crimson Slab | Losa carmesí
+2231 | Warped Slab | Losa distorsionada
+2232 | Warped Slab | Losa distorsionada

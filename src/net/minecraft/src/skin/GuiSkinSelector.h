@@ -3,6 +3,7 @@
 #include "platform/PlatformConfig.h"
 #include "net/minecraft/src/GuiScreen.h"
 #include "SkinManager.h"
+#include "BreastPhysicsState.h"
 #include <string>
 
 class GuiButton;
@@ -71,9 +72,12 @@ private:
     float walkSpeed;
     float walkPos;
     float attackSwing;
+    float previewAgeTicks;
 
     // 3D Player Model for previews
     ModelBiped *previewModel;
+    BreastPhysicsState previewLeftPhys;
+    BreastPhysicsState previewRightPhys;
 
     // Stored dimensions for click hit-testing
     int_t dialogLeft;
@@ -99,6 +103,7 @@ private:
     GuiButton *buttonLoadSkins;
     GuiButton *buttonDownloadSkin;
     GuiButton *buttonDeleteSkin;
+    GuiButton *buttonGenderOptions;
 
 #if PLATFORM_PS2
     bool ps2ActionReleaseLatch;

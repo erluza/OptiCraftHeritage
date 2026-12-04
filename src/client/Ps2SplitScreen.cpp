@@ -280,7 +280,7 @@ void tick(Minecraft *mc)
         if (mc->currentScreen == nullptr && !mc->isPlayerScreenActive(1))
         {
             if (mc->playerController != nullptr && mc->playerController->isInCreativeMode())
-                mc->displayPlayerScreen(1, new GuiContainerCreative(p2));
+                mc->displayPlayerScreen(1, GuiContainerCreative::create(p2));
             else
                 mc->displayPlayerScreen(1, new GuiInventory(p2));
             return;

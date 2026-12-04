@@ -9,6 +9,9 @@
 #include "WorldChunkManager.h"
 #include "Chunk.h"
 #include "Block.h"
+#include "ExtendedBlockStorage.h"
+#include "BiomeGenNether.h"
+#include "NetherFeatures.h"
 #include "MapGenCavesHell.h"
 #include "MapGenNetherBridge.h"
 #include "WorldGenHellLava.h"
@@ -85,6 +88,7 @@ ChunkProviderHell::ChunkProviderHell(World *world, long_t l)
 	field_4162_p.resize(256);
 	field_4161_q.resize(256);
 	field_4160_r.resize(256);
+	modernNether = NewFeatures::enabledForWorld(world);
 	caveGenerator = new MapGenCavesHell();
 	netherBridgeGenerator = new MapGenNetherBridge();
 }
@@ -292,6 +296,95 @@ void ChunkProviderHell::generateAncientDebris(int_t chunkX, int_t chunkZ, byte_t
 	scatterAncientDebris(blocks, random, smallX, smallY, smallZ, 2);
 }
 
+void ChunkProviderHell::applyNetherSurface(Chunk *chunk)
+{
+	if (!modernNether || chunk == nullptr)
+		return;
+
+	const std::vector<byte_t> &biomeArray = chunk->getBiomeArray();
+	const int_t lavaId = Block::lavaStill != nullptr ? Block::lavaStill->blockID : -1;
+	const int_t lavaMovingId = Block::lavaMoving != nullptr ? Block::lavaMoving->blockID : -1;
+	const int_t bedrockId = Block::bedrock != nullptr ? Block::bedrock->blockID : -1;
+
+	auto setGenerated = [chunk, lavaId, lavaMovingId, bedrockId](int_t x, int_t y, int_t z, int_t blockId) {
+		if (blockId <= 0 || y < 1 || y >= 128)
+			return;
+		const int_t current = chunk->getBlockID(x, y, z);
+		if (current == 0 || current == lavaId || current == lavaMovingId || current == bedrockId)
+			return;
+		ExtendedBlockStorage *section = chunk->getBlockStorage(y >> 4);
+		if (section == nullptr)
+			return;
+		section->setExtBlockID(x, y & 15, z, blockId);
+		section->setExtBlockMetadata(x, y & 15, z, 0);
+	};
+
+	for (int_t x = 0; x < 16; ++x)
+	{
+		for (int_t z = 0; z < 16; ++z)
+		{
+			const int_t biomeId = biomeArray.empty() ? 23 : (biomeArray[static_cast<std::size_t>(x + z * 16)] & 0xff);
+			int_t top = -1;
+			for (int_t y = 127; y > 0; --y)
+			{
+				const int_t id = chunk->getBlockID(x, y, z);
+				if (id == 0)
+					continue;
+				if (id == lavaId || id == lavaMovingId || id == bedrockId)
+					break;
+				top = y;
+				break;
+			}
+			if (top < 0)
+				continue;
+
+			int_t surfaceId = 0;
+			int_t subId = 0;
+			int_t depth = 1;
+
+			switch (biomeId)
+			{
+			case 25: // Crimson Forest
+				surfaceId = Block::crimsonNylium != nullptr ? Block::crimsonNylium->blockID : 0;
+				subId = Block::netherrack->blockID;
+				depth = 2;
+				break;
+			case 26: // Warped Forest
+				surfaceId = Block::warpedNylium != nullptr ? Block::warpedNylium->blockID : 0;
+				subId = Block::netherrack->blockID;
+				depth = 2;
+				break;
+			case 24: // Soul Sand Valley
+				if (Block::soulSoil != nullptr && ((x * 31 + z * 17) & 1) == 0)
+					surfaceId = Block::soulSoil->blockID;
+				else
+					surfaceId = Block::slowSand != nullptr ? Block::slowSand->blockID : 0;
+				subId = Block::soulSoil != nullptr ? Block::soulSoil->blockID : surfaceId;
+				depth = 4;
+				break;
+			case 27: // Basalt Deltas
+				if ((x * 13 + z * 7) % 11 == 0 && Block::blackstone != nullptr)
+					surfaceId = Block::blackstone->blockID;
+				else
+					surfaceId = Block::basalt != nullptr ? Block::basalt->blockID : 0;
+				subId = Block::basalt != nullptr ? Block::basalt->blockID : surfaceId;
+				depth = 5;
+				break;
+			case 23: // Nether Wastes
+			default:
+				break;
+			}
+
+			if (surfaceId <= 0)
+				continue;
+
+			setGenerated(x, top, z, surfaceId);
+			for (int_t d = 1; d <= depth; ++d)
+				setGenerated(x, top - d, z, subId > 0 ? subId : surfaceId);
+		}
+	}
+}
+
 Chunk *ChunkProviderHell::prepareChunk(int_t i, int_t j)
 {
 	return provideChunk(i, j);
@@ -317,6 +410,7 @@ Chunk *ChunkProviderHell::provideChunk(int_t i, int_t j)
 		if (biomesForGeneration[index] != nullptr)
 			biomeArray[index] = static_cast<byte_t>(biomesForGeneration[index]->biomeID);
 	}
+	applyNetherSurface(chunk);
 	chunk->resetRelightChecks();
 	return chunk;
 }
@@ -444,7 +538,8 @@ void ChunkProviderHell::populate(IChunkProvider *ichunkprovider, int_t i, int_t 
 	int_t l = JavaArithmetic::intMul(j, 16);
 	netherBridgeGenerator->generateStructuresInChunk(worldObj, hellRNG, i, j);
 
-	for (int_t i1 = 0; i1 < 8; i1++)
+	const int_t lavaAttempts = modernNether ? 4 : 8;
+	for (int_t i1 = 0; i1 < lavaAttempts; i1++)
 	{
 		int_t k1 = JavaArithmetic::intAdd(JavaArithmetic::intAdd(k, hellRNG.nextInt(16)), 8);
 		int_t i3 = hellRNG.nextInt(120) + 4;
@@ -470,7 +565,8 @@ void ChunkProviderHell::populate(IChunkProvider *ichunkprovider, int_t i, int_t 
 		WorldGenGlowStone1().generate(worldObj, hellRNG, k3, i5, j6);
 	}
 
-	for (int_t j2 = 0; j2 < 10; j2++)
+	const int_t glowAttempts = modernNether ? 6 : 10;
+	for (int_t j2 = 0; j2 < glowAttempts; j2++)
 	{
 		int_t l3 = JavaArithmetic::intAdd(JavaArithmetic::intAdd(k, hellRNG.nextInt(16)), 8);
 		int_t j5 = hellRNG.nextInt(128);
@@ -491,6 +587,77 @@ void ChunkProviderHell::populate(IChunkProvider *ichunkprovider, int_t i, int_t 
 		int_t j4 = hellRNG.nextInt(128);
 		int_t l5 = JavaArithmetic::intAdd(JavaArithmetic::intAdd(l, hellRNG.nextInt(16)), 8);
 		WorldGenFlowers(Block::mushroomRed->blockID).generate(worldObj, hellRNG, l2, j4, l5);
+	}
+
+	if (modernNether)
+	{
+		BiomeGenBase *biome = worldObj->getBiomeGenForCoords(k + 8, l + 8);
+		const int_t biomeId = biome != nullptr ? biome->biomeID : 23;
+
+		const int_t quartz = Block::netherQuartzOre != nullptr ? Block::netherQuartzOre->blockID : 0;
+		const int_t gold = Block::netherGoldOre != nullptr ? Block::netherGoldOre->blockID : 0;
+		const int_t magma = Block::magmaBlock != nullptr ? Block::magmaBlock->blockID : 0;
+
+		auto randomX = [&]() { return JavaArithmetic::intAdd(k, hellRNG.nextInt(16)); };
+		auto randomZ = [&]() { return JavaArithmetic::intAdd(l, hellRNG.nextInt(16)); };
+
+		switch (biomeId)
+		{
+		case 24: // Soul Sand Valley
+			for (int_t i = 0; i < 4; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 8 + hellRNG.nextInt(110), randomZ(), quartz, 5);
+			for (int_t i = 0; i < 3; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 8 + hellRNG.nextInt(110), randomZ(), gold, 5);
+			for (int_t i = 0; i < 3; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 20 + hellRNG.nextInt(20), randomZ(), Block::slowSand->blockID, 8);
+			NetherFeatures::generateBasaltColumns(worldObj, hellRNG, randomX(), 90, randomZ());
+			for (int_t i = 0; i < 4; ++i)
+				NetherFeatures::generatePlants(worldObj, hellRNG, randomX(), 85, randomZ(), 2);
+			for (int_t i = 0; i < 4; ++i)
+				NetherFeatures::generatePlants(worldObj, hellRNG, randomX(), 85, randomZ(), 3);
+			if (hellRNG.nextInt(10) == 0)
+				NetherFeatures::generateFossil(worldObj, hellRNG, randomX(), 90, randomZ());
+			break;
+		case 25: // Crimson Forest
+			for (int_t i = 0; i < 4; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 8 + hellRNG.nextInt(110), randomZ(), quartz, 5);
+			for (int_t i = 0; i < 3; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 8 + hellRNG.nextInt(110), randomZ(), gold, 5);
+			for (int_t i = 0; i < 2; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 20 + hellRNG.nextInt(20), randomZ(), magma, 8);
+			if (hellRNG.nextInt(4) != 0)
+				NetherFeatures::generateHugeFungus(worldObj, hellRNG, randomX(), 90, randomZ(), false);
+			for (int_t i = 0; i < 2; ++i)
+				NetherFeatures::generatePlants(worldObj, hellRNG, randomX(), 85, randomZ(), 0);
+			NetherFeatures::generateVines(worldObj, hellRNG, randomX(), 85, randomZ(), true);
+			NetherFeatures::generateVines(worldObj, hellRNG, randomX(), 85, randomZ(), true);
+			break;
+		case 26: // Warped Forest
+			for (int_t i = 0; i < 4; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 8 + hellRNG.nextInt(110), randomZ(), quartz, 5);
+			for (int_t i = 0; i < 3; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 8 + hellRNG.nextInt(110), randomZ(), gold, 5);
+			for (int_t i = 0; i < 2; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 20 + hellRNG.nextInt(20), randomZ(), magma, 8);
+			if (hellRNG.nextInt(4) != 0)
+				NetherFeatures::generateHugeFungus(worldObj, hellRNG, randomX(), 90, randomZ(), true);
+			for (int_t i = 0; i < 2; ++i)
+				NetherFeatures::generatePlants(worldObj, hellRNG, randomX(), 85, randomZ(), 1);
+			NetherFeatures::generateVines(worldObj, hellRNG, randomX(), 85, randomZ(), false);
+			NetherFeatures::generateVines(worldObj, hellRNG, randomX(), 85, randomZ(), false);
+			break;
+		case 27: // Basalt Deltas
+			for (int_t i = 0; i < 3; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 8 + hellRNG.nextInt(110), randomZ(), quartz, 4);
+			for (int_t i = 0; i < 3; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 8 + hellRNG.nextInt(110), randomZ(), gold, 4);
+			for (int_t i = 0; i < 4; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 24 + hellRNG.nextInt(14), randomZ(), magma, 10);
+			for (int_t i = 0; i < 2; ++i)
+				NetherFeatures::generateBasaltColumns(worldObj, hellRNG, randomX(), 90, randomZ());
+			for (int_t i = 0; i < 4; ++i)
+				NetherFeatures::generateDelta(worldObj, hellRNG, randomX(), 85, randomZ());
+			break;
+		case 23: // Nether Wastes
+		default:
+			for (int_t i = 0; i < 4; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 8 + hellRNG.nextInt(110), randomZ(), quartz, 5);
+			for (int_t i = 0; i < 3; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 8 + hellRNG.nextInt(110), randomZ(), gold, 5);
+			for (int_t i = 0; i < 2; ++i) NetherFeatures::generateOre(worldObj, hellRNG, randomX(), 20 + hellRNG.nextInt(20), randomZ(), magma, 8);
+			break;
+		}
+
+		if (biomeId != 27 && hellRNG.nextInt(900) == 0)
+			NetherFeatures::generateBastion(worldObj, hellRNG, randomX(), 90, randomZ());
+		if (hellRNG.nextInt(1200) == 0)
+			NetherFeatures::generateRuinedPortal(worldObj, hellRNG, randomX(), 90, randomZ());
 	}
 
 	BlockSand::fallInstantly = false;

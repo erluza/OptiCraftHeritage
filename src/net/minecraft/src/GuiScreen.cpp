@@ -22,7 +22,12 @@
 #include "ContainerSlotNavigator.h"
 #include "GuiContainer.h"
 #include "GuiContainerCreative.h"
+#include "GuiContainerCreative26.h"
 #include "Slot.h"
+#if PLATFORM_PS2
+#include "ps2/input/Ps2PadKeyCodes.h"
+#include "ps2/input/Ps2PadState.h"
+#endif
 #endif
 #if PLATFORM_PC
 #include "ContainerSlotNavigator.h"
@@ -832,8 +837,71 @@ void GuiScreen::handleSplitscreenPlayerInput()
 	const int curMouseY = static_cast<int>(mc->getPlayerCursorY(pIdx));
 
 	GuiContainer *gc = dynamic_cast<GuiContainer *>(this);
+	GuiContainerCreative26 *gcc26 = dynamic_cast<GuiContainerCreative26 *>(this);
 	GuiContainerCreative *gcc = dynamic_cast<GuiContainerCreative *>(this);
-	if (gcc != nullptr)
+	if (gcc26 != nullptr)
+	{
+		static float s_bumperScrollTimer26[2] = { 0.0f, 0.0f };
+		static float s_stickScrollTimer26[2] = { 0.0f, 0.0f };
+		if (!platformTextInputExclusive())
+		{
+#if PLATFORM_PS2
+			const Ps2PadSnapshot &raw = ps2PadGetSnapshot(pIdx);
+			if (raw.pressed & PS2_PAD_L2)
+				gcc26->cycleTab(-1);
+			else if (raw.pressed & PS2_PAD_R2)
+				gcc26->cycleTab(1);
+#else
+			if ((input.pressed & PLATFORM_TEXT_PREV_PAGE) != 0)
+				gcc26->cycleTab(-1);
+			else if ((input.pressed & PLATFORM_TEXT_NEXT_PAGE) != 0)
+				gcc26->cycleTab(1);
+#endif
+#if PLATFORM_PS2
+			// Shoulder scrolling (PS2 L1/R1; the split path returns before the
+			// platform menu wheel mapper can reach this screen). On the other
+			// consoles L/R are the tab buttons, so they keep that role.
+			if (input.held & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE))
+			{
+				bool fire = (input.pressed & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE)) != 0;
+				s_bumperScrollTimer26[pIdx] -= 0.05f;
+				if (s_bumperScrollTimer26[pIdx] <= 0.0f)
+				{
+					fire = true;
+					s_bumperScrollTimer26[pIdx] = 0.15f;
+				}
+				if (fire)
+					gcc26->scrollRows((input.held & PLATFORM_TEXT_PREV_PAGE) ? -1 : 1);
+			}
+			else
+			{
+				s_bumperScrollTimer26[pIdx] = 0.0f;
+			}
+#else
+			s_bumperScrollTimer26[pIdx] = 0.0f;
+#endif
+
+			if (pad.connected && std::abs(pad.rightY) > 0.35f)
+			{
+				s_stickScrollTimer26[pIdx] -= 0.05f;
+				if (s_stickScrollTimer26[pIdx] <= 0.0f)
+				{
+					s_stickScrollTimer26[pIdx] = 0.15f;
+					gcc26->scrollRows(pad.rightY < 0.0f ? -1 : 1);
+				}
+			}
+			else
+			{
+				s_stickScrollTimer26[pIdx] = 0.0f;
+			}
+		}
+		else
+		{
+			s_bumperScrollTimer26[pIdx] = 0.0f;
+			s_stickScrollTimer26[pIdx] = 0.0f;
+		}
+	}
+	else if (gcc != nullptr)
 	{
 		static float s_bumperScrollTimer[2] = { 0.0f, 0.0f };
 		if (input.held & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE))

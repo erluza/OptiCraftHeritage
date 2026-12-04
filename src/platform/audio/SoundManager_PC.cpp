@@ -57,6 +57,7 @@ void SoundManager::tryToSetLibraryAndCodecs() {}
 #include "net/minecraft/src/EntityLiving.h"
 #include "net/minecraft/src/MathHelper.h"
 #include "net/minecraft/src/SoundPoolEntry.h"
+#include "net/minecraft/src/skin/FemaleHurtAudioData.h"
 #include "platform/audio/AudioAssetFormat.h"
 #include "platform/audio/AudioSpatialization.h"
 #include "platform/PlatformTuning.h"
@@ -130,11 +131,9 @@ static AudioListenerState s_listener;
 // Whole-file SPU2-ADPCM decode -> float stereo at the mixer rate, through
 // the shared planar decoder (platform/audio/AdpAssetDecode.h). The header's
 // loop flag is ignored: a one-shot plays exactly samplesPerChannel frames.
-static std::vector<float> decodeAdp(const std::string &path)
+static std::vector<float> decodeAdpBuffer(const unsigned char *fileData, unsigned int fileBytes, float pitch)
 {
-    unsigned int fileBytes = 0;
-    unsigned char *fileData = PlatformResources::loadFile(path, &fileBytes);
-    if (fileData == nullptr)
+    if (fileData == nullptr || fileBytes == 0)
         return {};
 
     Ps2AdpcmStream::Header header{};
@@ -142,19 +141,34 @@ static std::vector<float> decodeAdp(const std::string &path)
     std::uint32_t frames = 0;
     if (AdpAssetDecode::probe(fileData, fileBytes, header))
         frames = AdpAssetDecode::decode(fileData, fileBytes, header, interleaved);
-    std::free(fileData);
     if (frames == 0)
         return {};
 
+    const float clampedPitch = std::max(0.5f, std::min(2.0f, pitch));
+    const int pitchedRate = std::max(4000, std::min(96000,
+        static_cast<int>(static_cast<float>(header.sampleRate) * clampedPitch)));
+
     std::vector<float> out;
     AudioConvert::s16ToFloatStereo(interleaved.data(), frames,
-                                   header.channels, header.sampleRate, SAMPLE_RATE, out);
+                                   header.channels, pitchedRate, SAMPLE_RATE, out);
+    return out;
+}
+
+static std::vector<float> decodeAdp(const std::string &path, float pitch)
+{
+    unsigned int fileBytes = 0;
+    unsigned char *fileData = PlatformResources::loadFile(path, &fileBytes);
+    if (fileData == nullptr)
+        return {};
+
+    std::vector<float> out = decodeAdpBuffer(fileData, fileBytes, pitch);
+    std::free(fileData);
     return out;
 }
 
 // Raw s16le mono 22050 with no header (scripts/ogg to pcm) -- the pack's
 // music/streaming shape, same reading as the 3DS backend.
-static std::vector<float> decodePcm(const std::string &path)
+static std::vector<float> decodePcm(const std::string &path, float pitch)
 {
     unsigned int fileBytes = 0;
     unsigned char *fileData = PlatformResources::loadFile(path, &fileBytes);
@@ -164,17 +178,20 @@ static std::vector<float> decodePcm(const std::string &path)
     constexpr int kRawPcmRate = 22050;
     constexpr int kRawPcmChannels = 1;
     const size_t frames = fileBytes / (sizeof(std::int16_t) * kRawPcmChannels);
+    const float clampedPitch = std::max(0.5f, std::min(2.0f, pitch));
+    const int pitchedRate = std::max(4000, std::min(96000,
+        static_cast<int>(static_cast<float>(kRawPcmRate) * clampedPitch)));
 
     std::vector<float> out;
     AudioConvert::s16ToFloatStereo(reinterpret_cast<const std::int16_t *>(fileData),
-                                   frames, kRawPcmChannels, kRawPcmRate, SAMPLE_RATE, out);
+                                   frames, kRawPcmChannels, pitchedRate, SAMPLE_RATE, out);
     std::free(fileData);
     return out;
 }
 
 // Decode a RIFF/WAVE blob to float stereo at the mixer rate. Loads through
 // PlatformResources so a pak entry parses the same way a loose file does.
-static std::vector<float> decodeWav(const std::string &path)
+static std::vector<float> decodeWav(const std::string &path, float pitch)
 {
     unsigned int fileBytes = 0;
     unsigned char *fileData = PlatformResources::loadFile(path, &fileBytes);
@@ -188,21 +205,24 @@ static std::vector<float> decodeWav(const std::string &path)
     if (!ok)
         return {};
 
+    const float clampedPitch = std::max(0.5f, std::min(2.0f, pitch));
+    const int pitchedRate = std::max(4000, std::min(96000,
+        static_cast<int>(static_cast<float>(rate) * clampedPitch)));
+
     std::vector<float> out;
     AudioConvert::s16ToFloatStereo(interleaved.data(), interleaved.size() / channels,
-                                   channels, rate, SAMPLE_RATE, out);
+                                   channels, pitchedRate, SAMPLE_RATE, out);
     return out;
 }
 
 static std::vector<float> loadSound(const std::string &path, float pitch = 1.0f)
 {
     if (audioPathHasExtension(path, ".adp"))
-        return decodeAdp(path);
+        return decodeAdp(path, pitch);
     if (audioPathHasExtension(path, ".pcm"))
-        return decodePcm(path);
+        return decodePcm(path, pitch);
     if (audioPathHasExtension(path, ".wav"))
-        return decodeWav(path);
-    (void)pitch;
+        return decodeWav(path, pitch);
     return {};
 }
 
@@ -699,6 +719,18 @@ void SoundManager::playSound(const jstring &s, float f, float f1, float f2, floa
         auto pcm = loadSound(entry->soundUrl, f4);
         playPCM(std::move(pcm), vol, false, AudioBus::Sound);
     }
+    else if (entry == nullptr && f3 > 0.0f && s == "damage.femalehurt")
+    {
+        const float attenuation = audioSpatialAttenuation(s_listener, f, f1, f2, f3);
+        if (attenuation <= 0.0f)
+            return;
+
+        const bool second = (rand.nextInt(2) != 0);
+        const unsigned char *raw = second ? FemaleHurtAudioData::Hurt2Adp : FemaleHurtAudioData::Hurt1Adp;
+        const unsigned int len = static_cast<unsigned int>(second ? FemaleHurtAudioData::Hurt2AdpSize : FemaleHurtAudioData::Hurt1AdpSize);
+        auto pcm = decodeAdpBuffer(raw, len, f4);
+        playPCM(std::move(pcm), std::min(f3, 1.0f) * attenuation, false, AudioBus::Sound);
+    }
 }
 
 void SoundManager::playSoundFX(const jstring &s, float f, float f1)
@@ -710,6 +742,15 @@ void SoundManager::playSoundFX(const jstring &s, float f, float f1)
     {
         float vol = (f > 1.0f ? 1.0f : f) * 0.25f;
         auto pcm = loadSound(entry->soundUrl, f1);
+        playPCM(std::move(pcm), vol, false, AudioBus::Sound);
+    }
+    else if (s == "damage.femalehurt")
+    {
+        const float vol = std::min(1.0f, f) * 0.45f;
+        const bool second = (rand.nextInt(2) != 0);
+        const unsigned char *raw = second ? FemaleHurtAudioData::Hurt2Adp : FemaleHurtAudioData::Hurt1Adp;
+        const unsigned int len = static_cast<unsigned int>(second ? FemaleHurtAudioData::Hurt2AdpSize : FemaleHurtAudioData::Hurt1AdpSize);
+        auto pcm = decodeAdpBuffer(raw, len, f1);
         playPCM(std::move(pcm), vol, false, AudioBus::Sound);
     }
 }

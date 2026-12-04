@@ -43,6 +43,12 @@ public:
     static BiomeGenBase *extremeHillsEdge;
     static BiomeGenBase *jungle;
     static BiomeGenBase *jungleHills;
+    // 26.3 Nether biomes (New Features worlds).
+    static BiomeGenBase *netherWastes;
+    static BiomeGenBase *soulSandValley;
+    static BiomeGenBase *crimsonForest;
+    static BiomeGenBase *warpedForest;
+    static BiomeGenBase *basaltDeltas;
 
     static void initialize();
     static void cleanup();
@@ -76,6 +82,11 @@ public:
     float temperature;
     float rainfall;
     int_t waterColorMultiplier;
+    // 26.3 Nether presentation. 0 means "not a Nether biome"; the fog value
+    // is 0xRRGGBB and ambientParticle is a NetherAmbientParticle value.
+    int_t netherFogColor = 0;
+    int_t ambientParticle = 0;
+    float ambientParticleChance = 0.0f;
     int_t biomeID;
     BiomeDecorator *biomeDecorator;
 

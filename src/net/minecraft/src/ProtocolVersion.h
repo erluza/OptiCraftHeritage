@@ -1,22 +1,11 @@
 #pragma once
 
 #include "java/Type.h"
+#include "protocol/ProtocolRegistry.h"
 
-#include <array>
 #include <cstddef>
 #include <string>
-
-// Per-server / global server-version selection (the ViaFabricPlus-style
-// "Set version" scheme). The client engine natively speaks a single wire
-// protocol; this registry is the one source of truth for which *target*
-// versions a build can actually speak, so the multiplayer UI never offers a
-// version the translation layer cannot deliver. Entries marked unsupported
-// exist so the server list and the (future) ping autodetection can name
-// them; they become selectable the day a translation adapter for them lands.
-//
-// Wire numbers are the pre-Netty protocol ids of the Minecraft handshake
-// (minecraft.wiki, "Protocol version numbers"); Packet1Login carries one to
-// the server during login.
+#include <vector>
 
 struct ProtocolVersionInfo
 {
@@ -27,26 +16,36 @@ struct ProtocolVersionInfo
 
 namespace ProtocolVersions
 {
-	// Sentinel stored in servers.dat ("version" tag) and shown as "Auto":
-	// follow the global default (GameSettings::serverVersion) instead of
-	// pinning a specific version for this server.
-	constexpr int_t kAutoVersion = 0;
+	constexpr int_t kAutoVersion = protocol::kAutoProtocol;
+	constexpr int_t kNativeVersion = protocol::kNativeProtocol;
 
-	// The wire protocol this client implements natively (Minecraft 1.2.5).
-	constexpr int_t kNativeVersion = 29;
-
-	// Ordered oldest-first; the Add/Edit Server selector cycles this list.
-	inline const std::array<ProtocolVersionInfo, 7> &all()
+	inline bool isEnabledForAdapter(int id)
 	{
-		static constexpr std::array<ProtocolVersionInfo, 7> kVersions = {{
-			{14, "Beta 1.7.3", false},  // first planned translation target
-			{17, "Beta 1.8.1", false},
-			{22, "1.0.0", false},
-			{23, "1.1", false},
-			{28, "1.2.3", false},
-			{29, "1.2.5", true},        // native engine protocol
-			{47, "1.8.9", true},        // ProtocolTranslator189 adapter
-		}};
+		// Native 1.2.5 (29), Pre-Netty Legacy (Beta 1.7.3 - 1.6.4),
+		// Pre-Flattening Netty (1.7.2 - 1.12.2), Modern Java (1.13 - 26.3),
+		// and Bedrock Edition (RakNet UDP + Offline Auth)
+		if (id == kNativeVersion || id == protocol::kProtocol189 ||
+		    protocol::isPreNettyProtocol(id) ||
+		    protocol::isPreFlatteningNettyProtocol(id) ||
+		    protocol::isModernJavaProtocol(id) ||
+		    protocol::isBedrockProtocol(id))
+			return true;
+		return false;
+	}
+
+	inline const std::vector<ProtocolVersionInfo> &all()
+	{
+		static const std::vector<ProtocolVersionInfo> kVersions = [] {
+			std::vector<ProtocolVersionInfo> out;
+			for (const auto &d : protocol::allProtocols())
+			{
+				if (d.id == protocol::kAutoProtocol)
+					continue;
+				out.push_back({static_cast<int_t>(d.id), d.name,
+				               d.supported && isEnabledForAdapter(d.id)});
+			}
+			return out;
+		}();
 		return kVersions;
 	}
 
@@ -55,7 +54,6 @@ namespace ProtocolVersions
 		return static_cast<int_t>(all().size());
 	}
 
-	// Index of protocolId in the registry, -1 when the id is unknown.
 	inline int_t indexOf(int_t protocolId)
 	{
 		const auto &versions = all();
@@ -67,22 +65,48 @@ namespace ProtocolVersions
 		return -1;
 	}
 
-	// protocolId when this build supports it, the native version otherwise.
-	// Hand-edited (or newer-build) servers.dat/options.txt values must never
-	// reach Packet1Login before the matching adapter exists.
 	inline int_t resolveSupported(int_t protocolId)
 	{
+		if (isEnabledForAdapter(static_cast<int>(protocolId)))
+			return protocolId;
 		const int_t index = indexOf(protocolId);
 		return index >= 0 && all()[static_cast<std::size_t>(index)].supported
 			? protocolId : kNativeVersion;
 	}
 
-	// Human-readable name for a wire protocol id ("Unknown (<id>)" fallback).
 	inline std::string displayName(int_t protocolId)
 	{
-		const int_t index = indexOf(protocolId);
-		if (index >= 0)
-			return all()[static_cast<std::size_t>(index)].displayName;
+		if (protocolId == kAutoVersion)
+			return "Auto (Detect)";
+		if (const auto *d = protocol::findProtocol(static_cast<int>(protocolId)))
+			return d->name;
+		if (protocol::isBedrockProtocol(static_cast<int>(protocolId)))
+			return "Bedrock (" + std::to_string(static_cast<int>(protocolId - protocol::kBedrockAutoProtocol)) + ")";
 		return "Unknown (" + std::to_string(static_cast<int>(protocolId)) + ")";
+	}
+
+	inline std::string displayBadge(int_t protocolId)
+	{
+		if (protocolId == kAutoVersion)
+			return "AUTO";
+		if (const auto *d = protocol::findProtocol(static_cast<int>(protocolId)))
+			return d->badge;
+		if (protocol::isBedrockProtocol(static_cast<int>(protocolId)))
+			return "BE";
+		return std::to_string(static_cast<int>(protocolId));
+	}
+
+	inline const char *eraLabel(protocol::ProtocolEra era)
+	{
+		switch (era)
+		{
+		case protocol::ProtocolEra::ModernJava: return "Modern";
+		case protocol::ProtocolEra::PreFlattening: return "1.7-1.12";
+		case protocol::ProtocolEra::Legacy: return "Legacy";
+		case protocol::ProtocolEra::Bedrock: return "Bedrock";
+		case protocol::ProtocolEra::Auto:
+		default:
+			return "All";
+		}
 	}
 }

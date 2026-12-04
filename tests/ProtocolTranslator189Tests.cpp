@@ -253,6 +253,154 @@ int main()
 		T::translateClientbound(s, T::kPlayerList, pl.b.data(), pl.b.size(), out);
 		check(out.packets.size() == 1 && out.packets[0].id == T::kNPlayerList,
 		      "playerlist add");
+
+		// Latency update (action == 2) updates cached player latency
+		T::Writer lat;
+		lat.varint(2);
+		lat.varint(1);
+		for (int i = 0; i < 16; i++)
+			lat.u8(0);
+		lat.varint(42);
+		T::ClientboundOut latOut;
+		T::translateClientbound(s, T::kPlayerList, lat.b.data(), lat.b.size(), latOut);
+		check(latOut.packets.size() == 1 && latOut.packets[0].id == T::kNPlayerList,
+		      "playerlist latency update");
+	}
+	// Phase 2 regression suite: Sign C->S, Equipment NBT, Creative hotbar 44,
+	// NewFeatures BlockChange >255 via kNMultiBlock, Furnace & Enchantment windows,
+	// Play SetCompression + ResourcePackSend.
+	{
+		T::Session189 s;
+		s.stage.store(static_cast<int>(T::Session189::Stage::Play));
+		std::vector<std::vector<uint8_t>> frames;
+
+		// 1. UpdateSign C->S (i32 x, i16 y, i32 z, 4x UTF-16BE)
+		T::Writer sign;
+		sign.i32(10);
+		sign.i16(64);
+		sign.i32(-20);
+		sign.str125("Line1", 15);
+		sign.str125("Line2", 15);
+		sign.str125("", 15);
+		sign.str125("", 15);
+		check(T::translateServerbound(s, T::kNUpdateSign, sign.b.data(), sign.b.size(), frames) &&
+		      frames.size() == 1,
+		      "sign C2S i32/i16/i32 decode");
+
+		// 2. Creative slot 44 (hotbar slot 9)
+		frames.clear();
+		T::Writer cr;
+		cr.i16(44);
+		cr.i16(1);
+		cr.u8(1);
+		cr.i16(0);
+		cr.i16(-1); // native slot NBT length (-1 = none)
+		check(T::translateServerbound(s, T::kNCreativeSetSlot, cr.b.data(), cr.b.size(), frames) &&
+		      frames.size() == 1 && frames[0].size() >= 4 && frames[0][2] == 0 && frames[0][3] == 44,
+		      "creative hotbar slot 44");
+
+		// 3. EntityEquipment with non-empty compound NBT
+		T::Writer eq;
+		eq.varint(55);
+		eq.varint(0);
+		eq.i16(276); // diamond_sword
+		eq.u8(1);
+		eq.i16(0);
+		eq.u8(0x0A); // TAG_Compound ""
+		eq.u8(0x00);
+		eq.u8(0x00);
+		eq.u8(0x00); // TAG_End
+		T::ClientboundOut eqOut;
+		T::translateClientbound(s, T::kEntityEquipment, eq.b.data(), eq.b.size(), eqOut);
+		check(eqOut.packets.size() == 1 && eqOut.packets[0].id == T::kNPlayerInventory,
+		      "entity equipment compound NBT skip");
+
+		// 4. BlockChange barrier (166->20) vs hay_block (170 -> >=256 kNMultiBlock)
+		auto encodePos18 = [](int32_t x, int32_t y, int32_t z) -> int64_t {
+			return static_cast<int64_t>(
+			    ((static_cast<uint64_t>(x) & 0x3FFFFFFull) << 38) |
+			    ((static_cast<uint64_t>(y) & 0xFFFull) << 26) |
+			    (static_cast<uint64_t>(z) & 0x3FFFFFFull));
+		};
+		T::Writer bc1;
+		bc1.i64(encodePos18(4, 65, 4));
+		bc1.varint(166 << 4);
+		T::ClientboundOut bc1Out;
+		T::translateClientbound(s, T::kBlockChange, bc1.b.data(), bc1.b.size(), bc1Out);
+		check(bc1Out.packets.size() == 1 && bc1Out.packets[0].id == T::kNBlockChange &&
+		      bc1Out.packets[0].payload[9] == 20,
+		      "barrier maps cleanly to glass (20)");
+
+		T::Writer bc2;
+		bc2.i64(encodePos18(4, 66, 4));
+		bc2.varint(170 << 4); // hay_block
+		T::ClientboundOut bc2Out;
+		T::translateClientbound(s, T::kBlockChange, bc2.b.data(), bc2.b.size(), bc2Out);
+		check(bc2Out.packets.size() == 1 && bc2Out.packets[0].id == T::kNMultiBlock,
+		      "block >=256 uses 1-entry MultiBlockChange");
+
+		// 5. Furnace window progress bar property swap
+		T::Writer wf;
+		wf.u8(3);
+		wf.str189("minecraft:furnace");
+		wf.str189(R"({"text":"Furnace"})");
+		wf.u8(3);
+		T::ClientboundOut wfOut;
+		T::translateClientbound(s, T::kWindowOpen, wf.b.data(), wf.b.size(), wfOut);
+		check(wfOut.packets.size() == 1, "furnace window open");
+
+		T::Writer pb;
+		pb.u8(3);
+		pb.i16(2); // 1.8 cookTime -> native property 0
+		pb.i16(123);
+		T::ClientboundOut pbOut;
+		T::translateClientbound(s, T::kUpdateProgressBar, pb.b.data(), pb.b.size(), pbOut);
+		check(pbOut.packets.size() == 1 && pbOut.packets[0].payload[2] == 0,
+		      "furnace progress property 2->0");
+
+		// 6. Enchantment window slot offset
+		T::Writer we;
+		we.u8(4);
+		we.str189("minecraft:enchanting_table");
+		we.str189(R"({"text":"Enchant"})");
+		we.u8(2);
+		T::ClientboundOut weOut;
+		T::translateClientbound(s, T::kWindowOpen, we.b.data(), we.b.size(), weOut);
+		check(weOut.packets.size() == 1, "enchant window open");
+
+		T::Writer ls;
+		ls.i8(4);
+		ls.i16(1); // 1.8 lapis slot -> dropped
+		ls.i16(-1);
+		T::ClientboundOut lsOut;
+		T::translateClientbound(s, T::kSetSlot, ls.b.data(), ls.b.size(), lsOut);
+		check(lsOut.packets.empty(), "enchant lapis slot dropped");
+
+		frames.clear();
+		T::Writer wc;
+		wc.i8(4);
+		wc.i16(1); // native slot 1 -> wire slot 2
+		wc.i8(0);
+		wc.i16(1);
+		wc.u8(0);
+		wc.i16(-1);
+		check(T::translateServerbound(s, T::kNWindowClick, wc.b.data(), wc.b.size(), frames) &&
+		      frames.size() == 1 && frames[0].size() >= 5 && frames[0][3] == 0 && frames[0][4] == 2,
+		      "enchant click offset +1");
+
+		// 7. Play SetCompression + ResourcePackSend
+		T::Writer sc;
+		sc.varint(512);
+		T::ClientboundOut scOut;
+		T::translateClientbound(s, T::kPlaySetCompression, sc.b.data(), sc.b.size(), scOut);
+		check(s.compressionThreshold.load() == 512, "play compression update");
+
+		T::Writer rp;
+		rp.str189("https://example.invalid/pack.zip");
+		rp.str189("deadbeef");
+		T::ClientboundOut rpOut;
+		T::translateClientbound(s, T::kResourcePackSend, rp.b.data(), rp.b.size(), rpOut);
+		check(rpOut.replyFrames.size() == 2, "resource pack auto reply");
 	}
 
 	std::printf(failures == 0 ? "ALL PASS\n" : "FAILURES: %d\n", failures);

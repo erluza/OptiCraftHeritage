@@ -2,7 +2,7 @@
 OPTICRAFT HERITAGE EDITION - WII
 GUIA BASICA DE INSTALACION / BASIC INSTALLATION GUIDE
 Minecraft 1.2.5 C++ port
-Version: OCH WII 101.2
+Version: OCH WII 105.0
 ============================================================
 
 Este port es una aplicacion de Homebrew Channel. No es una ISO,

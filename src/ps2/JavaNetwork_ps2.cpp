@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 #include <delaythread.h>
 #include <cerrno>
 #include <cstring>
@@ -108,6 +109,7 @@ public:
         }
 
         closing.store(false, std::memory_order_release);
+        readTimeoutMs.store(0, std::memory_order_release);
         receivedBytes.store(0, std::memory_order_release);
         sentBytes.store(0, std::memory_order_release);
         remoteAddress = host + ":" + std::to_string(port);
@@ -173,6 +175,10 @@ public:
         if (buffer == nullptr || length <= 0)
             return -1;
 
+        const int timeoutMs = readTimeoutMs.load(std::memory_order_acquire);
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(timeoutMs > 0 ? timeoutMs : 0);
+
         while (!closing.load(std::memory_order_acquire))
         {
             const int socketFd = fd.load(std::memory_order_acquire);
@@ -194,9 +200,6 @@ public:
             if (count == 0)
                 return 0;
 #ifdef PS2_REMOTE_DEBUG
-            // ps2ips does not transport IOP errno for recv(). On a nonblocking
-            // socket, a negative result with no pending SO_ERROR is the normal
-            // would-block case. A pending asynchronous socket error is fatal.
             const int socketError = remoteSocketError(socketFd);
             if (socketError > 0)
             {
@@ -210,9 +213,9 @@ public:
                 return count;
 #endif
 
-            // Keep recv cooperative on real hardware. A blocking recv() otherwise
-            // has to be interrupted with shutdown(), which can stall the PS2
-            // network stack during disconnect.
+            if (timeoutMs > 0 && std::chrono::steady_clock::now() >= deadline)
+                return -1;
+
             DelayThread(2000);
         }
 
@@ -276,6 +279,11 @@ public:
     {
         return fd.load(std::memory_order_acquire) >= 0 &&
                !closing.load(std::memory_order_acquire);
+    }
+
+    void setReadTimeout(int timeoutMs) override
+    {
+        readTimeoutMs.store(timeoutMs > 0 ? timeoutMs : 0, std::memory_order_release);
     }
 
     void interruptRead() override
@@ -409,6 +417,7 @@ private:
 
     std::atomic<int> fd{-1};
     std::atomic_bool closing{true};
+    std::atomic<int> readTimeoutMs{0};
     std::atomic<std::size_t> receivedBytes{0};
     std::atomic<std::size_t> sentBytes{0};
     PlatformMutex writeLock;
@@ -512,9 +521,138 @@ public:
 private:
     SocketOutputBuffer buffer;
 };
+class Ps2UdpSocket final : public UdpSocket
+{
+public:
+    ~Ps2UdpSocket() override { close(); }
+
+    bool connect(const std::string &host, int port) override
+    {
+        close();
+        if (host.empty() || port < 1 || port > 65535 || !Ps2Network::initialize())
+            return false;
+
+        sockaddr_in target{};
+#ifdef PS2_REMOTE_DEBUG
+        target.sin_len = static_cast<unsigned char>(sizeof(target));
+#endif
+        target.sin_family = AF_INET;
+        target.sin_port = htons(static_cast<unsigned short>(port));
+#ifdef PS2_REMOTE_DEBUG
+        if (!parseIopIpv4Literal(host, target.sin_addr))
+        {
+            hostent *resolved = gethostbyname(host.c_str());
+            if (resolved == nullptr || resolved->h_addr_list == nullptr ||
+                resolved->h_addr_list[0] == nullptr)
+                return false;
+            std::memcpy(&target.sin_addr, resolved->h_addr_list[0], sizeof(target.sin_addr));
+        }
+        const int s = ps2ipc_socket(AF_INET, SOCK_DGRAM, 0);
+        if (s < 0)
+            return false;
+        unsigned long nonBlocking = 1;
+        ps2ipc_ioctl(s, kIopFionbio, &nonBlocking);
+        if (ps2ipc_connect(s, reinterpret_cast<const sockaddr *>(&target), sizeof(target)) < 0)
+        {
+            ps2ipc_disconnect(s);
+            return false;
+        }
+#else
+        if (inet_aton(host.c_str(), &target.sin_addr) == 0)
+        {
+            hostent *resolved = gethostbyname(host.c_str());
+            if (resolved == nullptr || resolved->h_addr_list == nullptr ||
+                resolved->h_addr_list[0] == nullptr)
+                return false;
+            std::memcpy(&target.sin_addr, resolved->h_addr_list[0], sizeof(target.sin_addr));
+        }
+        const int s = ::socket(AF_INET, SOCK_DGRAM, 0);
+        if (s < 0)
+            return false;
+        if (::connect(s, reinterpret_cast<const sockaddr *>(&target), sizeof(target)) < 0)
+        {
+            ::close(s);
+            return false;
+        }
+#endif
+        fd_.store(s, std::memory_order_release);
+        closing_.store(false, std::memory_order_release);
+        return true;
+    }
+
+    int recvPacket(void *buffer, int maxLength) override
+    {
+        if (buffer == nullptr || maxLength <= 0)
+            return -1;
+        const int timeoutMs = readTimeoutMs_.load(std::memory_order_acquire);
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(timeoutMs > 0 ? timeoutMs : 50);
+        for (;;)
+        {
+            const int s = fd_.load(std::memory_order_acquire);
+            if (s < 0 || closing_.load(std::memory_order_acquire))
+                return -1;
+#ifdef PS2_REMOTE_DEBUG
+            const int r = ps2ipc_recv(s, buffer, maxLength, 0);
+#else
+            const int r = static_cast<int>(::recv(s, buffer, static_cast<std::size_t>(maxLength), kSocketDontWait));
+#endif
+            if (r > 0)
+                return r;
+#ifndef PS2_REMOTE_DEBUG
+            if (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+                return -1;
+#endif
+            if (std::chrono::steady_clock::now() >= deadline)
+                return 0;
+            DelayThread(2000);
+        }
+    }
+
+    bool sendPacket(const void *data, int length) override
+    {
+        if (data == nullptr || length <= 0)
+            return false;
+        const int s = fd_.load(std::memory_order_acquire);
+        if (s < 0 || closing_.load(std::memory_order_acquire))
+            return false;
+#ifdef PS2_REMOTE_DEBUG
+        return ps2ipc_send(s, data, length, 0) == length;
+#else
+        return static_cast<int>(::send(s, data, static_cast<std::size_t>(length), kSocketDontWait)) == length;
+#endif
+    }
+
+    void setReadTimeout(int timeoutMs) override
+    {
+        readTimeoutMs_.store(timeoutMs > 0 ? timeoutMs : 0, std::memory_order_release);
+    }
+
+    void close() override
+    {
+        closing_.store(true, std::memory_order_release);
+        const int s = fd_.load(std::memory_order_acquire);
+        if (s >= 0)
+        {
+            fd_.store(-1, std::memory_order_release);
+#ifdef PS2_REMOTE_DEBUG
+            ps2ipc_disconnect(s);
+#else
+            ::close(s);
+#endif
+        }
+    }
+
+private:
+    std::atomic<int> fd_{-1};
+    std::atomic<bool> closing_{false};
+    std::atomic<int> readTimeoutMs_{50};
+};
+
 }
 
 std::unique_ptr<Socket> createSocket() { return std::make_unique<Ps2Socket>(); }
+std::unique_ptr<UdpSocket> createUdpSocket() { return std::make_unique<Ps2UdpSocket>(); }
 std::unique_ptr<std::istream> createInputStream(Socket &socket) { return std::make_unique<SocketInputStream>(socket); }
 std::unique_ptr<std::ostream> createOutputStream(Socket &socket) { return std::make_unique<SocketOutputStream>(socket); }
 

@@ -5,6 +5,8 @@
 #include "java/String.h"
 #include "PlayerCapabilities.h"
 #include "FoodStats.h"
+#include "skin/PlayerGenderConfig.h"
+#include "skin/BreastPhysicsState.h"
 
 class World;
 class InventoryPlayer;
@@ -201,6 +203,15 @@ public:
 	virtual void copyPlayer(EntityPlayer *player);
 	virtual void func_50009_aI();
 
+	const PlayerGenderConfig *resolveGenderConfig() const;
+	BreastArmorProfile getChestplateArmorProfile() const;
+
+protected:
+	jstring getHurtSound() override;
+	jstring getDeathSound() override;
+	float getSoundPitch() override;
+
+public:
 	InventoryPlayer *inventory;
 	Container *inventorySlots;
 	Container *craftingInventory;
@@ -253,6 +264,8 @@ public:
 	float experience;
 	FoodStats foodStats;
 	EntityFish *fishEntity;
+	BreastPhysicsState breastLeftPhysics;
+	BreastPhysicsState breastRightPhysics;
 private:
 	ItemStack *itemInUse;
 	int_t itemInUseCount;

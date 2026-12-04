@@ -32,12 +32,15 @@
 #include "Vec3D.h"
 #include "EnumAction.h"
 #include "FoodStats.h"
+#include "GameSettings.h"
 #include "Minecraft.h"
+#include "EntityPlayerSP.h"
 #include "EnumStatus.h"
 #include "IChunkProvider.h"
 #include "IInventory.h"
 #include "InventoryPlayer.h"
 #include "Item.h"
+#include "ItemArmor.h"
 #include "ItemStack.h"
 #include "MathHelper.h"
 #include "platform/PlatformTuning.h"
@@ -256,6 +259,22 @@ void EntityPlayer::onUpdate()
 	}
 	if (!worldObj->multiplayerWorld)
 		foodStats.onUpdate(this);
+
+	const PlayerGenderConfig *genderCfg = resolveGenderConfig();
+	if (genderCfg != nullptr && genderCfg->canHaveBreasts())
+	{
+		const BreastArmorProfile armor = getChestplateArmorProfile();
+		breastLeftPhysics.tickEntity(this, *genderCfg, armor, false);
+		if (genderCfg->uniboob)
+			breastRightPhysics = breastLeftPhysics;
+		else
+			breastRightPhysics.tickEntity(this, *genderCfg, armor, true);
+	}
+	else
+	{
+		breastLeftPhysics.reset(0.0f);
+		breastRightPhysics.reset(0.0f);
+	}
 }
 
 void EntityPlayer::handleHealthUpdate(byte_t state)
@@ -1497,4 +1516,57 @@ bool EntityPlayer::canTriggerWalking()
 
 void EntityPlayer::func_50009_aI()
 {
+}
+
+const PlayerGenderConfig *EntityPlayer::resolveGenderConfig() const
+{
+	Minecraft *mc = Minecraft::getMinecraft();
+	if (mc == nullptr || mc->gameSettings == nullptr)
+		return nullptr;
+	if (mc->thePlayer2 == this)
+		return &mc->gameSettings->genderConfigP2;
+	if (mc->thePlayerOne == this || mc->thePlayer == this)
+		return &mc->gameSettings->genderConfigP1;
+	if (mc->gameSettings->genderConfigP1.applyToOtherPlayers)
+		return &mc->gameSettings->genderConfigP1;
+	return nullptr;
+}
+
+BreastArmorProfile EntityPlayer::getChestplateArmorProfile() const
+{
+	if (inventory == nullptr)
+		return BreastArmorProfile{};
+	ItemStack *chestStack = inventory->armorItemInSlot(2);
+	if (chestStack == nullptr)
+		return BreastArmorProfile{};
+	ItemArmor *armor = dynamic_cast<ItemArmor *>(chestStack->getItem());
+	if (armor == nullptr)
+		return BreastArmorProfile{};
+	return PlayerGenderConfig::armorProfileForMaterial(armor->material);
+}
+
+jstring EntityPlayer::getHurtSound()
+{
+	const PlayerGenderConfig *cfg = resolveGenderConfig();
+	if (cfg != nullptr && cfg->canHaveBreasts() && cfg->femaleHurtSounds)
+		return "damage.femalehurt";
+	return EntityLiving::getHurtSound();
+}
+
+jstring EntityPlayer::getDeathSound()
+{
+	const PlayerGenderConfig *cfg = resolveGenderConfig();
+	if (cfg != nullptr && cfg->canHaveBreasts() && cfg->femaleHurtSounds)
+		return "damage.femalehurt";
+	return EntityLiving::getDeathSound();
+}
+
+float EntityPlayer::getSoundPitch()
+{
+	float pitch = EntityLiving::getSoundPitch();
+	const PlayerGenderConfig *cfg = resolveGenderConfig();
+	if (cfg != nullptr && cfg->canHaveBreasts() && cfg->femaleHurtSounds)
+		pitch *= std::max(PlayerGenderConfig::kMinVoicePitch,
+		                  std::min(PlayerGenderConfig::kMaxVoicePitch, cfg->voicePitch));
+	return pitch;
 }

@@ -15,6 +15,7 @@
 #include "platform/Mutex.h"
 
 #include "java/Type.h"
+#include "protocol/ProtocolAdapter.h"
 
 namespace JavaNetwork
 {
@@ -23,7 +24,6 @@ class Socket;
 
 class NetHandler;
 class Packet;
-class Translator189Connection;
 class EncryptionAdapter_189;
 class CryptoIStreamBuf;
 class CryptoOStreamBuf;
@@ -58,7 +58,11 @@ public:
 	// True when this connection is speaking 1.8.9 through the native-packet
 	// adapter. The native player-position handler needs to know which Y
 	// convention the packets it receives use.
-	bool isTranslating189() const { return translator != nullptr; }
+	bool isTranslating189() const { return usesClientYOffset(); }
+	bool usesClientYOffset() const
+	{
+		return protocolAdapter_ != nullptr && protocolAdapter_->capabilities().needsClientYOffset;
+	}
 	std::size_t getReadQueuePacketCount();
 	std::size_t getReadQueueByteLength();
 	std::size_t getSocketReceivedByteCount() const;
@@ -195,23 +199,22 @@ private:
 	std::size_t readQueueByteLength;
 	std::atomic<unsigned int> receivedEntityPackets{0};
 	int_t field_20100_w;
-	// 1.8.9 translation adapter (null = native 1.2.5 framing). Created by
-	// setTranslationTarget; readPacket/writePacket branch through it.
+	// Protocol translation adapter (null = native 1.2.5 framing). Created by
+	// constructor / setTranslationTarget; readPacket/writePacket branch through it.
 	int_t translationTarget = 29;
 	std::string translationHost;
 	int_t translationPort = 25565;
-	std::unique_ptr<Translator189Connection> translator;
+	std::unique_ptr<protocol::IProtocolAdapter> protocolAdapter_;
 
-	// 1.8.9 online-mode encryption: AES-128-CFB8 (key = IV = shared secret)
-	// wraps the socket streams after Encryption Request / Response. Owned by
-	// Translator189Connection; NetworkManager only holds a non-owning pointer
-	// to pass to CryptoStreamBuf wrappers.
+	// Online-mode TCP encryption: AES-128-CFB8 (key = IV = shared secret)
+	// wraps the socket streams after Encryption Request / Response.
 	EncryptionAdapter_189 *encryption_ = nullptr;
 	std::unique_ptr<CryptoIStreamBuf> cryptoInputBuf_;
 	std::unique_ptr<CryptoOStreamBuf> cryptoOutputBuf_;
 	std::unique_ptr<std::istream> cryptoInputStream_;
 	std::unique_ptr<std::ostream> cryptoOutputStream_;
-	bool encryptionActive_ = false;
+	std::atomic_bool encryptionActive_{false};
+	std::mutex writeStreamLock_;
 
 	// Wrap the socket streams with AES-128-CFB8 once Encryption Response has
 	// been sent. Called from readPacket/writePacket after the translator

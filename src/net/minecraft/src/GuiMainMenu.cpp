@@ -75,7 +75,7 @@ Random g_mainMenuRand;
 // version, and the console builds show it in both the classic and Legacy
 // layouts. The build numbers are the owner's call: they stay put until they
 // say otherwise.
-#define OCH_BUILD_LABEL "101.2"
+#define OCH_BUILD_LABEL "105.0"
 #if PLATFORM_PS2
 constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_BUILD_LABEL;
 #elif PLATFORM_WII
@@ -247,7 +247,7 @@ void GuiMainMenu::updateScreen()
 {
     ensureMenuStyle();
 #if PLATFORM_PS2 || PLATFORM_PC || PLATFORM_WII
-    // One-shot OCH 101.2 welcome modal. tryOffer() consumes a session latch,
+    // One-shot OCH 105.0 welcome modal. tryOffer() consumes a session latch,
     // so rebuilding the title screen cannot show it twice in one run.
     if (GuiWelcome101::tryOffer(mc))
     {

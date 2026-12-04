@@ -97,6 +97,7 @@
 #include "Item.h"
 #include "ItemBlock.h"
 #include "ItemMetadata.h"
+#include "ItemNetherPortal.h"
 #include "ItemLilyPad.h"
 #include "ItemColored.h"
 #include "ItemCloth.h"
@@ -262,6 +263,34 @@ Block *Block::netherBrick = nullptr;
 Block *Block::netherFence = nullptr;
 Block *Block::stairsNetherBrick = nullptr;
 Block *Block::netherStalk = nullptr;
+Block *Block::crimsonNylium = nullptr;
+Block *Block::warpedNylium = nullptr;
+Block *Block::crimsonFungus = nullptr;
+Block *Block::warpedFungus = nullptr;
+Block *Block::crimsonRoots = nullptr;
+Block *Block::warpedRoots = nullptr;
+Block *Block::netherSprouts = nullptr;
+Block *Block::weepingVines = nullptr;
+Block *Block::twistingVines = nullptr;
+Block *Block::magmaBlock = nullptr;
+Block *Block::cryingObsidian = nullptr;
+Block *Block::soulFire = nullptr;
+Block *Block::soulTorch = nullptr;
+Block *Block::soulLantern = nullptr;
+Block *Block::respawnAnchor = nullptr;
+Block *Block::soulSoil = nullptr;
+Block *Block::blackstone = nullptr;
+Block *Block::basalt = nullptr;
+Block *Block::crimsonStem = nullptr;
+Block *Block::warpedStem = nullptr;
+Block *Block::netherWartBlock = nullptr;
+Block *Block::warpedWartBlock = nullptr;
+Block *Block::shroomlight = nullptr;
+Block *Block::netherGoldOre = nullptr;
+Block *Block::netherQuartzOre = nullptr;
+Block *Block::boneBlock = nullptr;
+Block *Block::gildedBlackstone = nullptr;
+Block *Block::polishedBlackstone = nullptr;
 Block *Block::enchantmentTable = nullptr;
 Block *Block::brewingStand = nullptr;
 Block *Block::cauldron = nullptr;
@@ -978,10 +1007,15 @@ void Block::initialize()
 	{
 		if (blocksList[i] == nullptr)
 			continue;
-		if (Item::itemsList[i] == nullptr && !NewFeatures::isStairDisplayBlock(i))
+		if (Item::itemsList[i] == nullptr && !NewFeatures::isStairDisplayBlock(i) &&
+			blocksList[i] != portal)
 			Item::itemsList[i] = new ItemBlock(i - 256);
 		blocksList[i]->initializeBlock();
 	}
+	// The Nether portal is a frame-validated technical block. Its Creative
+	// item places a flagged standalone copy that the block update logic keeps.
+	if (portal != nullptr)
+		Item::itemsList[portal->blockID] = new ItemNetherPortal(portal->blockID - 256);
 	for (int_t i = 256; i < BLOCK_REGISTRY_SIZE; i++)
 	{
 		if (blocksList[i] != nullptr)
@@ -1165,6 +1199,34 @@ void Block::cleanup()
 	netherFence = nullptr;
 	stairsNetherBrick = nullptr;
 	netherStalk = nullptr;
+	crimsonNylium = nullptr;
+	warpedNylium = nullptr;
+	crimsonFungus = nullptr;
+	warpedFungus = nullptr;
+	crimsonRoots = nullptr;
+	warpedRoots = nullptr;
+	netherSprouts = nullptr;
+	weepingVines = nullptr;
+	twistingVines = nullptr;
+	magmaBlock = nullptr;
+	cryingObsidian = nullptr;
+	soulFire = nullptr;
+	soulTorch = nullptr;
+	soulLantern = nullptr;
+	respawnAnchor = nullptr;
+	soulSoil = nullptr;
+	blackstone = nullptr;
+	basalt = nullptr;
+	crimsonStem = nullptr;
+	warpedStem = nullptr;
+	netherWartBlock = nullptr;
+	warpedWartBlock = nullptr;
+	shroomlight = nullptr;
+	netherGoldOre = nullptr;
+	netherQuartzOre = nullptr;
+	boneBlock = nullptr;
+	gildedBlackstone = nullptr;
+	polishedBlackstone = nullptr;
 	enchantmentTable = nullptr;
 	brewingStand = nullptr;
 	cauldron = nullptr;

@@ -241,6 +241,10 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 	for (int_t i = 0; i < (int_t)inventorySlots->slots.size(); i++)
 	{
 		Slot *slot = inventorySlots->slots[i];
+		// A tabbed container keeps dormant slot sets mounted; only the active
+		// set may draw or own the hover/controller highlight.
+		if (slot == nullptr || !slot->isVisible())
+			continue;
 		drawSlotInventory(slot);
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PC
 		const bool selectedByController = slot == controllerSlot;
@@ -398,7 +402,20 @@ void GuiContainer::drawSlotInventory(Slot *slot)
 			return;
 		}
 	}
-	itemRenderer->renderItemIntoGUI(fontRenderer, mc->renderEngine, stack, x, y);
+	const float_t itemScale = stack != nullptr ? getSlotItemScale(slot) : 1.0f;
+	if (itemScale > 0.0f && itemScale != 1.0f)
+	{
+		renderPushMatrix();
+		renderTranslate((float_t)(x + 8), (float_t)(y + 8), 0.0f);
+		renderScale(itemScale, itemScale, 1.0f);
+		renderTranslate((float_t)(-(x + 8)), (float_t)(-(y + 8)), 0.0f);
+		itemRenderer->renderItemIntoGUI(fontRenderer, mc->renderEngine, stack, x, y);
+		renderPopMatrix();
+	}
+	else
+	{
+		itemRenderer->renderItemIntoGUI(fontRenderer, mc->renderEngine, stack, x, y);
+	}
 	itemRenderer->renderItemOverlayIntoGUI(fontRenderer, mc->renderEngine, stack, x, y);
 }
 
@@ -407,7 +424,7 @@ Slot *GuiContainer::getSlotAtPosition(int_t mouseX, int_t mouseY)
 	for (int_t i = 0; i < (int_t)inventorySlots->slots.size(); i++)
 	{
 		Slot *slot = inventorySlots->slots[i];
-		if (getIsMouseOverSlot(slot, mouseX, mouseY))
+		if (slot != nullptr && slot->isVisible() && getIsMouseOverSlot(slot, mouseX, mouseY))
 			return slot;
 	}
 	return nullptr;

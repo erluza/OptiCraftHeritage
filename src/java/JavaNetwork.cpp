@@ -13,6 +13,7 @@
 namespace JavaNetwork
 {
 std::unique_ptr<Socket> createSocket()                                    { return nullptr; }
+std::unique_ptr<UdpSocket> createUdpSocket()                              { return nullptr; }
 std::unique_ptr<std::istream> createInputStream(Socket &)                 { return nullptr; }
 std::unique_ptr<std::ostream> createOutputStream(Socket &)                { return nullptr; }
 bool readUrl(const std::string &, std::vector<unsigned char> &)           { return false; }
@@ -344,6 +345,7 @@ public:
         releaseSocket();
         closing.store(false, std::memory_order_release);
         readInterrupted.store(false, std::memory_order_release);
+        readTimeoutMs.store(0, std::memory_order_release);
         receivedBytes.store(0, std::memory_order_relaxed);
         sentBytes.store(0, std::memory_order_relaxed);
         remoteSocketAddress = host + ":" + std::to_string(port);
@@ -368,12 +370,10 @@ public:
             closing.load(std::memory_order_acquire))
             return -1;
 
-        // Non-blocking sockets (see openNativeConnection): recv-first saves
-        // a select round-trip per packet when data is already queued --
-        // every packet during a map stream. The wait runs in slices so
-        // close()/interruptRead() from another thread take effect promptly;
-        // after each wait the fd is re-validated because close() may have
-        // retired (and a later connection recycled) the descriptor mid-sleep.
+        const int timeoutMs = readTimeoutMs.load(std::memory_order_acquire);
+        const auto deadline = std::chrono::steady_clock::now() +
+                              std::chrono::milliseconds(timeoutMs > 0 ? timeoutMs : 0);
+
         while (!closing.load(std::memory_order_acquire) &&
                !readInterrupted.load(std::memory_order_acquire))
         {
@@ -389,21 +389,28 @@ public:
             if (!lastErrorWouldBlock())
                 return -1; // real read error
 
+            int sliceMs = kReadSliceMs;
+            if (timeoutMs > 0)
+            {
+                const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    deadline - std::chrono::steady_clock::now()).count();
+                if (remaining <= 0)
+                    return -1;
+                sliceMs = static_cast<int>(std::min<long long>(kReadSliceMs, remaining));
+            }
+
             struct timeval tv{};
             tv.tv_sec = 0;
-            tv.tv_usec = static_cast<long>(kReadSliceMs) * 1000L;
+            tv.tv_usec = static_cast<long>(sliceMs) * 1000L;
             const int ready = waitSocket(socketFd, false, &tv);
-            // Re-check after the wait: close() may have retired this
-            // descriptor while select() slept, and its number can already
-            // have been recycled by a later connection.
             if (fd.load(std::memory_order_acquire) != socketFd ||
                 closing.load(std::memory_order_acquire) ||
                 readInterrupted.load(std::memory_order_acquire))
                 return -1;
             if (ready < 0)
                 return -1;
-            // ready == 0 (slice elapsed) or readable: loop, and the
-            // non-blocking recv re-samples for real.
+            if (ready == 0 && timeoutMs > 0 && std::chrono::steady_clock::now() >= deadline)
+                return -1;
         }
         return -1;
     }
@@ -469,6 +476,11 @@ public:
                !closing.load(std::memory_order_acquire);
     }
 
+    void setReadTimeout(int timeoutMs) override
+    {
+        readTimeoutMs.store(timeoutMs > 0 ? timeoutMs : 0, std::memory_order_release);
+    }
+
     void interruptRead() override
     {
         // Flag only: the select-sliced reader notices within one slice,
@@ -515,6 +527,7 @@ private:
     std::atomic<NativeHandle> fd{kInvalidHandle};
     std::atomic_bool closing{true};
     std::atomic_bool readInterrupted{false};
+    std::atomic<int> readTimeoutMs{0};
     std::atomic<std::size_t> receivedBytes{0};
     std::atomic<std::size_t> sentBytes{0};
     std::mutex writeLock;
@@ -652,11 +665,136 @@ private:
     SocketOutputBuffer buffer;
 };
 
+class PcNativeUdpSocket final : public UdpSocket
+{
+public:
+    ~PcNativeUdpSocket() override { close(); }
+
+    bool connect(const std::string &host, int port) override
+    {
+        close();
+#ifdef _WIN32
+        ensureWSAInit();
+#endif
+        if (host.empty() || port < 1 || port > 65535)
+            return false;
+
+        sockaddr_in target{};
+        target.sin_family = AF_INET;
+        target.sin_port = htons(static_cast<unsigned short>(port));
+        if (::inet_pton(AF_INET, host.c_str(), &target.sin_addr) != 1)
+        {
+            addrinfo hints{};
+            hints.ai_family = AF_INET;
+            hints.ai_socktype = SOCK_DGRAM;
+            addrinfo *head = nullptr;
+            if (::getaddrinfo(host.c_str(), nullptr, &hints, &head) != 0 || head == nullptr)
+            {
+                if (head != nullptr)
+                    ::freeaddrinfo(head);
+                return false;
+            }
+            bool ok = false;
+            for (addrinfo *it = head; it != nullptr; it = it->ai_next)
+            {
+                if (it->ai_family == AF_INET && it->ai_addr != nullptr)
+                {
+                    std::memcpy(&target.sin_addr,
+                                &reinterpret_cast<sockaddr_in *>(it->ai_addr)->sin_addr,
+                                sizeof(target.sin_addr));
+                    ok = true;
+                    break;
+                }
+            }
+            ::freeaddrinfo(head);
+            if (!ok)
+                return false;
+        }
+
+#ifdef _WIN32
+        const NativeHandle s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (s == kInvalidHandle)
+            return false;
+#else
+        const int raw = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (raw < 0)
+            return false;
+        const NativeHandle s = raw;
+#endif
+        if (!setNonBlocking(s) ||
+            ::connect(s, reinterpret_cast<sockaddr *>(&target), sizeof(target)) != 0)
+        {
+            closeHandle(s);
+            return false;
+        }
+        handle_.store(s, std::memory_order_release);
+        closing_.store(false, std::memory_order_release);
+        return true;
+    }
+
+    int recvPacket(void *buffer, int maxLength) override
+    {
+        if (buffer == nullptr || maxLength <= 0)
+            return -1;
+        const NativeHandle s = handle_.load(std::memory_order_acquire);
+        if (s == kInvalidHandle || closing_.load(std::memory_order_acquire))
+            return -1;
+        const int timeoutMs = readTimeoutMs_.load(std::memory_order_acquire);
+        struct timeval tv{};
+        tv.tv_sec = timeoutMs > 0 ? timeoutMs / 1000 : 0;
+        tv.tv_usec = timeoutMs > 0 ? (timeoutMs % 1000) * 1000 : 50000;
+        const int ready = waitSocket(s, false, &tv);
+        if (ready == 0)
+            return 0;
+        if (ready < 0)
+            return -1;
+        const int r = rawRecv(s, reinterpret_cast<char *>(buffer), maxLength);
+        if (r > 0)
+            return r;
+        if (r < 0 && lastErrorWouldBlock())
+            return 0;
+        return -1;
+    }
+
+    bool sendPacket(const void *data, int length) override
+    {
+        if (data == nullptr || length <= 0)
+            return false;
+        const NativeHandle s = handle_.load(std::memory_order_acquire);
+        if (s == kInvalidHandle || closing_.load(std::memory_order_acquire))
+            return false;
+        return rawSend(s, reinterpret_cast<const char *>(data), length) == length;
+    }
+
+    void setReadTimeout(int timeoutMs) override
+    {
+        readTimeoutMs_.store(timeoutMs > 0 ? timeoutMs : 0, std::memory_order_release);
+    }
+
+    void close() override
+    {
+        closing_.store(true, std::memory_order_release);
+        const NativeHandle s = handle_.exchange(kInvalidHandle, std::memory_order_acq_rel);
+        if (s != kInvalidHandle)
+            closeHandle(s);
+    }
+
+private:
+    std::atomic<NativeHandle> handle_{kInvalidHandle};
+    std::atomic<bool> closing_{false};
+    std::atomic<int> readTimeoutMs_{50};
+};
+
 }
 
 std::unique_ptr<Socket> createSocket()
 {
     return std::make_unique<PcNativeSocket>();
+}
+
+std::unique_ptr<UdpSocket> createUdpSocket()
+{
+    return std::make_unique<PcNativeUdpSocket>();
 }
 
 std::unique_ptr<std::istream> createInputStream(Socket &socket)

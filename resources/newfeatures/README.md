@@ -1,4 +1,4 @@
-# New features (101.2)
+# New features (105.0)
 
 85 full-cube blocks ported from the Minecraft 26.3 client jar into the 1.2.5
 engine. The first 10 (cinnabar/sulfur/resin) were the original set; the other

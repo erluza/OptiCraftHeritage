@@ -226,7 +226,18 @@ int_t Config::getRenderDistanceFine()
 {
 	if (gameSettings == nullptr)
 		return 128;
-	return limit(gameSettings->ofRenderDistanceFine, platformViewDistanceMinFineBlocks(), getMaxRenderDistanceFine());
+	int_t fine = gameSettings->ofRenderDistanceFine;
+#if PLATFORM_PS2
+	// Performance Mode is authoritative for every consumer (far plane, fog,
+	// renderer grid and chunk window), even if options.txt or another screen
+	// left a higher raw value behind. Rung 2 = two 16-block steps.
+	if (gameSettings->performanceMode)
+	{
+		if (fine > PS2_PERFORMANCE_FINE_BLOCKS)
+			fine = PS2_PERFORMANCE_FINE_BLOCKS;
+	}
+#endif
+	return limit(fine, platformViewDistanceMinFineBlocks(), getMaxRenderDistanceFine());
 }
 
 int_t Config::getIconWidthTerrain() { return iconWidthTerrain; }

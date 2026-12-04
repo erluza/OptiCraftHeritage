@@ -1,6 +1,7 @@
 #include "ContainerCreative.h"
 
 #include "Block.h"
+#include "BlockPortal.h"
 #include "BlockDeadBush.h"
 #include "BlockFlower.h"
 #include "BlockGrass.h"
@@ -15,13 +16,240 @@
 #include "InventoryBasic.h"
 #include "InventoryPlayer.h"
 #include "Item.h"
+#include "ItemArmor.h"
 #include "ItemStack.h"
 #include "NewFeatures.h"
 #include "Slot.h"
 #include "Minecraft.h"
 #include "GameSettings.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+
+namespace
+{
+std::string lowerName(const std::string &value)
+{
+    std::string result = value;
+    std::transform(result.begin(), result.end(), result.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return result;
+}
+
+bool nameHas(const std::string &name, const char *needle)
+{
+    return name.find(needle) != std::string::npos;
+}
+
+const char *dyeColorName(int_t damage)
+{
+    static const char *const names[16] = {
+        "white", "orange", "magenta", "light blue", "yellow", "lime", "pink", "gray",
+        "light gray", "cyan", "purple", "blue", "brown", "green", "red", "black"
+    };
+    return names[damage & 15];
+}
+
+bool isFoodItem(const Item *item)
+{
+    if (item == nullptr)
+        return false;
+    return item == Item::appleRed || item == Item::appleGold || item == Item::bread ||
+           item == Item::porkRaw || item == Item::porkCooked || item == Item::fishRaw ||
+           item == Item::fishCooked || item == Item::cake || item == Item::cookie ||
+           item == Item::melon || item == Item::beefRaw || item == Item::beefCooked ||
+           item == Item::chickenRaw || item == Item::chickenCooked || item == Item::rottenFlesh ||
+           item == Item::bowlSoup || item == Item::spiderEye || item == Item::potion;
+}
+
+bool isCombatItem(const Item *item, const std::string &name)
+{
+    if (item == nullptr)
+        return false;
+    if (dynamic_cast<const ItemArmor *>(item) != nullptr)
+        return true;
+    if (item == Item::swordWood || item == Item::swordStone || item == Item::swordSteel ||
+        item == Item::swordDiamond || item == Item::swordGold || item == Item::bow ||
+        item == Item::arrow)
+        return true;
+    return nameHas(name, "sword") || nameHas(name, "helmet") || nameHas(name, "plate") ||
+           nameHas(name, "leggings") || nameHas(name, "boots") ||
+           (nameHas(name, "bow") && !nameHas(name, "bowl")) || nameHas(name, "arrow");
+}
+
+bool isToolItem(const Item *item, const std::string &name)
+{
+    if (item == nullptr)
+        return false;
+    if (nameHas(name, "pickaxe") || nameHas(name, "shovel") || nameHas(name, "axe") ||
+        nameHas(name, "hoe") || nameHas(name, "bucket") || nameHas(name, "compass") ||
+        nameHas(name, "clock") || nameHas(name, "map") || nameHas(name, "shears") ||
+        nameHas(name, "fishing") || nameHas(name, "flintandsteel") || nameHas(name, "boat") ||
+        nameHas(name, "minecart") || nameHas(name, "saddle") || nameHas(name, "lead"))
+        return true;
+    return item == Item::compass || item == Item::pocketSundial || item == Item::mapItem ||
+           item == Item::shears || item == Item::fishingRod || item == Item::flintAndSteel ||
+           item == Item::boat || item == Item::minecartEmpty || item == Item::minecartCrate ||
+           item == Item::minecartPowered;
+}
+
+bool isRedstoneItem(const Item *item)
+{
+    return item != nullptr &&
+           (item == Item::redstone || item == Item::redstoneRepeater);
+}
+
+int_t modernTabForStack(ItemStack *stack)
+{
+    if (stack == nullptr)
+        return CT26_INGREDIENTS;
+
+    Item *item = stack->getItem();
+    const int_t id = stack->itemID;
+    const std::string name = lowerName(stack->getItemName());
+
+    if (Item::monsterPlacer != nullptr && id == Item::monsterPlacer->shiftedIndex)
+        return CT26_SPAWN_EGGS;
+    if (Item::potion != nullptr && id == Item::potion->shiftedIndex)
+        return CT26_FOOD;
+
+    if (Block::cloth != nullptr && id == Block::cloth->blockID)
+        return CT26_COLORED;
+
+    if (NewFeatures::isBedItem(id) || NewFeatures::isSignItem(id))
+        return CT26_FUNCTIONAL;
+
+    if (NewFeatures::isCraftItem(id))
+    {
+        if (isCombatItem(item, name))
+            return CT26_COMBAT;
+        if (isToolItem(item, name))
+            return CT26_TOOLS;
+        return CT26_INGREDIENTS;
+    }
+
+    const bool blockLike = id >= 0 && id < 256;
+    const bool featureBlock = NewFeatures::isPlainFeatureBlock(id) ||
+                              NewFeatures::isStairDisplayBlock(id);
+    if (blockLike || featureBlock)
+    {
+        if (nameHas(name, "cloth") || nameHas(name, "wool"))
+            return CT26_COLORED;
+
+        if (Block::portal != nullptr && id == Block::portal->blockID)
+            return CT26_FUNCTIONAL;
+
+        // 26.3 Nether flora and terrain.
+        if (nameHas(name, "nylium") || nameHas(name, "fungus") ||
+            nameHas(name, "roots") || nameHas(name, "sprouts") ||
+            nameHas(name, "vines") || nameHas(name, "magma") ||
+            name == "tile.soul_soil" || name == "tile.hellsand")
+            return CT26_NATURAL;
+        if (nameHas(name, "crying_obsidian") || nameHas(name, "respawn_anchor") ||
+            nameHas(name, "soul_fire") || nameHas(name, "soul_torch") ||
+            nameHas(name, "soul_lantern"))
+            return CT26_FUNCTIONAL;
+
+        // Crafted structural blocks before the broad "stone"/"sand" checks.
+        if (nameHas(name, "stonebrick") || nameHas(name, "stonemoss") ||
+            nameHas(name, "sandstone") || nameHas(name, "brick") ||
+            nameHas(name, "stairs") || nameHas(name, "stoneslab") ||
+            name == "tile.wood" || nameHas(name, "planks") ||
+            nameHas(name, "glass") || nameHas(name, "netherbrick") ||
+            nameHas(name, "whitestone"))
+            return CT26_BUILDING;
+
+        if (nameHas(name, "chest") || nameHas(name, "workbench") || nameHas(name, "furnace") ||
+            nameHas(name, "bookshelf") || nameHas(name, "enchantment") || name == "tile.bed" ||
+            nameHas(name, "sign") || nameHas(name, "door") || nameHas(name, "ladder") ||
+            nameHas(name, "torch") || nameHas(name, "trapdoor") || nameHas(name, "fence") ||
+            nameHas(name, "mobspawner") || nameHas(name, "cake") || nameHas(name, "litpumpkin") ||
+            nameHas(name, "brewingstand") || nameHas(name, "cauldron"))
+            return CT26_FUNCTIONAL;
+
+        if (nameHas(name, "redstone") || nameHas(name, "tnt") || nameHas(name, "dispenser") ||
+            nameHas(name, "piston") || nameHas(name, "rail") || nameHas(name, "lever") ||
+            nameHas(name, "pressureplate") || nameHas(name, "notgate") || nameHas(name, "button") ||
+            nameHas(name, "diode") || nameHas(name, "lamp") || nameHas(name, "musicblock") ||
+            nameHas(name, "jukebox"))
+            return CT26_REDSTONE;
+
+        if (nameHas(name, "ore") || nameHas(name, "stone") || nameHas(name, "dirt") ||
+            nameHas(name, "grass") || nameHas(name, "sand") || nameHas(name, "gravel") ||
+            nameHas(name, "log") || nameHas(name, "leaves") ||
+            nameHas(name, "sapling") || nameHas(name, "flower") || nameHas(name, "rose") ||
+            nameHas(name, "mushroom") || nameHas(name, "tallgrass") || nameHas(name, "deadbush") ||
+            nameHas(name, "cactus") || nameHas(name, "pumpkin") || nameHas(name, "melon") ||
+            nameHas(name, "vine") || nameHas(name, "waterlily") || nameHas(name, "mycelium") ||
+            nameHas(name, "snow") || nameHas(name, "ice") || nameHas(name, "hellrock") ||
+            nameHas(name, "hellsand") || nameHas(name, "lightgem") || nameHas(name, "obsidian") ||
+            nameHas(name, "bedrock") || nameHas(name, "sponge") || nameHas(name, "clay") ||
+            nameHas(name, "web") || nameHas(name, "crops") || nameHas(name, "farmland") ||
+            nameHas(name, "reeds"))
+            return CT26_NATURAL;
+
+        return CT26_BUILDING;
+    }
+
+    if (item == Item::sign || item == Item::painting || item == Item::doorWood ||
+        item == Item::doorSteel || item == Item::brewingStand || item == Item::cauldron ||
+        item == Item::bed)
+        return CT26_FUNCTIONAL;
+
+    if (isCombatItem(item, name))
+        return CT26_COMBAT;
+    if (isToolItem(item, name))
+        return CT26_TOOLS;
+    if (isFoodItem(item))
+        return CT26_FOOD;
+    if (isRedstoneItem(item))
+        return CT26_REDSTONE;
+    return CT26_INGREDIENTS;
+}
+
+// Armor slots of the 26.3 Creative Inventory tab. The slots wrap the real
+// player armor inventory (36..39) so equipping and quick-moving share the
+// exact rules the survival inventory already uses.
+class CreativeArmorSlot : public Slot
+{
+public:
+    CreativeArmorSlot(IInventory *inventory, int_t index, int_t x, int_t y, int_t type)
+        : Slot(inventory, index, x, y), armorType(type)
+    {
+    }
+
+    int_t getSlotStackLimit() override { return 1; }
+
+    bool isItemValid(ItemStack *stack) override
+    {
+        if (stack == nullptr || !stack->isValid())
+            return false;
+        Item *item = stack->getItem();
+        ItemArmor *armor = dynamic_cast<ItemArmor *>(item);
+        if (armor != nullptr)
+            return armor->armorType == armorType;
+        return armorType == 0 && item != nullptr && Block::pumpkin != nullptr &&
+               item->shiftedIndex == Block::pumpkin->blockID;
+    }
+
+private:
+    int_t armorType;
+};
+
+// The 26.3 trash slot. Anything inserted is destroyed immediately; the
+// backing inventory always reads back empty, so the slot never holds a stack.
+class CreativeTrashInventory : public InventoryBasic
+{
+public:
+    CreativeTrashInventory() : InventoryBasic("creativeTrash", 1, false) {}
+
+    void setInventorySlotContents(int_t, ItemStack *stack) override { delete stack; }
+    ItemStack *getStackInSlot(int_t) override { return nullptr; }
+    ItemStack *getStackInSlotOnClosing(int_t) override { return nullptr; }
+    ItemStack *decrStackSize(int_t, int_t) override { return nullptr; }
+};
+}
 
 static int_t getCreativeCategory(ItemStack *stack)
 {
@@ -218,17 +446,27 @@ static int_t getCreativeCategory(ItemStack *stack)
     return CREATIVE_TAB_MATERIALS;
 }
 
-ContainerCreative::ContainerCreative(EntityPlayer *player)
-    : currentTab(0)
+ContainerCreative::ContainerCreative(EntityPlayer *player, bool modern26)
+    : currentTab(0), modernTab(CT26_BUILDING), modern26Layout(modern26),
+      inventoryMode(false), creativeInventory(nullptr), trashInventory(nullptr)
 {
     auto addItemStack = [this](ItemStack *stack) {
         if (stack == nullptr)
             return;
         masterList.push_back(stack);
-        const int_t cat = getCreativeCategory(stack);
-        if (cat >= 0 && cat < CREATIVE_TAB_COUNT)
-            tabItems[cat].push_back(stack);
-        tabItems[CREATIVE_TAB_ALL].push_back(stack);
+        if (modern26Layout)
+        {
+            const int_t modern = modernTabForStack(stack);
+            if (modern >= 0 && modern < CT26_COUNT)
+                modernTabItems[modern].push_back(stack);
+        }
+        else
+        {
+            const int_t cat = getCreativeCategory(stack);
+            if (cat >= 0 && cat < CREATIVE_TAB_COUNT)
+                tabItems[cat].push_back(stack);
+            tabItems[CREATIVE_TAB_ALL].push_back(stack);
+        }
     };
 
     Block *blocks[] = {
@@ -244,8 +482,8 @@ ContainerCreative::ContainerCreative(EntityPlayer *player)
         Block::sapling, Block::sapling, Block::deadBush, Block::sponge, Block::ice, Block::blockSnow,
         Block::plantYellow, Block::plantRed, Block::mushroomBrown, Block::mushroomRed, Block::cactus,
         Block::melon, Block::pumpkin, Block::pumpkinLantern, Block::vine, Block::fenceIron, Block::thinGlass,
-        Block::netherBrick, Block::netherFence, Block::stairsNetherBrick, Block::endPortal, Block::whiteStone,
-        Block::mycelium,
+        Block::netherBrick, Block::netherFence, Block::stairsNetherBrick, Block::endPortal, Block::portal,
+        Block::whiteStone, Block::mycelium,
         Block::waterlily, Block::tallGrass, Block::tallGrass, Block::chest, Block::workbench, Block::glass,
         Block::tnt, Block::bookShelf, Block::cloth, Block::cloth, Block::cloth, Block::cloth, Block::cloth,
         Block::cloth, Block::cloth, Block::cloth, Block::cloth, Block::cloth, Block::cloth, Block::cloth,
@@ -344,36 +582,91 @@ ContainerCreative::ContainerCreative(EntityPlayer *player)
             addItemStack(new ItemStack(Item::monsterPlacer, 1, id));
     }
 
-    InventoryBasic *creativeInventory = GuiContainerCreative::getInventory();
-    for (int_t row = 0; row < 9; ++row)
+    if (modern26Layout)
     {
-        for (int_t col = 0; col < 8; ++col)
-            addSlot(new Slot(creativeInventory, col + row * 8, 8 + col * 18, 18 + row * 18));
-    }
+        creativeInventory = new InventoryBasic("creative26", 45, false);
 
-    for (int_t col = 0; col < 9; ++col)
-        addSlot(new Slot(player->inventory, col, 8 + col * 18, 184));
+        // ItemPickerMenu: 5x9 infinite grid.
+        for (int_t row = 0; row < 5; ++row)
+        {
+            for (int_t col = 0; col < 9; ++col)
+                addSlot(new Slot(creativeInventory, col + row * 9,
+                                 9 + col * 18, 18 + row * 18));
+        }
 
-    Minecraft *mc = Minecraft::getMinecraft();
-    if (mc != nullptr && mc->gameSettings != nullptr && !mc->gameSettings->legacyCreative)
-    {
-        currentTab = CREATIVE_TAB_ALL;
-        itemList = masterList;
-        scrollTo(0.0f);
+        // Inventory tab: armor around the player preview.
+        static const int_t armorInventoryIndex[4] = { 39, 38, 37, 36 };
+        static const int_t armorX[4] = { 54, 54, 108, 108 };
+        static const int_t armorY[4] = { 6, 33, 6, 33 };
+        for (int_t i = 0; i < 4; ++i)
+        {
+            Slot *slot = new CreativeArmorSlot(player->inventory, armorInventoryIndex[i],
+                                              armorX[i], armorY[i], i);
+            slot->setVisible(false);
+            addSlot(slot);
+        }
+
+        // 3x9 main inventory.
+        for (int_t row = 0; row < 3; ++row)
+        {
+            for (int_t col = 0; col < 9; ++col)
+            {
+                Slot *slot = new Slot(player->inventory, 9 + col + row * 9,
+                                      9 + col * 18, 54 + row * 18);
+                slot->setVisible(false);
+                addSlot(slot);
+            }
+        }
+
+        // Hotbar (shared by the item tabs and the Inventory tab).
+        for (int_t col = 0; col < 9; ++col)
+            addSlot(new Slot(player->inventory, col, 9 + col * 18, 112));
+
+        // Trash slot of the Inventory tab.
+        trashInventory = new CreativeTrashInventory();
+        Slot *trash = new Slot(trashInventory, 0, 173, 112);
+        trash->setVisible(false);
+        addSlot(trash);
+
+        setModernTab(CT26_BUILDING);
     }
     else
     {
-        setCategory(CREATIVE_TAB_BUILDING);
+        creativeInventory = GuiContainerCreative::getInventory();
+        for (int_t row = 0; row < 9; ++row)
+        {
+            for (int_t col = 0; col < 8; ++col)
+                addSlot(new Slot(creativeInventory, col + row * 8,
+                                 8 + col * 18, 18 + row * 18));
+        }
+
+        for (int_t col = 0; col < 9; ++col)
+            addSlot(new Slot(player->inventory, col, 8 + col * 18, 184));
+
+        Minecraft *mc = Minecraft::getMinecraft();
+        if (mc != nullptr && mc->gameSettings != nullptr && !mc->gameSettings->legacyCreative)
+        {
+            currentTab = CREATIVE_TAB_ALL;
+            itemList = masterList;
+            scrollTo(0.0f);
+        }
+        else
+        {
+            setCategory(CREATIVE_TAB_BUILDING);
+        }
     }
 }
 
 ContainerCreative::~ContainerCreative()
 {
-    InventoryBasic *creativeInventory = GuiContainerCreative::getInventory();
     if (creativeInventory != nullptr)
     {
         for (int_t i = 0; i < creativeInventory->getSizeInventory(); ++i)
             creativeInventory->setInventorySlotContents(i, nullptr);
+
+        if (modern26Layout)
+            delete creativeInventory;
+        creativeInventory = nullptr;
     }
 
     for (ItemStack *stack : masterList)
@@ -382,7 +675,75 @@ ContainerCreative::~ContainerCreative()
 
     for (int_t t = 0; t < CREATIVE_TAB_COUNT; ++t)
         tabItems[t].clear();
+    for (int_t t = 0; t < CT26_COUNT; ++t)
+        modernTabItems[t].clear();
     itemList.clear();
+    delete trashInventory;
+    trashInventory = nullptr;
+}
+
+void ContainerCreative::setModernTab(int_t tab)
+{
+    if (tab < 0 || tab >= CT26_COUNT)
+        tab = CT26_BUILDING;
+
+    modernTab = tab;
+    inventoryMode = (tab == CT26_INVENTORY);
+    if (tab == CT26_INVENTORY)
+        itemList.clear();
+    else if (tab == CT26_SEARCH)
+        itemList = masterList;
+    else
+        itemList = modernTabItems[tab];
+
+    scrollTo(0.0f);
+}
+
+void ContainerCreative::applyModernSearch(const std::string &query)
+{
+    itemList.clear();
+    if (query.empty())
+    {
+        itemList = masterList;
+    }
+    else
+    {
+        std::string needle = query;
+        if (!needle.empty() && needle[0] == '#')
+            needle.erase(needle.begin());
+        needle = lowerName(needle);
+        for (ItemStack *stack : masterList)
+        {
+            if (stack == nullptr)
+                continue;
+            const std::string internal = lowerName(stack->getItemName());
+            std::string display;
+            Item *item = stack->getItem();
+            if (item != nullptr)
+                display = lowerName(item->getItemDisplayName(stack));
+            if ((Block::cloth != nullptr && stack->itemID == Block::cloth->blockID) ||
+                (Item::dyePowder != nullptr && stack->itemID == Item::dyePowder->shiftedIndex))
+            {
+                display += ' ';
+                display += dyeColorName(stack->getItemDamage());
+            }
+            if ((!needle.empty() && internal.find(needle) != std::string::npos) ||
+                (!needle.empty() && display.find(needle) != std::string::npos))
+                itemList.push_back(stack);
+        }
+    }
+    scrollTo(0.0f);
+}
+
+int_t ContainerCreative::getModernTabItemCount(int_t tab) const
+{
+    if (tab == CT26_SEARCH)
+        return (int_t)masterList.size();
+    if (tab == CT26_INVENTORY)
+        return 0;
+    if (tab < 0 || tab >= CT26_COUNT)
+        return 0;
+    return (int_t)modernTabItems[tab].size();
 }
 
 void ContainerCreative::setCategory(int_t tabIndex)
@@ -413,8 +774,10 @@ bool ContainerCreative::isUsableByPlayer(EntityPlayer *)
 
 int_t ContainerCreative::getMaxFirstRow() const
 {
-    const int_t totalRows = ((int_t)itemList.size() + 7) / 8;
-    return totalRows > 9 ? totalRows - 9 : 0;
+    const int_t cols = modern26Layout ? 9 : 8;
+    const int_t rows = modern26Layout ? 5 : 9;
+    const int_t totalRows = ((int_t)itemList.size() + cols - 1) / cols;
+    return totalRows > rows ? totalRows - rows : 0;
 }
 
 void ContainerCreative::scrollTo(float_t scroll)
@@ -430,14 +793,18 @@ void ContainerCreative::scrollTo(float_t scroll)
     if (firstRow > maxFirstRow)
         firstRow = maxFirstRow;
 
-    InventoryBasic *creativeInventory = GuiContainerCreative::getInventory();
-    for (int_t row = 0; row < 9; ++row)
+    if (creativeInventory == nullptr)
+        return;
+
+    const int_t cols = modern26Layout ? 9 : 8;
+    const int_t rows = modern26Layout ? 5 : 9;
+    for (int_t row = 0; row < rows; ++row)
     {
-        for (int_t col = 0; col < 8; ++col)
+        for (int_t col = 0; col < cols; ++col)
         {
-            int_t itemIndex = col + (row + firstRow) * 8;
+            int_t itemIndex = col + (row + firstRow) * cols;
             creativeInventory->setInventorySlotContents(
-                col + row * 8,
+                col + row * cols,
                 itemIndex >= 0 && itemIndex < (int_t)itemList.size() ? itemList[itemIndex] : nullptr);
         }
     }

@@ -39,6 +39,9 @@ public:
 	// here and are clamped at join time (ProtocolVersions::resolveSupported)
 	// so an options hand-edit never reaches Packet1Login.
 	int_t version;
+	// Runtime Auto-Detected protocol version cached from the most recent poll
+	// (session-only, guarded by stateMutex).
+	int_t detectedVersion = ProtocolVersions::kAutoVersion;
 	jstring playerCount;
 	jstring motd;
 	long_t lag;

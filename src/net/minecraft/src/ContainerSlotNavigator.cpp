@@ -87,13 +87,14 @@ void ContainerSlotNavigator::repairSelection()
         return;
     }
 
-    if (selected != nullptr && std::find(slots.begin(), slots.end(), selected) != slots.end())
+    if (selected != nullptr && selected->isVisible() &&
+        std::find(slots.begin(), slots.end(), selected) != slots.end())
         return;
 
     selected = nullptr;
     for (Slot *slot : slots)
     {
-        if (slot != nullptr)
+        if (slot != nullptr && slot->isVisible())
         {
             selected = slot;
             break;
@@ -192,7 +193,7 @@ Slot *ContainerSlotNavigator::pickSlot(int_t originX, int_t originY, int_t dirX,
 
     for (Slot *slot : slots)
     {
-        if (slot == nullptr || slot == selected)
+        if (slot == nullptr || slot == selected || !slot->isVisible())
             continue;
 
         const int_t x = layout.guiLeft + slot->xDisplayPosition + SLOT_CENTER;

@@ -2,6 +2,7 @@
 
 #include "platform/Log.h"
 #include "ps2/render/Ps2Graphics.h"
+#include "ps2/tuning/Ps2CoreTuning.h"
 
 #include <cstdio>
 
@@ -65,14 +66,14 @@ void initialize()
     gsGlobal->Mode = palRegion ? GS_MODE_PAL : GS_MODE_NTSC;
     gsGlobal->Interlace = GS_INTERLACED;
     gsGlobal->Field = GS_FIELD;
-    gsGlobal->Width = 640;
-    gsGlobal->Height = palRegion ? 512 : 448;
+    gsGlobal->Width = PS2_FB_WIDTH;
+    gsGlobal->Height = palRegion ? 512 : PS2_FB_HEIGHT;
 #else
     gsGlobal->Mode = GS_MODE_DTV_480P;
     gsGlobal->Interlace = GS_NONINTERLACED;
     gsGlobal->Field = GS_FRAME;
-    gsGlobal->Width = 640;
-    gsGlobal->Height = 480;
+    gsGlobal->Width = PS2_FB_WIDTH;
+    gsGlobal->Height = PS2_FB_HEIGHT + 32;
     MC_LOG_INFO("render", "[PS2] video mode: 480p progressive\n");
 #endif
     gsGlobal->PSM = GS_PSM_CT16;
@@ -99,12 +100,12 @@ GSGLOBAL* context()
 
 int width()
 {
-    return gsGlobal ? static_cast<int>(gsGlobal->Width) : 640;
+    return gsGlobal ? static_cast<int>(gsGlobal->Width) : PS2_FB_WIDTH;
 }
 
 int height()
 {
-    return gsGlobal ? static_cast<int>(gsGlobal->Height) : 448;
+    return gsGlobal ? static_cast<int>(gsGlobal->Height) : PS2_FB_HEIGHT;
 }
 
 bool isPal()

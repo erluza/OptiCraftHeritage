@@ -92,6 +92,8 @@ enum ServerPlay : uint32_t
 	kPluginMessage = 0x3F,
 	kDisconnect = 0x40,
 	kServerDifficulty = 0x41,
+	kPlaySetCompression = 0x46,
+	kResourcePackSend = 0x48,
 };
 
 // 1.8.9 login packet ids (S->C).
@@ -324,6 +326,10 @@ struct PendingObject
 	int32_t x = 0;
 	int32_t y = 0;
 	int32_t z = 0;
+	bool hasVel = false;
+	int16_t vx = 0;
+	int16_t vy = 0;
+	int16_t vz = 0;
 };
 
 // 1.8 metadata -> native watcher stream (terminator included). Returns
@@ -376,17 +382,28 @@ struct Session189
 		Play,     // translating gameplay
 	};
 
+	enum class WindowKind189
+	{
+		Other,
+		Chest,
+		Workbench,
+		Furnace,
+		Dispenser,
+		Enchantment,
+		Brewing
+	};
+
 	std::atomic<int> stage{static_cast<int>(Stage::Idle)};
 	std::atomic<int> compressionThreshold{-1};
 	std::atomic<int32_t> entityId{-1};
 	std::atomic<int> dimension{0};
 	std::string username;
-	// Entity bookkeeping for the metadata converter (spec 013): kind per
-	// tracked entity, spawns waiting for their metadata payload, and the
-	// uuid -> profile name map fed by Player List Item.
+	// Entity & container bookkeeping: kind per tracked entity, deferred
+	// spawns waiting for metadata, uuid -> profile name map, open window types.
 	std::map<int32_t, EntityKind> entityKinds;
 	std::map<int32_t, PendingObject> pendingObjects;
 	std::map<std::string, std::string> playerNames;
+	std::map<uint8_t, WindowKind189> openWindows;
 	std::mutex posMutex;
 	double posX = 0.0;
 	double posY = 0.0;
@@ -417,6 +434,8 @@ struct ClientboundOut
 {
 	std::vector<NativePacket> packets;
 	std::vector<ConvertedChunk> chunks;
+	// Length-prefixed 1.8.9 C->S auto-reply frames (e.g. ResourcePackStatus).
+	std::vector<std::vector<uint8_t>> replyFrames;
 };
 void translateClientbound(Session189 &s, uint32_t id189,
                           const uint8_t *payload, std::size_t len,

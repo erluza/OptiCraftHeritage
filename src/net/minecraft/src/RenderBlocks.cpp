@@ -2305,6 +2305,13 @@ void RenderBlocks::renderTorchAtAngle(Block *block, tess_coord_t d, tess_coord_t
 void RenderBlocks::renderCrossedSquares(Block *block, int_t i, tess_coord_t d, tess_coord_t d1, tess_coord_t d2)
 {
 	Tessellator *tessellator = &Tessellator::instance;
+	if (NewFeatures::available() && block != nullptr &&
+		std::strcmp(block->getTextureFile(), "/terrain.png") != 0)
+	{
+		const int textureId = NewFeatures::textureIdForBlock(block);
+		if (textureId > 0)
+			tessellator = Tessellator::instance.getSubTessellator(textureId);
+	}
 	int_t j = block->getBlockTextureFromSideAndMetadata(0, i);
 	if (overrideBlockTexture >= 0)
 	{

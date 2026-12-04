@@ -318,6 +318,14 @@ std::string StringTranslate::translateUi(const std::string &english)
 
 std::string StringTranslate::translateKey(const std::string &s)
 {
+    const bool isEs = currentLanguage.rfind("es_", 0) == 0;
+
+    // Portal block names must not depend on the base pak, which maps the
+    // Nether portal to the generic "Portal" and has no End portal entry.
+    if (s == "tile.portal.name") return isEs ? "Portal del Nether" : "Nether Portal";
+    if (s == "tile.endPortal.name") return isEs ? "Portal del End" : "End Portal";
+    if (s == "tile.endPortalFrame.name") return isEs ? "Marco del portal del End" : "End Portal Frame";
+
     auto it = translateTable.find(s);
     if (it != translateTable.end())
         return it->second;
@@ -330,7 +338,6 @@ std::string StringTranslate::translateKey(const std::string &s)
 
     // New features block names. The base assets.pak predates these blocks, so
     // they are answered here instead of forcing a 212 MB pak rebuild.
-    const bool isEs = currentLanguage.rfind("es_", 0) == 0;
     if (s == "tile.cinnabar.name") return isEs ? "Cinabrio" : "Cinnabar";
     if (s == "tile.polished_cinnabar.name") return isEs ? "Cinabrio pulido" : "Polished Cinnabar";
     if (s == "tile.cinnabar_bricks.name") return isEs ? "Ladrillos de cinabrio" : "Cinnabar Bricks";
@@ -414,6 +421,11 @@ std::string StringTranslate::translateKeyFormat(const std::string &s, const char
 
 std::string StringTranslate::translateNamedKey(const std::string &s)
 {
+    // Keep the stats/tooltip path consistent with translateKey() for the
+    // portal names that override the base pak.
+    if (s == "tile.portal" || s == "tile.endPortal" || s == "tile.endPortalFrame")
+        return translateKey(s + ".name");
+
     auto it = translateTable.find(s + ".name");
     if (it != translateTable.end())
         return it->second;

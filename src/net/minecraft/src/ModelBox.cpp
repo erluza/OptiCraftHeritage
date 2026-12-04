@@ -89,6 +89,87 @@ ModelBox::ModelBox(ModelRenderer* renderer, int textureOffsetX, int textureOffse
     }
 }
 
+ModelBox::ModelBox(ModelRenderer* renderer, float x, float y, float z,
+                   int sizeX, int sizeY, int sizeZ, float scale,
+                   const CustomBoxFaceUV faceUVs[5], bool skipBackFace) :
+    posX1(x),
+    posY1(y),
+    posZ1(z),
+    posX2(x + static_cast<float>(sizeX)),
+    posY2(y + static_cast<float>(sizeY)),
+    posZ2(z + static_cast<float>(sizeZ)),
+    boxName()
+{
+    for (int i = 0; i < 8; ++i)
+        vertexPositions[i] = nullptr;
+    for (int i = 0; i < 6; ++i)
+        quadList[i] = nullptr;
+
+    float x2 = x + static_cast<float>(sizeX);
+    float y2 = y + static_cast<float>(sizeY);
+    float z2 = z + static_cast<float>(sizeZ);
+    x -= scale;
+    y -= scale;
+    z -= scale;
+    x2 += scale;
+    y2 += scale;
+    z2 += scale;
+
+    if (renderer != nullptr && renderer->mirror)
+    {
+        const float swap = x2;
+        x2 = x;
+        x = swap;
+    }
+
+    PositionTextureVertex* v0 = new PositionTextureVertex(x, y, z, 0.0f, 0.0f);
+    PositionTextureVertex* v1 = new PositionTextureVertex(x2, y, z, 0.0f, 8.0f);
+    PositionTextureVertex* v2 = new PositionTextureVertex(x2, y2, z, 8.0f, 8.0f);
+    PositionTextureVertex* v3 = new PositionTextureVertex(x, y2, z, 8.0f, 0.0f);
+    PositionTextureVertex* v4 = new PositionTextureVertex(x, y, z2, 0.0f, 0.0f);
+    PositionTextureVertex* v5 = new PositionTextureVertex(x2, y, z2, 0.0f, 8.0f);
+    PositionTextureVertex* v6 = new PositionTextureVertex(x2, y2, z2, 8.0f, 8.0f);
+    PositionTextureVertex* v7 = new PositionTextureVertex(x, y2, z2, 8.0f, 0.0f);
+
+    vertexPositions[0] = v0;
+    vertexPositions[1] = v1;
+    vertexPositions[2] = v2;
+    vertexPositions[3] = v3;
+    vertexPositions[4] = v4;
+    vertexPositions[5] = v5;
+    vertexPositions[6] = v6;
+    vertexPositions[7] = v7;
+
+    const float textureWidth = renderer != nullptr ? renderer->textureWidth : 64.0f;
+    const float textureHeight = renderer != nullptr ? renderer->textureHeight : 32.0f;
+
+    // 0: +X, 1: -X, 2: -Y (top), 3: +Y (bottom), 4: -Z (front)
+    quadList[0] = new TexturedQuad(new PositionTextureVertex*[4]{v5, v1, v2, v6},
+        faceUVs[0].u0, faceUVs[0].v0, faceUVs[0].u1, faceUVs[0].v1, textureWidth, textureHeight);
+    quadList[1] = new TexturedQuad(new PositionTextureVertex*[4]{v0, v4, v7, v3},
+        faceUVs[1].u0, faceUVs[1].v0, faceUVs[1].u1, faceUVs[1].v1, textureWidth, textureHeight);
+    quadList[2] = new TexturedQuad(new PositionTextureVertex*[4]{v5, v4, v0, v1},
+        faceUVs[2].u0, faceUVs[2].v0, faceUVs[2].u1, faceUVs[2].v1, textureWidth, textureHeight);
+    quadList[3] = new TexturedQuad(new PositionTextureVertex*[4]{v2, v3, v7, v6},
+        faceUVs[3].u0, faceUVs[3].v0, faceUVs[3].u1, faceUVs[3].v1, textureWidth, textureHeight);
+    quadList[4] = new TexturedQuad(new PositionTextureVertex*[4]{v1, v0, v3, v2},
+        faceUVs[4].u0, faceUVs[4].v0, faceUVs[4].u1, faceUVs[4].v1, textureWidth, textureHeight);
+    if (!skipBackFace)
+    {
+        quadList[5] = new TexturedQuad(new PositionTextureVertex*[4]{v4, v5, v6, v7},
+            faceUVs[4].u0, faceUVs[4].v0, faceUVs[4].u1, faceUVs[4].v1, textureWidth, textureHeight);
+    }
+
+    if (renderer != nullptr && renderer->mirror)
+    {
+        for (int i = 0; i < 6; ++i)
+        {
+            if (quadList[i] != nullptr)
+                quadList[i]->flipFace();
+        }
+    }
+}
+
 ModelBox::~ModelBox()
 {
     for (int i = 0; i < 6; ++i)
@@ -106,13 +187,19 @@ ModelBox::~ModelBox()
 void ModelBox::render(Tessellator* tessellator, float scale) const
 {
     for (int i = 0; i < 6; ++i)
-        quadList[i]->draw(tessellator, scale);
+    {
+        if (quadList[i] != nullptr)
+            quadList[i]->draw(tessellator, scale);
+    }
 }
 
 void ModelBox::emitInto(Tessellator* tessellator, float scale) const
 {
     for (int i = 0; i < 6; ++i)
-        quadList[i]->emitInto(tessellator, scale);
+    {
+        if (quadList[i] != nullptr)
+            quadList[i]->emitInto(tessellator, scale);
+    }
 }
 
 ModelBox* ModelBox::setBoxName(const std::string& name)

@@ -15,6 +15,7 @@
 #include "BiomeGenEnd.h"
 #include "BiomeGenForest.h"
 #include "BiomeGenHell.h"
+#include "BiomeGenNether.h"
 #include "BiomeGenSwamp.h"
 #include "BiomeGenTaiga.h"
 #include "Block.h"
@@ -57,6 +58,11 @@ BiomeGenBase *BiomeGenBase::taiga = nullptr;
 BiomeGenBase *BiomeGenBase::swampland = nullptr;
 BiomeGenBase *BiomeGenBase::river = nullptr;
 BiomeGenBase *BiomeGenBase::hell = nullptr;
+BiomeGenBase *BiomeGenBase::netherWastes = nullptr;
+BiomeGenBase *BiomeGenBase::soulSandValley = nullptr;
+BiomeGenBase *BiomeGenBase::crimsonForest = nullptr;
+BiomeGenBase *BiomeGenBase::warpedForest = nullptr;
+BiomeGenBase *BiomeGenBase::basaltDeltas = nullptr;
 BiomeGenBase *BiomeGenBase::sky = nullptr;
 BiomeGenBase *BiomeGenBase::frozenOcean = nullptr;
 BiomeGenBase *BiomeGenBase::frozenRiver = nullptr;
@@ -371,6 +377,11 @@ void BiomeGenBase::initialize()
     swampland = (new BiomeGenSwamp())->registerBiome(6)->setColor(522674)->setBiomeName("Swampland")->getBiomeAtCoords(9154376)->setMinMaxHeight(-0.2f, 0.1f)->setTemperatureRainfall(0.8f, 0.9f);
     river = (new BiomeGenRiver())->registerBiome(7)->setColor(255)->setBiomeName("River")->setMinMaxHeight(-0.5f, 0.0f);
     hell = (new BiomeGenHell())->registerBiome(8)->setColor(16711680)->setBiomeName("Hell")->setDisableRain()->setTemperatureRainfall(2.0f, 0.0f);
+    netherWastes = new BiomeGenNether(23, NetherBiomeType::Wastes);
+    soulSandValley = new BiomeGenNether(24, NetherBiomeType::SoulSandValley);
+    crimsonForest = new BiomeGenNether(25, NetherBiomeType::CrimsonForest);
+    warpedForest = new BiomeGenNether(26, NetherBiomeType::WarpedForest);
+    basaltDeltas = new BiomeGenNether(27, NetherBiomeType::BasaltDeltas);
     sky = (new BiomeGenEnd())->registerBiome(9)->setColor(8421631)->setBiomeName("Sky")->setDisableRain();
     frozenOcean = (new BiomeGenOcean())->registerBiome(10)->setColor(9474208)->setBiomeName("FrozenOcean")->setEnableSnow()->setMinMaxHeight(-1.0f, 0.5f)->setTemperatureRainfall(0.0f, 0.5f);
     frozenRiver = (new BiomeGenRiver())->registerBiome(11)->setColor(10526975)->setBiomeName("FrozenRiver")->setEnableSnow()->setMinMaxHeight(-0.5f, 0.0f)->setTemperatureRainfall(0.0f, 0.5f);
@@ -400,4 +411,5 @@ void BiomeGenBase::cleanup()
     hell = sky = frozenOcean = frozenRiver = icePlains = iceMountains = nullptr;
     mushroomIsland = mushroomIslandShore = beach = desertHills = forestHills = nullptr;
     taigaHills = extremeHillsEdge = jungle = jungleHills = nullptr;
+    netherWastes = soulSandValley = crimsonForest = warpedForest = basaltDeltas = nullptr;
 }

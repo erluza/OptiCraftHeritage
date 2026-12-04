@@ -55,6 +55,7 @@ void SoundManager::tryToSetLibraryAndCodecs() {}
 #include "net/minecraft/src/GameSettings.h"
 #include "net/minecraft/src/EntityLiving.h"
 #include "net/minecraft/src/SoundPoolEntry.h"
+#include "net/minecraft/src/skin/FemaleHurtAudioData.h"
 #include "platform/audio/AudioAssetFormat.h"
 #include "platform/audio/AudioSpatialization.h"
 
@@ -332,6 +333,60 @@ static int ps2PlayAdpcm(const std::string &path, float volume, bool allowLarge)
 {
     return ps2PlaySample(ps2GetAdpcmSample(path, allowLarge), volume);
 }
+
+static Ps2CachedSample *ps2UploadAdpcmFromMemory(const std::string &cacheKey,
+                                                 const unsigned char *rawData,
+                                                 unsigned int size,
+                                                 float pitch)
+{
+    if (!ps2ValidAdpcmFile(rawData, size))
+        return nullptr;
+
+    const float clampedPitch = std::max(0.75f, std::min(1.25f, pitch));
+    const int pitchPct = static_cast<int>(clampedPitch * 20.0f + 0.5f) * 5;
+    const std::string key = cacheKey + "@" + std::to_string(pitchPct);
+
+    auto it = s_ps2Samples.find(key);
+    if (it != s_ps2Samples.end())
+        return it->second.ready ? &it->second : nullptr;
+
+    unsigned char *buf = static_cast<unsigned char *>(std::malloc(size));
+    if (buf == nullptr)
+        return nullptr;
+    std::memcpy(buf, rawData, size);
+    ps2SanitizeOneShotTail(buf, size);
+
+    if (pitchPct != 100 && size >= PS2_ADPCM_HEADER_BYTES)
+    {
+        const unsigned int basePitch =
+            static_cast<unsigned int>(buf[8]) |
+            (static_cast<unsigned int>(buf[9]) << 8) |
+            (static_cast<unsigned int>(buf[10]) << 16) |
+            (static_cast<unsigned int>(buf[11]) << 24);
+        if (basePitch > 0)
+        {
+            const unsigned int scaled = std::max(256u, (basePitch * static_cast<unsigned int>(pitchPct)) / 100u);
+            buf[8]  = static_cast<unsigned char>(scaled & 0xffu);
+            buf[9]  = static_cast<unsigned char>((scaled >> 8) & 0xffu);
+            buf[10] = static_cast<unsigned char>((scaled >> 16) & 0xffu);
+            buf[11] = static_cast<unsigned char>((scaled >> 24) & 0xffu);
+        }
+    }
+
+    FlushCache(0);
+
+    Ps2CachedSample &slot = s_ps2Samples[key];
+    const int r = audsrv_load_adpcm(&slot.adpcm, (void *)buf, (int)size);
+    std::free(buf);
+    if (r < 0)
+    {
+        s_ps2Samples.erase(key);
+        return nullptr;
+    }
+    slot.size = (int)size;
+    slot.ready = true;
+    return &slot;
+}
 }
 
 void *SoundManager::sndSystem = nullptr;
@@ -584,30 +639,61 @@ void SoundManager::playStreaming(const jstring &s, float x, float y, float z, fl
                        0.5f * attenuation, Ps2StreamKind::Streaming);
 }
 
-void SoundManager::playSound(const jstring &s, float x, float y, float z, float volume, float)
+void SoundManager::playSound(const jstring &s, float x, float y, float z, float volume, float pitch)
 {
     if (!loaded || !options || options->soundVolume == 0.0f)
         return;
 
     SoundPoolEntry *entry = soundPoolSounds.getRandomSoundFromSoundPool(s);
-    if (entry && volume > 0.0f)
+    if (volume <= 0.0f)
+        return;
+
+    if (entry)
     {
         const float attenuation = audioSpatialAttenuation(s_listener, x, y, z, volume);
         if (attenuation <= 0.0f)
             return;
 
         ps2PlayAdpcm(entry->soundUrl, std::min(volume, 1.0f) * attenuation * s_ps2SoundVolume, false);
+        return;
+    }
+
+    if (s == "damage.femalehurt")
+    {
+        const float attenuation = audioSpatialAttenuation(s_listener, x, y, z, volume);
+        if (attenuation <= 0.0f)
+            return;
+
+        const bool second = (rand.nextInt(2) != 0);
+        const unsigned char *raw = second ? FemaleHurtAudioData::Hurt2Adp : FemaleHurtAudioData::Hurt1Adp;
+        const unsigned int len = static_cast<unsigned int>(second ? FemaleHurtAudioData::Hurt2AdpSize : FemaleHurtAudioData::Hurt1AdpSize);
+        const char *tag = second ? "__builtin_fhurt2" : "__builtin_fhurt1";
+        Ps2CachedSample *sample = ps2UploadAdpcmFromMemory(tag, raw, len, pitch);
+        ps2PlaySample(sample, std::min(volume, 1.0f) * attenuation * s_ps2SoundVolume);
     }
 }
 
-void SoundManager::playSoundFX(const jstring &s, float volume, float)
+void SoundManager::playSoundFX(const jstring &s, float volume, float pitch)
 {
     if (!loaded || !options || options->soundVolume == 0.0f)
         return;
 
     SoundPoolEntry *entry = soundPoolSounds.getRandomSoundFromSoundPool(s);
     if (entry)
+    {
         ps2PlayAdpcm(entry->soundUrl, std::min(volume, 1.0f) * 0.25f * s_ps2SoundVolume, false);
+        return;
+    }
+
+    if (s == "damage.femalehurt")
+    {
+        const bool second = (rand.nextInt(2) != 0);
+        const unsigned char *raw = second ? FemaleHurtAudioData::Hurt2Adp : FemaleHurtAudioData::Hurt1Adp;
+        const unsigned int len = static_cast<unsigned int>(second ? FemaleHurtAudioData::Hurt2AdpSize : FemaleHurtAudioData::Hurt1AdpSize);
+        const char *tag = second ? "__builtin_fhurt2" : "__builtin_fhurt1";
+        Ps2CachedSample *sample = ps2UploadAdpcmFromMemory(tag, raw, len, pitch);
+        ps2PlaySample(sample, std::min(volume, 1.0f) * 0.45f * s_ps2SoundVolume);
+    }
 }
 
 

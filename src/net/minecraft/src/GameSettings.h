@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include "java/Type.h"
+#include "skin/PlayerGenderConfig.h"
 
 class EnumOptions;
 class KeyBinding;
@@ -130,12 +131,19 @@ public:
 	int_t serverVersion;
 	std::string selectedSkin;
 	std::string selectedSkinP2;
+	PlayerGenderConfig genderConfigP1;
+	PlayerGenderConfig genderConfigP2;
 	bool legacyUI;
 	// New Heritage title screen. When enabled it takes priority over legacyUI
 	// for the main menu; legacyUI still controls the in-game screens. Persisted
 	// now so the option row can be added with the screen itself.
 	bool newMainMenu;
-	// One-shot OCH 101.2 welcome modal. Persisted here and mirrored in a
+	// Reversible Performance Mode: caps the view-distance ladder and skips
+	// optional effects without changing assets or saves.
+	bool performanceMode;
+	// Only meaningful while Performance Mode is on: removes the 30 FPS cap.
+	bool unlockFps;
+	// One-shot OCH 105.0 welcome modal. Persisted here and mirrored in a
 	// dedicated marker file so deleting options.txt alone cannot replay it.
 	bool welcome101Seen;
 	bool legacyLook;

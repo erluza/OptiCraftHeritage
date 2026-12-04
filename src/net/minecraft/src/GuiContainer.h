@@ -27,6 +27,10 @@ public:
 protected:
 	virtual void drawGuiContainerForegroundLayer();
 	virtual void drawGuiContainerBackgroundLayer(float_t partialTick) = 0;
+	// Item icons that render in 3D (full blocks) can overhang a 16x16 slot.
+	// Screens may return a factor < 1 to inset just those icons while leaving
+	// stack counts and durability bars at their normal size.
+	virtual float_t getSlotItemScale(Slot *slot) const { (void)slot; return 1.0f; }
 	// Draws an item icon (and its count/durability overlay) with the same
 	// renderer the container slots use. Used by GUIs that draw previews
 	// outside a Slot (the merchant trade rows).

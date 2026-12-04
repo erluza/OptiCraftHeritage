@@ -1,7 +1,12 @@
 #include "ModelBiped.h"
 
 #include "MathHelper.h"
+#include "ModelBox.h"
 #include "ModelRenderer.h"
+#include "platform/RenderAPI.h"
+
+#include <algorithm>
+#include <cmath>
 
 ModelBiped::~ModelBiped()
 {
@@ -14,6 +19,8 @@ ModelBiped::~ModelBiped()
 	delete bipedLeftLeg;
 	delete bipedEars;
 	delete bipedCloak;
+	delete bipedBreastLeft;
+	delete bipedBreastRight;
 }
 
 ModelBiped::ModelBiped() : ModelBiped(0.0f)
@@ -57,6 +64,197 @@ ModelBiped::ModelBiped(float f, float f1)
 	bipedLeftLeg->mirror = true;
 	bipedLeftLeg->addBox(-2.0f, 0.0f, -2.0f, 4, 12, 4, f);
 	bipedLeftLeg->setRotationPoint(2.0f, 12.0f + f1, 0.0f);
+
+	bipedBreastLeft = nullptr;
+	bipedBreastRight = nullptr;
+	configureBreastBoxes(false);
+}
+
+void ModelBiped::configureBreastBoxes(bool armorUVs)
+{
+	delete bipedBreastLeft;
+	delete bipedBreastRight;
+
+	static const CustomBoxFaceUV kSkinLeftUVs[5] = {
+		{ 24, 21, 27, 26 }, // +X inner
+		{ 16, 21, 20, 26 }, // -X outer
+		{ 20, 17, 24, 21 }, // -Y top
+		{ 20, 25, 24, 27 }, // +Y bottom
+		{ 20, 21, 24, 26 }  // -Z front
+	};
+	static const CustomBoxFaceUV kSkinRightUVs[5] = {
+		{ 28, 21, 32, 26 }, // +X outer
+		{ 21, 21, 24, 26 }, // -X inner
+		{ 24, 17, 28, 21 }, // -Y top
+		{ 24, 25, 28, 27 }, // +Y bottom
+		{ 24, 21, 28, 26 }  // -Z front
+	};
+	static const CustomBoxFaceUV kArmorLeftUVs[5] = {
+		{ 24, 21, 28, 26 },
+		{ 16, 21, 20, 26 },
+		{ 20, 17, 24, 21 },
+		{ 20, 25, 24, 27 },
+		{ 20, 21, 24, 26 }
+	};
+	static const CustomBoxFaceUV kArmorRightUVs[5] = {
+		{ 28, 21, 32, 26 },
+		{ 20, 21, 24, 26 },
+		{ 24, 17, 28, 21 },
+		{ 24, 25, 28, 27 },
+		{ 24, 21, 28, 26 }
+	};
+
+	bipedBreastLeft = new ModelRenderer(0, 0);
+	bipedBreastLeft->setTextureSize(64, 32);
+	bipedBreastLeft->addCustomUVBox(-4.0f, 0.0f, 0.0f, 4, 5, 3, 0.0f,
+	                                armorUVs ? kArmorLeftUVs : kSkinLeftUVs, true);
+
+	bipedBreastRight = new ModelRenderer(0, 0);
+	bipedBreastRight->setTextureSize(64, 32);
+	bipedBreastRight->addCustomUVBox(0.0f, 0.0f, 0.0f, 4, 5, 3, 0.0f,
+	                                 armorUVs ? kArmorRightUVs : kSkinRightUVs, true);
+}
+
+void ModelBiped::setGenderFromConfig(const PlayerGenderConfig *cfg,
+                                     const BreastPhysicsState *leftPhys,
+                                     const BreastPhysicsState *rightPhys,
+                                     float partialTick, bool isArmor, bool chestplateOccupied)
+{
+	if (cfg == nullptr || !cfg->canHaveBreasts() || (isArmor && !cfg->showInArmor))
+	{
+		genderParams.active = false;
+		return;
+	}
+
+	genderParams.active = true;
+	genderParams.isArmorLayer = isArmor;
+	genderParams.breathing = cfg->breathingAnimation;
+	genderParams.uniboob = cfg->uniboob;
+	genderParams.breastSize = cfg->breastSize;
+	genderParams.xOffset = std::round(cfg->xOffset * 10.0f) / 10.0f;
+	genderParams.yOffset = -std::round(cfg->yOffset * 10.0f) / 10.0f;
+	genderParams.zOffset = -std::round(cfg->zOffset * 10.0f) / 10.0f;
+	genderParams.cleavage = cfg->cleavage;
+	genderParams.isChestplateOccupied = chestplateOccupied;
+
+	if (leftPhys != nullptr && rightPhys != nullptr)
+	{
+		genderParams.bounceEnabled = cfg->physicsEnabled;
+		genderParams.leftSize = leftPhys->getBreastSize(partialTick);
+		genderParams.leftPosX = leftPhys->getPositionX(partialTick);
+		genderParams.leftPosY = leftPhys->getPositionY(partialTick);
+		genderParams.leftRotY = leftPhys->getBounceRotation(partialTick);
+		if (cfg->uniboob)
+		{
+			genderParams.rightSize = genderParams.leftSize;
+			genderParams.rightPosX = genderParams.leftPosX;
+			genderParams.rightPosY = genderParams.leftPosY;
+			genderParams.rightRotY = genderParams.leftRotY;
+		}
+		else
+		{
+			genderParams.rightSize = rightPhys->getBreastSize(partialTick);
+			genderParams.rightPosX = rightPhys->getPositionX(partialTick);
+			genderParams.rightPosY = rightPhys->getPositionY(partialTick);
+			genderParams.rightRotY = rightPhys->getBounceRotation(partialTick);
+		}
+	}
+	else
+	{
+		genderParams.bounceEnabled = false;
+		genderParams.leftSize = genderParams.rightSize = cfg->breastSize;
+		genderParams.leftPosX = genderParams.rightPosX = 0.0f;
+		genderParams.leftPosY = genderParams.rightPosY = 0.0f;
+		genderParams.leftRotY = genderParams.rightRotY = 0.0f;
+	}
+}
+
+void ModelBiped::clearGenderParams()
+{
+	genderParams.active = false;
+}
+
+void ModelBiped::renderBreasts(float ageInTicks, float scale)
+{
+	if (!genderParams.active || bipedBody == nullptr || !bipedBody->showModel)
+		return;
+
+	const float outwardDeg = std::min(static_cast<float>(std::round(genderParams.cleavage * 100.0f)), 10.0f);
+
+	renderPushMatrix();
+	bipedBody->postRender(scale);
+
+	for (int side = 0; side < 2; ++side)
+	{
+		const bool isLeft = (side == 0);
+		ModelRenderer *boxPart = isLeft ? bipedBreastLeft : bipedBreastRight;
+		if (boxPart == nullptr || !boxPart->showModel)
+			continue;
+
+		const float rawSize = isLeft ? genderParams.leftSize : genderParams.rightSize;
+		float bSize = std::min(rawSize * 1.5f, 0.70f);
+		if (rawSize > 0.70f)
+			bSize = rawSize;
+		if (bSize < 0.02f)
+			continue;
+
+		const float zDepthOffset = 0.0625f - (rawSize * 0.0625f);
+		bSize += std::fabs(rawSize - 0.70f);
+
+		const float physX = isLeft ? genderParams.leftPosX : genderParams.rightPosX;
+		const float physY = isLeft ? genderParams.leftPosY : genderParams.rightPosY;
+		const float physRotY = isLeft ? genderParams.leftRotY : genderParams.rightRotY;
+		const float sideSign = isLeft ? -1.0f : 1.0f;
+
+		renderPushMatrix();
+		if (genderParams.bounceEnabled)
+			renderTranslate(physX / 32.0f, physY / 32.0f, 0.0f);
+
+		renderTranslate(sideSign * genderParams.xOffset * 0.0625f,
+		                0.05625f + genderParams.yOffset * 0.0625f,
+		                zDepthOffset - 0.125f + genderParams.zOffset * 0.0425f);
+
+		if (!genderParams.uniboob && genderParams.bounceEnabled)
+		{
+			renderTranslate(sideSign * -0.125f, 0.0f, 0.0f);
+			renderRotate(physRotY, 0.0f, 1.0f, 0.0f);
+			renderTranslate(sideSign * 0.125f, 0.0f, 0.0f);
+		}
+
+		float pitchScale = bSize;
+		if (genderParams.bounceEnabled)
+		{
+			renderTranslate(0.0f, -0.035f * bSize, 0.0f);
+			pitchScale -= physY / 12.0f;
+		}
+		pitchScale = std::min(pitchScale, bSize + 0.20f);
+		pitchScale = std::min(pitchScale, 1.00f);
+
+		if (genderParams.isArmorLayer)
+		{
+			renderTranslate(0.0f, 0.0f, -0.015f);
+			renderScale(1.05f, 1.05f, 1.05f);
+		}
+		else if (genderParams.isChestplateOccupied)
+		{
+			renderTranslate(0.0f, 0.0f, 0.010f);
+		}
+
+		renderRotate((isLeft ? 1.0f : -1.0f) * outwardDeg, 0.0f, 1.0f, 0.0f);
+
+		float tiltDeg = -35.0f * pitchScale;
+		if (genderParams.breathing)
+		{
+			tiltDeg += (-std::cos(ageInTicks * 0.09f) * 0.45f + 0.45f);
+		}
+		renderRotate(tiltDeg, 1.0f, 0.0f, 0.0f);
+		renderScale(0.9995f, 1.0f, 1.0f);
+
+		boxPart->render(scale);
+		renderPopMatrix();
+	}
+
+	renderPopMatrix();
 }
 
 void ModelBiped::render(float f, float f1, float f2, float f3, float f4, float f5)
@@ -64,6 +262,7 @@ void ModelBiped::render(float f, float f1, float f2, float f3, float f4, float f
 	setRotationAngles(f, f1, f2, f3, f4, f5);
 	bipedHead->render(f5);
 	bipedBody->render(f5);
+	renderBreasts(f2, f5);
 	bipedRightArm->render(f5);
 	bipedLeftArm->render(f5);
 	bipedRightLeg->render(f5);

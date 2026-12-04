@@ -42,9 +42,9 @@ void GuiInventory::initGui()
 	if (mc->playerController->isInCreativeMode())
 	{
 		if (mc != nullptr && mc->isSplitScreenActive())
-			mc->displayPlayerScreen(getOwnerPlayerIndex(), new GuiContainerCreative(p ? p : mc->thePlayer));
+			mc->displayPlayerScreen(getOwnerPlayerIndex(), GuiContainerCreative::create(p ? p : mc->thePlayer));
 		else
-			mc->displayGuiScreen(new GuiContainerCreative(p ? p : mc->thePlayer));
+			mc->displayGuiScreen(GuiContainerCreative::create(p ? p : mc->thePlayer));
 		return;
 	}
 
@@ -65,9 +65,9 @@ void GuiInventory::updateScreen()
 	{
 		EntityPlayer *p = inventoryPlayer ? inventoryPlayer : (mc ? mc->thePlayer : nullptr);
 		if (mc->isSplitScreenActive())
-			mc->displayPlayerScreen(getOwnerPlayerIndex(), new GuiContainerCreative(p ? p : mc->thePlayer));
+			mc->displayPlayerScreen(getOwnerPlayerIndex(), GuiContainerCreative::create(p ? p : mc->thePlayer));
 		else
-			mc->displayGuiScreen(new GuiContainerCreative(p ? p : mc->thePlayer));
+			mc->displayGuiScreen(GuiContainerCreative::create(p ? p : mc->thePlayer));
 	}
 }
 

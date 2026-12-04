@@ -4,6 +4,23 @@
 // Central PS2-only tuning knobs.  Do not include this from PC code unless it is
 // behind #ifdef PS2_PLATFORM.
 
+// Internal framebuffer size. The harness build can select a smaller target to
+// A/B fill-rate against the default 640x448 at the same render distance.
+#ifndef PS2_FB_WIDTH
+#define PS2_FB_WIDTH 640
+#endif
+#ifndef PS2_FB_HEIGHT
+#define PS2_FB_HEIGHT 448
+#endif
+
+// Fraction of the view-distance fog edge at which a terrain section whose whole
+// AABB is farther away is culled. 1.0 = only fully fogged sections (visual
+// identical). Perf A/B can lower it; at 0.8 the fog is already 80% opaque, so
+// the pop is largely hidden while distant section work is removed.
+#ifndef PS2_FOG_CULL_FRACTION
+#define PS2_FOG_CULL_FRACTION 1.0f
+#endif
+
 // Set to 1 only for builds intended to scan mounted HDD/PFS volumes.
 #define PS2_SUPPORT_HDD 0
 
@@ -66,6 +83,9 @@
 // checked with. Adding or removing rungs is this block alone -- the slider, the
 // persistence path and ViewDistancePolicy all read these values.
 #define PS2_VIEW_DISTANCE_MIN_RADIUS 1
+// Fixed rung used by the reversible Performance Mode toggle.
+#define PS2_PERFORMANCE_VIEW_RADIUS 2
+#define PS2_PERFORMANCE_FINE_BLOCKS (PS2_PERFORMANCE_VIEW_RADIUS * 16)
 #define PS2_VIEW_DISTANCE_DEFAULT_RADIUS PS2_VISIBLE_CHUNK_RADIUS
 #define PS2_VIEW_DISTANCE_MAX_RADIUS 6
 // Multiplayer adds the deferred compressed cache, pending entities and the
@@ -193,7 +213,12 @@
 // config flip onto a pacing path that already existed and was previously
 // unused. Rollback is this line alone -- set back to 0 to restore the exact
 // uncapped behavior; nothing else in Display_ps2.cpp changes.
+#ifdef PS2_PERF_HARNESS
+// The harness needs the raw frame rate, not the 30 FPS presentation cap.
+#define PS2_TARGET_FPS 0
+#else
 #define PS2_TARGET_FPS 30
+#endif
 
 // Tessellator backend facts. The GS path consumes native quads and the console
 // heap cannot afford the desktop 8 MB scratch buffer. Keep these values in the

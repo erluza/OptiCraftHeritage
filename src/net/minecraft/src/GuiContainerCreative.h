@@ -13,6 +13,10 @@ class GuiContainerCreative : public GuiContainer
 public:
     explicit GuiContainerCreative(EntityPlayer *player);
 
+    // Legacy Creative ON opens the 26.3 screen; OFF keeps the original
+    // OptiCraft Creative inventory untouched.
+    static GuiScreen *create(EntityPlayer *player);
+
     void updateScreen() override;
     void initGui() override;
     void handleMouseInput() override;

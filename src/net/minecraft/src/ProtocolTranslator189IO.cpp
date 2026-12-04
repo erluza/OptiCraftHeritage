@@ -154,7 +154,11 @@ struct Eof : std::exception
 };
 
 constexpr std::size_t kMaxFrameBytes = 2 * 1024 * 1024; // 1.8 chunk bound
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM)
 constexpr std::size_t kMaxDecompressedBytes = 4 * 1024 * 1024;
+#else
+constexpr std::size_t kMaxDecompressedBytes = 8 * 1024 * 1024;
+#endif
 
 int streamGet(std::istream &is)
 {
@@ -353,18 +357,20 @@ std::unique_ptr<Packet> Translator189Connection::readOneTranslated(std::istream 
 			// to complete BEFORE the response leaves. With no signed-in
 			// account there is nothing to join and the server rejects us
 			// after the fact.
-			if (MicrosoftAccounts::hasAccount())
-			{
-				std::string joinError;
-				if (!MicrosoftAccounts::joinServer(encryption_->sessionHash(),
-				                                   joinError))
-					throw std::runtime_error(
-					    "Online-mode session join failed: " + joinError);
-			}
+			if (!MicrosoftAccounts::hasAccount())
+				throw std::runtime_error(
+				    "Online-mode server requires a signed-in Microsoft account");
 
-			// Encryption Response is sent in the clear (last plaintext frame).
-			emitFrame(os, -1, translator189::ServerLogin::kEncryptionRequest,
-			          encryption_->encryptionResponse());
+			std::string joinError;
+			if (!MicrosoftAccounts::ensureFreshToken(joinError) ||
+			    !MicrosoftAccounts::joinServer(encryption_->sessionHash(), joinError))
+				throw std::runtime_error(
+				    "Online-mode session join failed: " + joinError);
+
+			// Encryption Response is sent in the clear (last plaintext frame) and
+			// MUST be flushed to the wire BEFORE CryptoOStreamBuf wraps the stream.
+			emitFrame(os, -1, 0x01, encryption_->encryptionResponse());
+			os.flush();
 			if (!os)
 				throw std::runtime_error("Failed to write encryption response");
 
@@ -378,6 +384,21 @@ std::unique_ptr<Packet> Translator189Connection::readOneTranslated(std::istream 
 
 		translator189::ClientboundOut bout;
 		translator189::translateClientbound(session_, id, c.p, c.left, bout);
+		for (const std::vector<uint8_t> &rframe : bout.replyFrames)
+		{
+			translator189::Cursor rc(rframe.data(), rframe.size());
+			const uint32_t rtotal = rc.varint();
+			const uint32_t rid = rc.varint();
+			if (rc.ok && rc.left <= rtotal)
+			{
+				std::vector<uint8_t> rbody(rc.p, rc.p + rc.left);
+				const int replyThresh =
+				    session_.compressionThreshold.load(std::memory_order_acquire);
+				emitFrame(os, replyThresh, rid, rbody);
+			}
+		}
+		if (!bout.replyFrames.empty())
+			os.flush();
 		if (!appendDecoded(bout))
 			continue;
 		return takePending();
@@ -482,6 +503,7 @@ bool Translator189Connection::writeTranslated(Packet *packet, std::ostream &os)
 		    translator189::encodeLoginStart189(username);
 		os.write(reinterpret_cast<const char *>(ls.data()),
 		         static_cast<std::streamsize>(ls.size()));
+		os.flush();
 		if (!os)
 			throw std::runtime_error("Failed to write 1.8.9 login open");
 		session_.stage.store(

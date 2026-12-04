@@ -8,6 +8,7 @@
 
 class ModelBase;
 class ModelBox;
+struct CustomBoxFaceUV;
 class Tessellator;
 
 // net.minecraft.src.ModelRenderer
@@ -23,6 +24,8 @@ public:
     ModelRenderer* addBox(float f, float f1, float f2, int_t i, int_t j, int_t k);
     ModelRenderer* addBox(float f, float f1, float f2, int_t i, int_t j, int_t k, float f3);
     ModelRenderer* addBox(const std::string& name, float f, float f1, float f2, int_t i, int_t j, int_t k);
+    ModelRenderer* addCustomUVBox(float x, float y, float z, int_t sizeX, int_t sizeY, int_t sizeZ,
+                                  float scale, const CustomBoxFaceUV faceUVs[5], bool skipBackFace = true);
     void addChild(ModelRenderer* child);
     ModelRenderer* setTextureOffset(int_t x, int_t y);
     ModelRenderer* setTextureSize(int_t width, int_t height);

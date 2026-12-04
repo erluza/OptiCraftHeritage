@@ -101,6 +101,17 @@
       }
     },
     {
+      "name": "ps2-perf",
+      "displayName": "PS2 Performance Harness",
+      "description": "Automatic tutorial boot, no save prompt, uncapped FPS and render-distance sweep with [PERF] logging.",
+      "inherits": "ps2-release",
+      "binaryDir": "${sourceDir}/build/ps2-perf",
+      "cacheVariables": {
+        "MC_LOG_LEVEL": "1",
+        "PS2_PERF_HARNESS": "ON"
+      }
+    },
+    {
       "name": "wii-release",
       "displayName": "Wii Release (powerpc-eabi / Broadway)",
       "description": "Nintendo Wii full-game Release build via devkitPPC + libogc. Set DEVKITPRO if not installed at C:/devkitPro.",
@@ -214,6 +225,12 @@
       "name": "ps2-debug",
       "displayName": "Build PS2 Debug",
       "configurePreset": "ps2-debug",
+      "jobs": 0
+    },
+    {
+      "name": "ps2-perf",
+      "displayName": "Build PS2 Performance Harness",
+      "configurePreset": "ps2-perf",
       "jobs": 0
     },
     {
