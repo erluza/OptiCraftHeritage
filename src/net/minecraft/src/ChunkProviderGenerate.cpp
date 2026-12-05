@@ -34,6 +34,10 @@
 #include "platform/WorldLoadTrace.h"
 #include "platform/Diagnostics.h"
 
+#if PLATFORM_OPENCL_TERRAIN_NOISE
+#include "pc/render/PcOpenClAccelerator.h"
+#endif
+
 #if PLATFORM_PS2 && defined(PS2_RENDER_STATS)
 #include "java/System.h"
 #include "platform/Profiler.h"
@@ -811,14 +815,128 @@ TerrainNoiseBuffer &ChunkProviderGenerate::initializeNoiseField(TerrainNoiseBuff
 
 	constexpr terrain_noise_real_t horizontalScale = static_cast<terrain_noise_real_t>(684.412);
 	constexpr terrain_noise_real_t verticalScale = static_cast<terrain_noise_real_t>(684.412);
-#if PLATFORM_FLOAT_TERRAIN_NOISE
-	field_4182_g = field_922_a.getBiomeGenForCoordsFloat(field_4182_g, x, z, width, depth, 1.121f, 1.121f, 0.5f);
-	field_4181_h = field_921_b.getBiomeGenForCoordsFloat(field_4181_h, x, z, width, depth, 200.0f, 200.0f, 0.5f);
-#else
-	field_4182_g = field_922_a.getBiomeGenForCoords(field_4182_g, x, z, width, depth, 1.121, 1.121, 0.5);
-	field_4181_h = field_921_b.getBiomeGenForCoords(field_4181_h, x, z, width, depth, 200.0, 200.0, 0.5);
+
+#if PLATFORM_OPENCL_TERRAIN_NOISE
+		bool openClSubmitted = false;
+		if (PcOpenClAccelerator::isNoiseAccelerationEnabled() &&
+			PcOpenClAccelerator::beginNoiseBatch())
+		{
+			openClSubmitted =
+				field_910_m.submitOpenClNoise(field_4185_d,
+					static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+					width, height, depth,
+					static_cast<double>(horizontalScale / 80.0), static_cast<double>(verticalScale / 160.0),
+					static_cast<double>(horizontalScale / 80.0)) &&
+				field_912_k.submitOpenClNoise(field_4184_e,
+					static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+					width, height, depth,
+					static_cast<double>(horizontalScale), static_cast<double>(verticalScale),
+					static_cast<double>(horizontalScale)) &&
+				field_911_l.submitOpenClNoise(field_4183_f,
+					static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+					width, height, depth,
+					static_cast<double>(horizontalScale), static_cast<double>(verticalScale),
+					static_cast<double>(horizontalScale));
+
+			if (!openClSubmitted)
+			{
+				PcOpenClAccelerator::cancelNoiseBatch();
+				MC_LOG_WARN("opencl", "PcOpenClAccelerator: terrain-noise batch submission failed; falling back to the CPU\n");
+				PcOpenClAccelerator::setNoiseAccelerationEnabled(false);
+			}
+		}
 #endif
+
 #if PLATFORM_FLOAT_TERRAIN_NOISE
+		field_4182_g = field_922_a.getBiomeGenForCoordsFloat(field_4182_g, x, z, width, depth, 1.121f, 1.121f, 0.5f);
+		field_4181_h = field_921_b.getBiomeGenForCoordsFloat(field_4181_h, x, z, width, depth, 200.0f, 200.0f, 0.5f);
+#else
+		field_4182_g = field_922_a.getBiomeGenForCoords(field_4182_g, x, z, width, depth, 1.121, 1.121, 0.5);
+		field_4181_h = field_921_b.getBiomeGenForCoords(field_4181_h, x, z, width, depth, 200.0, 200.0, 0.5);
+#endif
+#if PLATFORM_OPENCL_TERRAIN_NOISE
+		bool noiseReady = false;
+		if (openClSubmitted)
+		{
+			if (PcOpenClAccelerator::finishNoiseBatch())
+			{
+				noiseReady = true;
+
+				// Verify the complete game-side stack once per process (or every
+				// chunk when OPTICRAFT_OPENCL_NOISE_VERIFY is set). A mismatch
+				// disables the accelerator for the rest of the session rather
+				// than risking a world that differs from the CPU-generated one.
+				if (!PcOpenClAccelerator::isNoiseVerified() || PcOpenClAccelerator::isVerificationEnabled())
+				{
+					TerrainNoiseBuffer cpuD;
+					TerrainNoiseBuffer cpuE;
+					TerrainNoiseBuffer cpuF;
+					field_910_m.generateNoiseOctaves(cpuD,
+						static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+						width, height, depth,
+						static_cast<double>(horizontalScale / 80.0), static_cast<double>(verticalScale / 160.0),
+						static_cast<double>(horizontalScale / 80.0));
+					field_912_k.generateNoiseOctaves(cpuE,
+						static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+						width, height, depth,
+						static_cast<double>(horizontalScale), static_cast<double>(verticalScale),
+						static_cast<double>(horizontalScale));
+					field_911_l.generateNoiseOctaves(cpuF,
+						static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+						width, height, depth,
+						static_cast<double>(horizontalScale), static_cast<double>(verticalScale),
+						static_cast<double>(horizontalScale));
+
+					const bool identical =
+						cpuD.size() == field_4185_d.size() &&
+						cpuE.size() == field_4184_e.size() &&
+						cpuF.size() == field_4183_f.size() &&
+						std::memcmp(cpuD.data(), field_4185_d.data(), cpuD.size() * sizeof(terrain_noise_real_t)) == 0 &&
+						std::memcmp(cpuE.data(), field_4184_e.data(), cpuE.size() * sizeof(terrain_noise_real_t)) == 0 &&
+						std::memcmp(cpuF.data(), field_4183_f.data(), cpuF.size() * sizeof(terrain_noise_real_t)) == 0;
+
+					if (identical)
+					{
+						PcOpenClAccelerator::setNoiseVerified(true);
+					}
+					else
+					{
+						MC_LOG_WARN("opencl", "PcOpenClAccelerator: terrain noise differs from the CPU result; GPU acceleration disabled\n");
+						PcOpenClAccelerator::setNoiseAccelerationEnabled(false);
+						// The CPU result is already complete; keep it for this
+						// chunk instead of computing the same fields a third time.
+						field_4185_d.swap(cpuD);
+						field_4184_e.swap(cpuE);
+						field_4183_f.swap(cpuF);
+					}
+				}
+			}
+			else
+			{
+				MC_LOG_WARN("opencl", "PcOpenClAccelerator: terrain-noise readback failed; falling back to the CPU\n");
+				PcOpenClAccelerator::setNoiseAccelerationEnabled(false);
+			}
+		}
+
+		if (!noiseReady)
+		{
+		field_4185_d = field_910_m.generateNoiseOctaves(field_4185_d,
+			static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+			width, height, depth,
+			static_cast<double>(horizontalScale / 80.0), static_cast<double>(verticalScale / 160.0),
+			static_cast<double>(horizontalScale / 80.0));
+		field_4184_e = field_912_k.generateNoiseOctaves(field_4184_e,
+			static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+			width, height, depth,
+			static_cast<double>(horizontalScale), static_cast<double>(verticalScale),
+			static_cast<double>(horizontalScale));
+		field_4183_f = field_911_l.generateNoiseOctaves(field_4183_f,
+			static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+			width, height, depth,
+			static_cast<double>(horizontalScale), static_cast<double>(verticalScale),
+			static_cast<double>(horizontalScale));
+	}
+#elif PLATFORM_FLOAT_TERRAIN_NOISE
 	const terrain_coord_real_t noiseX = static_cast<terrain_coord_real_t>(x);
 	const terrain_coord_real_t noiseY = static_cast<terrain_coord_real_t>(y);
 	const terrain_coord_real_t noiseZ = static_cast<terrain_coord_real_t>(z);

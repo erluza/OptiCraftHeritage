@@ -1,11 +1,13 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
 #include "NoiseBuffer.h"
 #include "NoiseGenerator.h"
 #include "java/Type.h"
+#include "pc/render/PcOpenClNoise.h"
 
 class NoiseGeneratorPerlin;
 class Random;
@@ -40,8 +42,25 @@ public:
                                                   terrain_coord_real_t amplitudeScale);
 #endif
 
+#if PLATFORM_OPENCL_TERRAIN_NOISE
+    // Queue the whole octave stack on the OpenCL accelerator. Returns false
+    // when the device rejected the job, in which case the caller must run the
+    // normal CPU implementation.
+    bool submitOpenClNoise(TerrainNoiseBuffer &noise,
+                           double x, double y, double z,
+                           int_t sizeX, int_t sizeY, int_t sizeZ,
+                           double scaleX, double scaleY, double scaleZ);
+#endif
+
 private:
     std::vector<std::unique_ptr<NoiseGeneratorPerlin>> generatorCollection;
     int_t octaves;
     int_t firstOctave;
+
+#if PLATFORM_OPENCL_TERRAIN_NOISE
+    std::vector<std::int32_t> openClPermutations;
+    std::vector<PcOpenClNoiseOctave> openClOctaves;
+    std::uint64_t openClPermutationHash = 0;
+    bool openClTablesReady = false;
+#endif
 };

@@ -45,6 +45,7 @@
 #if PLATFORM_PC
 #include "pc/render/PcCudaAccelerator.h"
 #include "pc/render/PcMultiGpuDetector.h"
+#include "pc/render/PcOpenClAccelerator.h"
 #include "pc/DiscordRichPresence.h"
 #endif
 
@@ -911,6 +912,7 @@ void Minecraft::shutdownMinecraftApplet()
 
 #if PLATFORM_PC
         DiscordRichPresence::shutdown();
+        PcOpenClAccelerator::shutdown();
 #endif
 
         try { changeWorld1(nullptr); } catch (...) {}

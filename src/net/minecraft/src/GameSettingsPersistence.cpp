@@ -36,6 +36,7 @@
 #include "pc/PcFocusOn.h"
 #include "pc/render/PcCudaAccelerator.h"
 #include "pc/render/PcMultiGpuDetector.h"
+#include "pc/render/PcOpenClAccelerator.h"
 #include "pc/DiscordRichPresence.h"
 #endif
 
@@ -544,6 +545,9 @@ void GameSettings::loadOptions()
 	PcCudaAccelerator::setCudaUtilization(cudaUtilization);
 	PcMultiGpuDetector::initialize();
 	PcMultiGpuDetector::setEnabled(multiGpu != 0);
+	// Optional and PC-only: the terrain-noise kernels use the same CPU fallback
+	// whenever the ICD, a GPU, or fp64 support is missing.
+	PcOpenClAccelerator::initialize();
 	DiscordRichPresence::setEnabled(discordRichPresence);
 #endif
 	syncKeyBindingsToPlatform();
