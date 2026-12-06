@@ -27,6 +27,35 @@ NoiseGeneratorOctaves::NoiseGeneratorOctaves(Random &random, int_t octaveCount, 
     // sampling loops below never reach them, so drop their permutation tables.
     for (int_t i = 0; i < firstOctave; ++i)
         generatorCollection[static_cast<std::size_t>(i)].reset();
+
+#if PLATFORM_OPENCL_TERRAIN_NOISE
+    // Precompute the OpenCL permutation tables once; nothing mutates them
+    // after construction. Skipped (reset) octaves contribute zero tables,
+    // exactly as the previous lazy build produced.
+    openClPermutations.assign(static_cast<std::size_t>(octaves) * 512, 0);
+    std::uint64_t hash = 0xcbf29ce484222325ULL;
+    for (int_t octave = 0; octave < octaves; ++octave)
+    {
+        std::int32_t *destination = openClPermutations.data() + static_cast<std::size_t>(octave) * 512;
+        NoiseGeneratorPerlin *generator = generatorCollection[static_cast<std::size_t>(octave)].get();
+        if (generator != nullptr)
+        {
+            const std::array<int_t, 512> &source = generator->getPermutations();
+            for (std::size_t index = 0; index < 512; ++index)
+            {
+                destination[index] = static_cast<std::int32_t>(source[index]);
+                hash ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(destination[index]));
+                hash *= 0x100000001b3ULL;
+            }
+        }
+        else
+        {
+            for (std::size_t index = 0; index < 512; ++index)
+                hash *= 0x100000001b3ULL;
+        }
+    }
+    openClPermutationHash = hash;
+#endif
 }
 
 static inline double skippedOctaveAmplitude(int_t firstOctave)
@@ -102,33 +131,11 @@ bool NoiseGeneratorOctaves::submitOpenClNoise(TerrainNoiseBuffer &noise,
     const std::size_t requiredSize = checkedNoiseVolumeSize(sizeX, sizeY, sizeZ);
     noise.resize(requiredSize);
 
-    if (!openClTablesReady)
-    {
-        openClPermutations.assign(static_cast<std::size_t>(octaves) * 512, 0);
-        openClOctaves.resize(static_cast<std::size_t>(octaves));
-
-        std::uint64_t hash = 0xcbf29ce484222325ULL;
-        for (int_t octave = 0; octave < octaves; ++octave)
-        {
-            std::int32_t *destination = openClPermutations.data() + static_cast<std::size_t>(octave) * 512;
-            NoiseGeneratorPerlin *generator = generatorCollection[static_cast<std::size_t>(octave)].get();
-            if (generator != nullptr)
-            {
-                const std::array<int_t, 512> &source = generator->getPermutations();
-                for (std::size_t index = 0; index < 512; ++index)
-                {
-                    destination[index] = static_cast<std::int32_t>(source[index]);
-                    hash ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(destination[index]));
-                    hash *= 0x100000001b3ULL;
-                }
-            }
-        }
-        openClPermutationHash = hash;
-        openClTablesReady = true;
-    }
-
+    // Per-call octave descriptors live in caller-local storage so concurrent
+    // workers sharing this generator never alias each other's request data.
     double amplitude = skippedOctaveAmplitude(firstOctave);
     const int_t activeOctaves = octaves - firstOctave;
+    std::vector<PcOpenClNoiseOctave> openClOctaves(static_cast<std::size_t>(activeOctaves));
     for (int_t octave = firstOctave; octave < octaves; ++octave)
     {
         // Same reduction as generateNoiseOctaves(): reduce the integer part

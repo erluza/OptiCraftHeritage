@@ -58,9 +58,11 @@ private:
     int_t firstOctave;
 
 #if PLATFORM_OPENCL_TERRAIN_NOISE
+    // OpenCL plan data is built once in the constructor (permutations are
+    // immutable afterwards) and never touched again, so concurrent workers
+    // sharing one NoiseGeneratorOctaves can submit without a data race.
+    // The per-call octave descriptors are computed into a caller-local vector.
     std::vector<std::int32_t> openClPermutations;
-    std::vector<PcOpenClNoiseOctave> openClOctaves;
     std::uint64_t openClPermutationHash = 0;
-    bool openClTablesReady = false;
 #endif
 };

@@ -1015,6 +1015,7 @@ __kernel void pc_perlin_octaves(
             paramDoubles * sizeof(double), paramRows, 0, nullptr, nullptr);
         if (error != CL_SUCCESS)
         {
+            s_batch.failed = true;
             MC_LOG_WARN("opencl", "PcOpenClAccelerator: parameter upload failed (%d)\n", (int)error);
             return false;
         }
@@ -1045,6 +1046,7 @@ __kernel void pc_perlin_octaves(
             error = s_api.clSetKernelArg(s_kernel, 9, sizeof(cl_int), &outputOffset);
         if (error != CL_SUCCESS)
         {
+            s_batch.failed = true;
             MC_LOG_WARN("opencl", "PcOpenClAccelerator: kernel argument setup failed (%d)\n", (int)error);
             return false;
         }
@@ -1053,6 +1055,7 @@ __kernel void pc_perlin_octaves(
         error = s_api.clEnqueueNDRangeKernel(s_queue, s_kernel, 1, nullptr, &globalSize, nullptr, 0, nullptr, nullptr);
         if (error != CL_SUCCESS)
         {
+            s_batch.failed = true;
             MC_LOG_WARN("opencl", "PcOpenClAccelerator: kernel enqueue failed (%d)\n", (int)error);
             return false;
         }
@@ -1650,7 +1653,11 @@ bool PcOpenClAccelerator::beginNoiseBatch()
     if (!isNoiseAccelerationEnabled())
         return false;
 
-    s_batchMutex.lock();
+    // Non-blocking: a caller that cannot reserve the accelerator runs the CPU
+    // path instead of stalling behind another chunk's batch. The outputs are
+    // bit-identical either way, so this only changes who does the work.
+    if (!s_batchMutex.try_lock())
+        return false;
     if (!beginBatchInternal())
     {
         s_batchMutex.unlock();

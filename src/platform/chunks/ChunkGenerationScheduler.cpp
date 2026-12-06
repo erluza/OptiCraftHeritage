@@ -20,7 +20,7 @@
 
 struct ChunkGenerationScheduler::Impl
 {
-    IChunkProvider* generator = nullptr;
+    std::vector<IChunkProvider*> generators;   // one owned provider per worker
     McRegionChunkLoader* regionLoader = nullptr;
     AnvilChunkLoader* anvilLoader = nullptr;
     World* world = nullptr;
@@ -33,7 +33,16 @@ struct ChunkGenerationScheduler::Impl
     mutable std::mutex mutex;
     std::condition_variable wake;
     std::atomic_bool stop{false};
-    PlatformThread thread;
+    // Saved-chunk disk reads on the shared loaders are serialized; the pool
+    // otherwise only parallelizes pure chunk generation.
+    std::mutex diskMutex;
+    std::vector<PlatformThread*> threads;
+};
+
+struct ChunkGenerationScheduler::WorkerArg
+{
+    ChunkGenerationScheduler* self;
+    std::size_t index;
 };
 
 std::uint64_t ChunkGenerationScheduler::key(int_t x, int_t z)
@@ -48,7 +57,22 @@ ChunkGenerationScheduler::ChunkGenerationScheduler(IChunkProvider* ownedGenerato
                                                    AnvilChunkLoader* anvilLoader)
     : impl_(new Impl())
 {
-    impl_->generator = ownedGenerator;
+    if (ownedGenerator != nullptr)
+        impl_->generators.push_back(ownedGenerator);
+    impl_->regionLoader = regionLoader;
+    impl_->anvilLoader = anvilLoader;
+    impl_->world = world;
+}
+
+ChunkGenerationScheduler::ChunkGenerationScheduler(std::vector<IChunkProvider*> ownedGenerators,
+                                                   McRegionChunkLoader* regionLoader,
+                                                   World* world,
+                                                   AnvilChunkLoader* anvilLoader)
+    : impl_(new Impl())
+{
+    for (IChunkProvider* generator : ownedGenerators)
+        if (generator != nullptr)
+            impl_->generators.push_back(generator);
     impl_->regionLoader = regionLoader;
     impl_->anvilLoader = anvilLoader;
     impl_->world = world;
@@ -57,21 +81,51 @@ ChunkGenerationScheduler::ChunkGenerationScheduler(IChunkProvider* ownedGenerato
 ChunkGenerationScheduler::~ChunkGenerationScheduler()
 {
     stop();
-    delete impl_->generator;
-    impl_->generator = nullptr;
+    for (IChunkProvider* generator : impl_->generators)
+        delete generator;
+    impl_->generators.clear();
     delete impl_;
 }
 
 bool ChunkGenerationScheduler::start()
 {
 #if PLATFORM_ASYNC_CHUNK_GENERATION
-    if (impl_->generator == nullptr)
+    if (impl_->generators.empty())
         return false;
     impl_->stop.store(false);
-    if (!impl_->thread.start(&ChunkGenerationScheduler::threadEntry, this, 48 * 1024,
-                             PLATFORM_ASYNC_GENERATION_THREAD_PRIORITY,
-                             PLATFORM_ASYNC_GENERATION_AFFINITY_MASK))
+    const std::size_t workerCount = impl_->generators.size();
+    impl_->threads.reserve(workerCount);
+    std::size_t started = 0;
+    for (; started < workerCount; ++started)
+    {
+        PlatformThread* thread = new PlatformThread();
+        WorkerArg* arg = new WorkerArg{this, started};
+        // Keep arg alive until threadEntry consumes it; simplest is to let the
+        // worker delete it. We stash it so stop() can't race construction.
+        if (!thread->start(&ChunkGenerationScheduler::threadEntry, arg, 48 * 1024,
+                           PLATFORM_ASYNC_GENERATION_THREAD_PRIORITY,
+                           PLATFORM_ASYNC_GENERATION_AFFINITY_MASK))
+        {
+            delete arg;
+            delete thread;
+            break;
+        }
+        impl_->threads.push_back(thread);
+    }
+    if (started == 0)
+    {
+        // No worker could start; unwind.
+        impl_->stop.store(true);
+        impl_->wake.notify_all();
+        for (PlatformThread* thread : impl_->threads)
+        {
+            if (thread->joinable() && !thread->isCurrent())
+                thread->join();
+            delete thread;
+        }
+        impl_->threads.clear();
         return false;
+    }
     return true;
 #else
     return false;
@@ -89,8 +143,13 @@ void ChunkGenerationScheduler::stop()
         impl_->stop.store(true);
     }
     impl_->wake.notify_all();
-    if (impl_->thread.joinable() && !impl_->thread.isCurrent())
-        impl_->thread.join();
+    for (PlatformThread* thread : impl_->threads)
+    {
+        if (thread->joinable() && !thread->isCurrent())
+            thread->join();
+        delete thread;
+    }
+    impl_->threads.clear();
 
     std::lock_guard<std::mutex> guard(impl_->mutex);
     for (Result& result : impl_->results)
@@ -105,7 +164,12 @@ void ChunkGenerationScheduler::stop()
 bool ChunkGenerationScheduler::active() const
 {
 #if PLATFORM_ASYNC_CHUNK_GENERATION
-    return impl_->generator != nullptr && impl_->thread.joinable() && !impl_->stop.load();
+    if (impl_->generators.empty() || impl_->stop.load())
+        return false;
+    for (PlatformThread* thread : impl_->threads)
+        if (thread->joinable())
+            return true;
+    return false;
 #else
     return false;
 #endif
@@ -220,13 +284,19 @@ void ChunkGenerationScheduler::queueSizes(int_t& pending, int_t& completed) cons
 
 void* ChunkGenerationScheduler::threadEntry(void* argument)
 {
-    static_cast<ChunkGenerationScheduler*>(argument)->runWorker();
+    WorkerArg* arg = static_cast<WorkerArg*>(argument);
+    ChunkGenerationScheduler* self = arg->self;
+    const std::size_t index = arg->index;
+    delete arg;
+    self->runWorker(index);
     return nullptr;
 }
 
-void ChunkGenerationScheduler::runWorker()
+void ChunkGenerationScheduler::runWorker(std::size_t workerIndex)
 {
 #if PLATFORM_ASYNC_CHUNK_GENERATION
+    IChunkProvider* const workerGenerator =
+        workerIndex < impl_->generators.size() ? impl_->generators[workerIndex] : nullptr;
 #if PLATFORM_WII || PLATFORM_3DS
     // Every GenLayer step below allocates from IntCache, which the main thread
     // also uses for sky colour, mob spawning and getBiomeGenAt(). Claim the
@@ -283,7 +353,12 @@ void ChunkGenerationScheduler::runWorker()
         {
             std::vector<byte_t> data;
             ChunkLoadStatus loadStatus = ChunkLoadStatus::Missing;
-            if (impl_->regionLoader->readChunkData(coord.first, coord.second, data, &loadStatus))
+            bool readOk = false;
+            {
+                std::lock_guard<std::mutex> diskGuard(impl_->diskMutex);
+                readOk = impl_->regionLoader->readChunkData(coord.first, coord.second, data, &loadStatus);
+            }
+            if (readOk)
             {
 #if PLATFORM_ASYNC_CHUNK_DECODE
                 if (impl_->world != nullptr)
@@ -340,7 +415,12 @@ void ChunkGenerationScheduler::runWorker()
             // column that is not on disk falls through to generation.
             std::vector<byte_t> data;
             ChunkLoadStatus loadStatus = ChunkLoadStatus::Missing;
-            if (impl_->anvilLoader->readChunkData(coord.first, coord.second, data, &loadStatus))
+            bool readOk = false;
+            {
+                std::lock_guard<std::mutex> diskGuard(impl_->diskMutex);
+                readOk = impl_->anvilLoader->readChunkData(coord.first, coord.second, data, &loadStatus);
+            }
+            if (readOk)
             {
 #if PLATFORM_ASYNC_CHUNK_DECODE
                 if (impl_->world != nullptr)
@@ -381,8 +461,8 @@ void ChunkGenerationScheduler::runWorker()
             }
         }
 
-#if PLATFORM_PC_LEGACY || PLATFORM_WII || PLATFORM_3DS
-        if (ChunkProviderGenerate* generator = dynamic_cast<ChunkProviderGenerate*>(impl_->generator))
+#if PLATFORM_PC_LEGACY || PLATFORM_WII || PLATFORM_3DS || PLATFORM_PC
+        if (ChunkProviderGenerate* generator = dynamic_cast<ChunkProviderGenerate*>(workerGenerator))
         {
             std::vector<byte_t> generatedData;
             if (!generator->generateAsyncChunkData(coord.first, coord.second, generatedData))
@@ -402,7 +482,12 @@ void ChunkGenerationScheduler::runWorker()
         }
 #endif
 
-        Chunk* generated = impl_->generator->provideChunk(coord.first, coord.second);
+        if (workerGenerator == nullptr)
+        {
+            complete(coord.first, coord.second);
+            continue;
+        }
+        Chunk* generated = workerGenerator->provideChunk(coord.first, coord.second);
         if (generated == nullptr)
         {
             complete(coord.first, coord.second);

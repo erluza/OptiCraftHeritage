@@ -138,7 +138,7 @@
 // the Wii's model. Knobs in DsWorldTuning.h / PlatformAsyncTuning.h; the
 // worker's core/priority handoff lives in Thread.cpp's CTR branch.
 #ifndef PLATFORM_ASYNC_CHUNK_GENERATION
-#  define PLATFORM_ASYNC_CHUNK_GENERATION (PLATFORM_WII || PLATFORM_PC_LEGACY || PLATFORM_3DS)
+#  define PLATFORM_ASYNC_CHUNK_GENERATION (PLATFORM_WII || PLATFORM_PC_LEGACY || PLATFORM_3DS || PLATFORM_PC)
 #endif
 
 // OptiFine custom animations (/anim/*.properties, custom_terrain_N.png,

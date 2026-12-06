@@ -57,6 +57,11 @@ public:
     // (the pre-existing shape on every platform that does not enable it).
     ChunkGenerationScheduler(IChunkProvider* ownedGenerator, McRegionChunkLoader* regionLoader,
                              World* world = nullptr, AnvilChunkLoader* anvilLoader = nullptr);
+    // Worker pool: one generator per worker thread. The scheduler takes
+    // ownership of every generator. One worker == the classic single-thread
+    // scheduler; N workers share the pending queue and results.
+    ChunkGenerationScheduler(std::vector<IChunkProvider*> ownedGenerators, McRegionChunkLoader* regionLoader,
+                             World* world = nullptr, AnvilChunkLoader* anvilLoader = nullptr);
     ~ChunkGenerationScheduler();
 
     bool start();
@@ -74,8 +79,9 @@ public:
 
 private:
     static std::uint64_t key(int_t x, int_t z);
+    struct WorkerArg;
     static void* threadEntry(void* argument);
-    void runWorker();
+    void runWorker(std::size_t workerIndex);
 
     struct Impl;
     Impl* impl_;

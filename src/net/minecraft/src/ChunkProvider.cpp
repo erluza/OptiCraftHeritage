@@ -3,6 +3,8 @@
 #include "PocketOptimizations.h"
 
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <algorithm>
 #include <sstream>
 
@@ -109,7 +111,8 @@ ChunkProvider::ChunkProvider(World *world, IChunkLoader *ichunkloader, IChunkPro
 	// requestChunkDetailed() has to keep saved chunks off its queue itself,
 	// because it has no loader and would otherwise generate over them.
 	if (dynamic_cast<ChunkProviderGenerate *>(chunkProvider) != nullptr && worldObj != nullptr &&
-	    (asyncRegionLoader != nullptr || asyncAnvilLoader != nullptr))
+	    (asyncRegionLoader != nullptr || asyncAnvilLoader != nullptr ||
+	     (PLATFORM_PC && !PLATFORM_PC_LEGACY && !PLATFORM_WII && !PLATFORM_3DS)))
 	{
 #if PLATFORM_ASYNC_CHUNK_DECODE
 		// Saved columns decode on the worker (the same knob the Wii uses for
@@ -127,18 +130,40 @@ ChunkProvider::ChunkProvider(World *world, IChunkLoader *ichunkloader, IChunkPro
 		AnvilChunkLoader *workerAnvilLoader = nullptr;
 #endif
 		asyncAnvilWorkerLoader = workerAnvilLoader;
-#if PLATFORM_PC_LEGACY || PLATFORM_WII || PLATFORM_3DS
+#if PLATFORM_PC || PLATFORM_WII || PLATFORM_3DS
 		// The worker only builds terrain/cave buffers. Structure discovery,
 		// decoration, Chunk construction, lighting and publication stay on the
 		// game thread: the per-biome BiomeDecorator and the chunk-local
 		// decoration scope on World are shared state, and a worker running
 		// provideChunk() to completion raced the game thread's own decoration
 		// ("Already decorating!!" on Wii).
+#if PLATFORM_PC && !PLATFORM_PC_LEGACY && !PLATFORM_WII && !PLATFORM_3DS
+		// Standard PC: a small worker pool, one independently seeded
+		// ChunkProviderGenerate per worker; the game thread still publishes.
+		int_t workerCount = PLATFORM_ASYNC_GENERATION_WORKERS < 1 ? 1 : PLATFORM_ASYNC_GENERATION_WORKERS;
+		if (const char* workersEnv = std::getenv("OPTICRAFT_ASYNC_GENERATION_WORKERS"))
+		{
+			const long parsed = std::strtol(workersEnv, nullptr, 10);
+			if (parsed >= 1)
+				workerCount = static_cast<int_t>(parsed);
+		}
+		std::vector<IChunkProvider*> workers;
+		workers.reserve(static_cast<std::size_t>(workerCount));
+		for (int_t w = 0; w < workerCount; ++w)
+		{
+			workers.push_back(new ChunkProviderGenerate(
+				worldObj, worldObj->getRandomSeed(), false,
+				PLATFORM_ASYNC_ISOLATED_BIOME_SOURCE != 0));
+		}
+		asyncGenerationScheduler = new ChunkGenerationScheduler(
+			workers, asyncRegionLoader, worldObj, workerAnvilLoader);
+#else
 		asyncGenerationScheduler = new ChunkGenerationScheduler(
 			new ChunkProviderGenerate(
 				worldObj, worldObj->getRandomSeed(), false,
 				PLATFORM_ASYNC_ISOLATED_BIOME_SOURCE != 0),
 			asyncRegionLoader, worldObj, workerAnvilLoader);
+#endif
 #else
 		asyncGenerationScheduler = new ChunkGenerationScheduler(
 			new ChunkProviderGenerate(worldObj, worldObj->getRandomSeed()),
@@ -1003,7 +1028,7 @@ Chunk *ChunkProvider::provideChunk(int_t i, int_t j)
 	auto it = chunkMap.find(key);
 	if (it == chunkMap.end())
 	{
-#if PLATFORM_ASYNC_CHUNK_GENERATION && PLATFORM_PC_LEGACY
+#if PLATFORM_ASYNC_CHUNK_GENERATION && PLATFORM_PC
 		if (worldObj == nullptr || !worldObj->findingSpawnPoint)
 		{
 			long_t dcx = static_cast<long_t>(i) - static_cast<long_t>(curChunkX);

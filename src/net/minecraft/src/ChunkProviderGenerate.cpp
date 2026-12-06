@@ -920,22 +920,22 @@ TerrainNoiseBuffer &ChunkProviderGenerate::initializeNoiseField(TerrainNoiseBuff
 
 		if (!noiseReady)
 		{
-		field_4185_d = field_910_m.generateNoiseOctaves(field_4185_d,
-			static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
-			width, height, depth,
-			static_cast<double>(horizontalScale / 80.0), static_cast<double>(verticalScale / 160.0),
-			static_cast<double>(horizontalScale / 80.0));
-		field_4184_e = field_912_k.generateNoiseOctaves(field_4184_e,
-			static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
-			width, height, depth,
-			static_cast<double>(horizontalScale), static_cast<double>(verticalScale),
-			static_cast<double>(horizontalScale));
-		field_4183_f = field_911_l.generateNoiseOctaves(field_4183_f,
-			static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
-			width, height, depth,
-			static_cast<double>(horizontalScale), static_cast<double>(verticalScale),
-			static_cast<double>(horizontalScale));
-	}
+			field_4185_d = field_910_m.generateNoiseOctaves(field_4185_d,
+				static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+				width, height, depth,
+				static_cast<double>(horizontalScale / 80.0), static_cast<double>(verticalScale / 160.0),
+				static_cast<double>(horizontalScale / 80.0));
+			field_4184_e = field_912_k.generateNoiseOctaves(field_4184_e,
+				static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+				width, height, depth,
+				static_cast<double>(horizontalScale), static_cast<double>(verticalScale),
+				static_cast<double>(horizontalScale));
+			field_4183_f = field_911_l.generateNoiseOctaves(field_4183_f,
+				static_cast<double>(x), static_cast<double>(y), static_cast<double>(z),
+				width, height, depth,
+				static_cast<double>(horizontalScale), static_cast<double>(verticalScale),
+				static_cast<double>(horizontalScale));
+		}
 #elif PLATFORM_FLOAT_TERRAIN_NOISE
 	const terrain_coord_real_t noiseX = static_cast<terrain_coord_real_t>(x);
 	const terrain_coord_real_t noiseY = static_cast<terrain_coord_real_t>(y);

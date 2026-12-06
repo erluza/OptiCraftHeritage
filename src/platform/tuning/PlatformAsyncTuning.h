@@ -17,6 +17,7 @@
 // scheduler construction in ChunkProvider.cpp), so saved chunks stay there too.
 #    define PLATFORM_ASYNC_CHUNK_DECODE                  0
 #    define PLATFORM_ASYNC_NEAREST_FIRST                 0
+#    define PLATFORM_ASYNC_GENERATION_WORKERS            1
 #  elif PLATFORM_WII
 #    define PLATFORM_ASYNC_GENERATION_QUEUE_LIMIT        PLATFORM_WII_ASYNC_GENERATION_QUEUE_LIMIT
 #    define PLATFORM_ASYNC_GENERATION_REQUESTS_PER_TICK  PLATFORM_WII_ASYNC_GENERATION_REQUESTS_PER_TICK
@@ -56,6 +57,22 @@
 // The worker takes the queued column nearest the player's chunk instead of
 // the oldest request.
 #    define PLATFORM_ASYNC_NEAREST_FIRST                  PLATFORM_3DS_ASYNC_NEAREST_FIRST
+#  elif PLATFORM_PC
+// Standard PC async chunk generation: a small worker pool builds
+// terrain/cave/ravine buffers while the game thread publishes. Biome sampling
+// uses a per-worker WorldChunkManager; structure discovery, decoration,
+// chunk construction, lighting and publication stay on the game thread.
+#    define PLATFORM_ASYNC_GENERATION_QUEUE_LIMIT        256
+#    define PLATFORM_ASYNC_GENERATION_REQUESTS_PER_TICK  (PLATFORM_ASYNC_GENERATION_WORKERS * 4)
+#    define PLATFORM_ASYNC_GENERATION_PUBLISH_PER_TICK   4
+#    define PLATFORM_ASYNC_GENERATION_THREAD_PRIORITY    64
+#    define PLATFORM_ASYNC_GENERATION_AFFINITY_MASK      0
+#    define PLATFORM_ASYNC_ISOLATED_BIOME_SOURCE         1
+#    define PLATFORM_ASYNC_GENERATION_REQUESTS_PER_FRAME 0
+#    define PLATFORM_ASYNC_GENERATION_PUBLISH_PER_FRAME  0
+#    define PLATFORM_ASYNC_CHUNK_DECODE                  0
+#    define PLATFORM_ASYNC_NEAREST_FIRST                 1
+#    define PLATFORM_ASYNC_GENERATION_WORKERS            4
 #  else
 #    define PLATFORM_ASYNC_GENERATION_QUEUE_LIMIT        0
 #    define PLATFORM_ASYNC_GENERATION_REQUESTS_PER_TICK  0
@@ -67,6 +84,7 @@
 #    define PLATFORM_ASYNC_GENERATION_PUBLISH_PER_FRAME  0
 #    define PLATFORM_ASYNC_CHUNK_DECODE                  0
 #    define PLATFORM_ASYNC_NEAREST_FIRST                 0
+#    define PLATFORM_ASYNC_GENERATION_WORKERS            1
 #  endif
 #else
 #  define PLATFORM_ASYNC_GENERATION_QUEUE_LIMIT        0
@@ -79,6 +97,10 @@
 #  define PLATFORM_ASYNC_GENERATION_PUBLISH_PER_FRAME  0
 #  define PLATFORM_ASYNC_CHUNK_DECODE                  0
 #  define PLATFORM_ASYNC_NEAREST_FIRST                 0
+#endif
+
+#ifndef PLATFORM_ASYNC_GENERATION_WORKERS
+#  define PLATFORM_ASYNC_GENERATION_WORKERS 1
 #endif
 
 // -----------------------------------------------------------------------------

@@ -64,6 +64,11 @@ IntCache::Storage &IntCache::storage()
 #elif PLATFORM_PC_LEGACY
     static thread_local Storage perThread;
     return perThread;
+#elif PLATFORM_PC
+    // Standard PC async chunk generation runs a worker pool; IntCache must
+    // not share scratch arrays between threads.
+    static thread_local Storage perThread;
+    return perThread;
 #else
     static Storage shared;
     return shared;
