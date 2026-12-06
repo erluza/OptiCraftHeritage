@@ -69,6 +69,17 @@
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
+#if defined(_MSC_VER)
+#include <intrin.h>
+#elif defined(__GNUC__) || defined(__clang__)
+#include <cpuid.h>
+#endif
+#endif
+#if defined(__linux__)
+#include <fstream>
+#endif
 
 
 namespace
@@ -162,6 +173,229 @@ namespace
 		renderDepthFunc(RenderCompare::LessEqual);
 		renderDepthMask(true);
 		renderEnable(RenderCapability::DepthTest);
+	}
+}
+
+// ─── F3 debug overlay: modular boxes ─────────────────────────────────────────
+
+constexpr int_t kDebugLineSpacing = 10;
+constexpr int_t kDebugPadX = 4;
+constexpr int_t kDebugPadY = 3;
+constexpr int_t kDebugBoxGap = 2;
+// Extra space between a titled box's title and its first content line.
+constexpr int_t kDebugTitleGap = 3;
+// Translucent black backing behind each box's text (same 0x70 alpha as the
+// standalone fpsValue box in renderFpsOverlay).
+constexpr int_t kDebugBoxColor = 0x70101010;
+constexpr int_t kDebugTextColor = 0xffffff;
+// Box titles get a slightly darker backing strip than the box body.
+constexpr int_t kDebugTitleBoxColor = 0x80101010;
+
+struct DebugBox
+{
+	std::string title;
+	std::vector<std::string> lines;
+};
+
+struct PlacedDebugBox
+{
+	DebugBox box;
+	int_t x = 0;
+	int_t y = 0;
+	int_t w = 0;
+	int_t h = 0;
+};
+
+std::string trimSpaces(const std::string &s)
+{
+	std::size_t begin = 0;
+	while (begin < s.size() && s[begin] == ' ') ++begin;
+	std::size_t end = s.size();
+	while (end > begin && (s[end - 1] == ' ' || s[end - 1] == '\t' || s[end - 1] == '\r' || s[end - 1] == '\n')) --end;
+	return s.substr(begin, end - begin);
+}
+
+// mc->debug is "N fps, M chunk updates".
+int_t fpsNumberFromDebugString(std::string s)
+{
+	const std::size_t comma = s.find(',');
+	if (comma != std::string::npos) s.resize(comma);
+	const std::size_t suffix = s.find(" fps");
+	if (suffix != std::string::npos) s.resize(suffix);
+	if (s.empty()) return 0;
+	return (int_t)std::atoi(s.c_str());
+}
+
+int_t chunkUpdatesFromDebugString(const std::string &s)
+{
+	const std::size_t comma = s.find(',');
+	if (comma == std::string::npos) return 0;
+	std::size_t i = comma + 1;
+	while (i < s.size() && s[i] == ' ') ++i;
+	return (int_t)std::atoi(s.c_str() + i);
+}
+
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
+void cpuidLeaf(unsigned int leaf, unsigned int out[4])
+{
+#if defined(_MSC_VER)
+	int regs[4] = {};
+	__cpuidex(regs, (int)leaf, 0);
+	out[0] = (unsigned int)regs[0];
+	out[1] = (unsigned int)regs[1];
+	out[2] = (unsigned int)regs[2];
+	out[3] = (unsigned int)regs[3];
+#elif defined(__GNUC__) || defined(__clang__)
+	__cpuid_count(leaf, 0u, out[0], out[1], out[2], out[3]);
+#else
+	out[0] = out[1] = out[2] = out[3] = 0u;
+#endif
+}
+
+// CPUID leaves 0x80000002..0x80000004 return a 48-byte brand string.
+std::string cpuidBrandString()
+{
+	unsigned int maxExtended = 0;
+	{
+		unsigned int regs[4] = {};
+		cpuidLeaf(0x80000000u, regs);
+		maxExtended = regs[0];
+	}
+	if (maxExtended < 0x80000004u) return std::string();
+
+	char brand[49];
+	std::memset(brand, 0, sizeof(brand));
+	for (unsigned int i = 0; i < 3u; ++i)
+	{
+		unsigned int regs[4] = {};
+		cpuidLeaf(0x80000002u + i, regs);
+		std::memcpy(brand + i * 16u, regs, 16u);
+	}
+	brand[48] = '\0';
+	return trimSpaces(brand);
+}
+#endif
+
+#if defined(__linux__)
+std::string linuxCpuModelName()
+{
+	std::ifstream in("/proc/cpuinfo");
+	std::string line;
+	while (std::getline(in, line))
+	{
+		const std::size_t colon = line.find(':');
+		if (colon == std::string::npos) continue;
+		const std::string key = trimSpaces(line.substr(0, colon));
+		if (key == "model name" || key == "Model Name" || key == "cpu model")
+			return trimSpaces(line.substr(colon + 1));
+	}
+	return std::string();
+}
+#endif
+
+std::string debugCpuName()
+{
+	std::string name;
+#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
+	name = cpuidBrandString();
+#endif
+#if defined(__linux__)
+	if (name.empty()) name = linuxCpuModelName();
+#endif
+	if (name.empty()) name = "Unknown";
+	return name;
+}
+
+std::string debugGpuName()
+{
+	const unsigned char *gpu = renderGetString(RenderStringQuery::Renderer);
+	std::string name = gpu != nullptr ? reinterpret_cast<const char *>(gpu) : "";
+	name = trimSpaces(name);
+	if (name.empty()) name = "Unknown";
+	return name;
+}
+
+// Split a flat "Key: value Key: value" debug string into one list entry per
+// key/value pair (or per standalone token), so wide info renders as a column
+// instead of a single block-wide line.
+std::vector<std::string> splitDebugList(const std::string &s)
+{
+	std::vector<std::string> tokens;
+	std::size_t i = 0;
+	while (i < s.size())
+	{
+		while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) ++i;
+		const std::size_t start = i;
+		while (i < s.size() && s[i] != ' ' && s[i] != '\t' && s[i] != '\n' && s[i] != '\r') ++i;
+		if (i > start) tokens.push_back(s.substr(start, i - start));
+	}
+
+	std::vector<std::string> lines;
+	std::string current;
+	bool needsValue = false;
+	for (std::size_t t = 0; t < tokens.size(); ++t)
+	{
+		const std::string &token = tokens[t];
+		const bool isKey = token[token.size() - 1] == ':';
+		if (isKey)
+		{
+			if (!current.empty()) lines.push_back(current);
+			current = token;
+			needsValue = true;
+		}
+		else if (needsValue)
+		{
+			current += " " + token;
+			needsValue = false;
+		}
+		else
+		{
+			if (!current.empty()) lines.push_back(current);
+			current = token;
+			needsValue = false;
+		}
+	}
+	if (!current.empty()) lines.push_back(current);
+	return lines;
+}
+
+int_t measureDebugBoxWidth(FontRenderer *fr, const DebugBox &box)
+{
+	int_t w = box.title.empty() ? 0 : fr->getStringWidth(box.title);
+	for (std::size_t i = 0; i < box.lines.size(); ++i)
+	{
+		const int_t lineW = fr->getStringWidth(box.lines[i]);
+		if (lineW > w) w = lineW;
+	}
+	return w + kDebugPadX * 2;
+}
+
+int_t measureDebugBoxHeight(const DebugBox &box)
+{
+	const int_t lineCount = (box.title.empty() ? 0 : 1) + (int_t)box.lines.size();
+	const int_t titleGap = box.title.empty() ? 0 : kDebugTitleGap;
+	return lineCount * kDebugLineSpacing + kDebugPadY * 2 + titleGap;
+}
+
+// Background first; caller draws text in a separate batch afterwards so rects
+// never interleave with glyphs inside a shared text batch.
+void drawDebugBoxBackground(int_t x, int_t y, int_t w, int_t h)
+{
+	Gui::drawRect(x, y, x + w, y + h, kDebugBoxColor);
+}
+
+void drawDebugBoxText(FontRenderer *fr, const PlacedDebugBox &placed)
+{
+	int_t textY = placed.y + kDebugPadY;
+	if (!placed.box.title.empty())
+	{
+		fr->drawStringWithShadow(placed.box.title, placed.x + kDebugPadX, textY, kDebugTextColor);
+		textY += kDebugLineSpacing + kDebugTitleGap;
+	}
+	for (std::size_t i = 0; i < placed.box.lines.size(); ++i)
+	{
+		fr->drawStringWithShadow(placed.box.lines[i], placed.x + kDebugPadX, textY, kDebugTextColor);
+		textY += kDebugLineSpacing;
 	}
 }
 
@@ -416,85 +650,239 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 	constexpr int_t safeRightMargin = 2;
 	#endif
 
-	// The whole overlay is text-only, so one shared batch covers every line
-	// (no-op on display-list backends; on FONT_IMMEDIATE targets it turns
-	// two submits per line -- shadow + glyphs -- into one for the block).
-	fontRenderer->beginTextBatch();
-	fontRenderer->drawStringWithShadow("OptiCraft (" + mc->debug + ")", safeLeft, safeTop, 0xffffff);
-	fontRenderer->drawStringWithShadow(mc->getDebugLine1(), safeLeft, safeTop + 10, 0xffffff);
-	fontRenderer->drawStringWithShadow(mc->getDebugLine2(), safeLeft, safeTop + 20, 0xffffff);
-	fontRenderer->drawStringWithShadow(mc->getDebugLine3(), safeLeft, safeTop + 30, 0xffffff);
-	fontRenderer->drawStringWithShadow(mc->getDebugLine4(), safeLeft, safeTop + 40, 0xffffff);
-	std::string cpuGpuLine = uiText("CPU: ") + std::to_string((int_t)(mc->cpuUsagePercent + 0.5f)) + "% GPU: "
-	+ std::to_string((int_t)(mc->gpuUsagePercent + 0.5f)) + "%";
-	fontRenderer->drawStringWithShadow(cpuGpuLine, safeLeft, safeTop + 50, 0xffffff);
-	Runtime &runtime = Runtime::getRuntime();
-	long_t maxMemory = runtime.maxMemory();
-	long_t totalMemory = runtime.totalMemory();
-	long_t freeMemory = runtime.freeMemory();
-	long_t usedMemory = totalMemory - freeMemory;
-	std::string memoryUsed = uiText("Used memory: ") + std::to_string((usedMemory * 100LL) / maxMemory) + "% ("
-	+ std::to_string(usedMemory / 1024LL / 1024LL) + uiText("MB) of ")
-	+ std::to_string(maxMemory / 1024LL / 1024LL) + "MB";
-	drawString(fontRenderer, memoryUsed, screenWidth - fontRenderer->getStringWidth(memoryUsed) - safeRightMargin, safeTop, 0xe0e0e0);
-	std::string memoryAllocated = uiText("Allocated memory: ") + std::to_string((totalMemory * 100LL) / maxMemory) + "% ("
-	+ std::to_string(totalMemory / 1024LL / 1024LL) + "MB)";
-	drawString(fontRenderer, memoryAllocated, screenWidth - fontRenderer->getStringWidth(memoryAllocated) - safeRightMargin, safeTop + 10, 0xe0e0e0);
-	drawString(fontRenderer, "x: " + std::to_string(mc->thePlayer->posX), safeLeft, safeTop + 62, 0xe0e0e0);
-	drawString(fontRenderer, "y: " + std::to_string(mc->thePlayer->posY), safeLeft, safeTop + 70, 0xe0e0e0);
-	drawString(fontRenderer, "z: " + std::to_string(mc->thePlayer->posZ), safeLeft, safeTop + 78, 0xe0e0e0);
-	drawString(fontRenderer, "f: " + std::to_string(MathHelper::floor_float((mc->thePlayer->rotationYaw * 4.0f) / 360.0f + 0.5f) & 3), safeLeft, safeTop + 86, 0xe0e0e0);
-	#if defined(WII_PLATFORM) || defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
-	drawString(fontRenderer, platformInputDebugLine(), safeLeft, safeTop + 94, 0xe0e0e0);
-	// The NET/TCP readout is the 3DS multiplayer's first diagnostic: rd/wr
-	// must both stay 1 (a 0 is a dead network thread -- see NetworkManager's
-	// entry points), and q growing while tx stalls means the writer is being
-	// starved. The 3DS was left out of this block while its net stack was
-	// bring-up; the 2026-09-28 starvation bug is why it must not be.
-	WorldClient *multiplayerWorld = dynamic_cast<WorldClient *>(mc->theWorld);
-	if (multiplayerWorld != nullptr)
+	// ── Modular box layout ────────────────────────────────────────────────
+	// FPS box sits at the top-left; a left column carries Position / Chunk Generation
+	// / Chunk Rendering; a right column carries Version / Memory /
+	// Performance Impactors / System Specs / Usage. Every box gets its own
+
+	const std::string debugStr = mc->debug;
+	const int_t fpsCount = fpsNumberFromDebugString(debugStr);
+	const int_t chunkUpdates = chunkUpdatesFromDebugString(debugStr);
+
+	// ── FPS (top) ──
+	DebugBox fpsBox;
+	fpsBox.lines.push_back("FPS: " + std::to_string(fpsCount));
+
+	// ── Left column ──
+	std::vector<DebugBox> leftColumn;
 	{
-		char multiplayerLine[160];
-		std::snprintf(multiplayerLine, sizeof(multiplayerLine),
-					  "MP cache:%zu %zuKB ev:%lu pr:%lu pend:%zu E:%zu/%zu/%zu ep:%lu",
-				multiplayerWorld->getDeferredChunkCount(),
-					  multiplayerWorld->getDeferredChunkBytes() / 1024u,
-					  (unsigned long)multiplayerWorld->getDeferredChunkEvictions(),
-					  (unsigned long)multiplayerWorld->getDeferredChunkPromotions(),
-					  multiplayerWorld->getDeferredPromotionPendingCount(),
-					  multiplayerWorld->getPendingEntitySpawnCount(),
-					  multiplayerWorld->getKnownEntityCount(),
-					  multiplayerWorld->getLoadedEntityList().size(),
-					  (unsigned long)multiplayerWorld->getDeferredEntityChunkPromotions());
-		drawString(fontRenderer, multiplayerLine, safeLeft, safeTop + 104, 0xe0e0e0);
-
-		EntityClientPlayerMP *multiplayerPlayer = dynamic_cast<EntityClientPlayerMP *>(mc->thePlayer);
-		NetClientHandler *handler = multiplayerPlayer != nullptr ? multiplayerPlayer->sendQueue : nullptr;
-		NetworkManager *networkManager = handler != nullptr ? handler->getNetworkManager() : nullptr;
-		if (handler != nullptr && networkManager != nullptr)
+		DebugBox position;
+		position.title = "Position";
+		const double px = mc->thePlayer->posX;
+		const double py = mc->thePlayer->posY;
+		const double pz = mc->thePlayer->posZ;
+		const int_t bx = MathHelper::floor_double(px);
+		const int_t by = MathHelper::floor_double(py);
+		const int_t bz = MathHelper::floor_double(pz);
+		char line[160];
+		std::snprintf(line, sizeof(line), "XYZ: %.3f / %.3f / %.3f", px, py, pz);
+		position.lines.push_back(line);
+		std::snprintf(line, sizeof(line), "Block: %d %d %d", bx, by, bz);
+		position.lines.push_back(line);
+		// Floor division matching Java Math.floorDiv (C++ truncates toward zero).
+		const auto floorDiv = [](int_t v, int_t d) {
+			int_t q = v / d;
+			if (v % d != 0 && ((v < 0) != (d < 0))) --q;
+			return q;
+		};
+		const int_t cx = floorDiv(bx, 16);
+		const int_t cy = floorDiv(by, 16);
+		const int_t cz = floorDiv(bz, 16);
+		const int_t rx = ((bx % 16) + 16) % 16;
+		const int_t ry = ((by % 16) + 16) % 16;
+		const int_t rz = ((bz % 16) + 16) % 16;
+		std::snprintf(line, sizeof(line), "Chunk: %d %d %d in [%d %d %d]", cx, cy, cz, rx, ry, rz);
+		position.lines.push_back(line);
+		const int_t facing = MathHelper::floor_float((mc->thePlayer->rotationYaw * 4.0f) / 360.0f + 0.5f) & 3;
+		const char *facingName = facing == 0 ? "south" : facing == 1 ? "west" : facing == 2 ? "north" : "east";
+		position.lines.push_back(std::string("Facing: ") + facingName + " (f: " + std::to_string(facing) + ")");
+		leftColumn.push_back(position);
+	}
+	{
+		DebugBox chunkGeneration;
+		chunkGeneration.title = "Chunk Generation";
+		// One list entry per key/value pair, not a single block-wide line.
 		{
-			char packetLine[112];
-			std::snprintf(packetLine, sizeof(packetLine),
-						  "NET 50+:%lu 50-:%lu 51:%lu q:%zu/%zuKB rxE:%u",
-				 handler->getPreChunkLoadCount(),
-						  handler->getPreChunkUnloadCount(),
-						  handler->getMapChunkCount(),
-						  networkManager->getReadQueuePacketCount(),
-						  networkManager->getReadQueueByteLength() / 1024u,
-						  networkManager->getReceivedEntityPacketCount());
-			drawString(fontRenderer, packetLine, safeLeft, safeTop + 114, 0xe0e0e0);
+			const std::vector<std::string> entries = splitDebugList(mc->getDebugLine3());
+			if (entries.empty())
+				chunkGeneration.lines.push_back(mc->getDebugLine3());
+			for (std::size_t i = 0; i < entries.size(); ++i)
+				chunkGeneration.lines.push_back(entries[i]);
+		}
+		leftColumn.push_back(chunkGeneration);
+	}
+	{
+		DebugBox chunkRendering;
+		chunkRendering.title = "Chunk Rendering";
+		chunkRendering.lines.push_back(mc->getDebugLine1());
+		leftColumn.push_back(chunkRendering);
+	}
 
-			char socketLine[112];
-			std::snprintf(socketLine, sizeof(socketLine),
-						  "TCP rx:%zuKB tx:%zuKB rd:%d wr:%d",
-				 networkManager->getSocketReceivedByteCount() / 1024u,
-						  networkManager->getSocketSentByteCount() / 1024u,
-						  networkManager->isReadThreadActive() ? 1 : 0,
-						  networkManager->isWriteThreadActive() ? 1 : 0);
-			drawString(fontRenderer, socketLine, safeLeft, safeTop + 124, 0xe0e0e0);
+	// ── Right column ──
+	std::vector<DebugBox> rightColumn;
+	{
+		// Version and general info: "OptiCraft" and nothing else.
+		DebugBox version;
+		version.lines.push_back("OptiCraft Heritage");
+		rightColumn.push_back(version);
+	}
+	{
+		DebugBox memory;
+		memory.title = "Memory";
+		Runtime &runtime = Runtime::getRuntime();
+		long_t maxMemory = runtime.maxMemory();
+		long_t totalMemory = runtime.totalMemory();
+		long_t freeMemory = runtime.freeMemory();
+		long_t usedMemory = totalMemory - freeMemory;
+		const long_t usedPct = maxMemory > 0 ? (usedMemory * 100LL) / maxMemory : 0;
+		const long_t allocatedPct = maxMemory > 0 ? (totalMemory * 100LL) / maxMemory : 0;
+		memory.lines.push_back(uiText("Used memory: ") + std::to_string(usedPct) + "% ("
+			+ std::to_string(usedMemory / 1024LL / 1024LL) + uiText("MB) of ")
+			+ std::to_string(maxMemory / 1024LL / 1024LL) + "MB");
+		memory.lines.push_back(uiText("Allocated memory: ") + std::to_string(allocatedPct) + "% ("
+			+ std::to_string(totalMemory / 1024LL / 1024LL) + "MB)");
+		rightColumn.push_back(memory);
+	}
+	{
+		DebugBox performance;
+		performance.title = "Performance Impactors";
+		performance.lines.push_back(mc->getDebugLine2());
+		performance.lines.push_back(mc->getDebugLine4());
+		performance.lines.push_back("Chunk updates: " + std::to_string(chunkUpdates));
+		#if defined(WII_PLATFORM) || defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
+		performance.lines.push_back(platformInputDebugLine());
+		// The NET/TCP readout is the 3DS multiplayer's first diagnostic: rd/wr
+		// must both stay 1 (a 0 is a dead network thread -- see NetworkManager's
+		// entry points), and q growing while tx stalls means the writer is being
+		// starved. The 3DS was left out of this block while its net stack was
+		// bring-up; the 2026-09-28 starvation bug is why it must not be.
+		WorldClient *multiplayerWorld = dynamic_cast<WorldClient *>(mc->theWorld);
+		if (multiplayerWorld != nullptr)
+		{
+			char multiplayerLine[160];
+			std::snprintf(multiplayerLine, sizeof(multiplayerLine),
+						  "MP cache:%zu %zuKB ev:%lu pr:%lu pend:%zu E:%zu/%zu/%zu ep:%lu",
+					multiplayerWorld->getDeferredChunkCount(),
+						  multiplayerWorld->getDeferredChunkBytes() / 1024u,
+						  (unsigned long)multiplayerWorld->getDeferredChunkEvictions(),
+						  (unsigned long)multiplayerWorld->getDeferredChunkPromotions(),
+						  multiplayerWorld->getDeferredPromotionPendingCount(),
+						  multiplayerWorld->getPendingEntitySpawnCount(),
+						  multiplayerWorld->getKnownEntityCount(),
+						  multiplayerWorld->getLoadedEntityList().size(),
+						  (unsigned long)multiplayerWorld->getDeferredEntityChunkPromotions());
+			performance.lines.push_back(multiplayerLine);
+
+			EntityClientPlayerMP *multiplayerPlayer = dynamic_cast<EntityClientPlayerMP *>(mc->thePlayer);
+			NetClientHandler *handler = multiplayerPlayer != nullptr ? multiplayerPlayer->sendQueue : nullptr;
+			NetworkManager *networkManager = handler != nullptr ? handler->getNetworkManager() : nullptr;
+			if (handler != nullptr && networkManager != nullptr)
+			{
+				char packetLine[112];
+				std::snprintf(packetLine, sizeof(packetLine),
+							  "NET 50+:%lu 50-:%lu 51:%lu q:%zu/%zuKB rxE:%u",
+					 handler->getPreChunkLoadCount(),
+							  handler->getPreChunkUnloadCount(),
+							  handler->getMapChunkCount(),
+							  networkManager->getReadQueuePacketCount(),
+							  networkManager->getReadQueueByteLength() / 1024u,
+							  networkManager->getReceivedEntityPacketCount());
+				performance.lines.push_back(packetLine);
+
+				char socketLine[112];
+				std::snprintf(socketLine, sizeof(socketLine),
+							  "TCP rx:%zuKB tx:%zuKB rd:%d wr:%d",
+					 networkManager->getSocketReceivedByteCount() / 1024u,
+							  networkManager->getSocketSentByteCount() / 1024u,
+							  networkManager->isReadThreadActive() ? 1 : 0,
+							  networkManager->isWriteThreadActive() ? 1 : 0);
+				performance.lines.push_back(socketLine);
+			}
+		}
+		#endif
+		rightColumn.push_back(performance);
+	}
+	{
+		DebugBox systemSpecs;
+		systemSpecs.title = "System Specs";
+		systemSpecs.lines.push_back(uiText("CPU: ") + debugCpuName());
+		systemSpecs.lines.push_back("GPU: " + debugGpuName());
+		char resolutionLine[64];
+		std::snprintf(resolutionLine, sizeof(resolutionLine), "%d x %d", mc->displayWidth, mc->displayHeight);
+		systemSpecs.lines.push_back(std::string(uiText("Resolution: ")) + resolutionLine);
+		rightColumn.push_back(systemSpecs);
+	}
+	{
+		DebugBox usage;
+		usage.title = "Usage";
+		usage.lines.push_back(uiText("CPU: ") + std::to_string((int_t)(mc->cpuUsagePercent + 0.5f)) + "%");
+		usage.lines.push_back("GPU: " + std::to_string((int_t)(mc->gpuUsagePercent + 0.5f)) + "%");
+		rightColumn.push_back(usage);
+	}
+
+	// ── Placement ─────────────────────────────────────────────────────────
+	std::vector<PlacedDebugBox> placed;
+	placed.reserve(1u + leftColumn.size() + rightColumn.size());
+
+	const int_t fpsW = measureDebugBoxWidth(fontRenderer, fpsBox);
+	const int_t fpsH = measureDebugBoxHeight(fpsBox);
+	{
+		PlacedDebugBox p;
+		p.box = fpsBox;
+		p.w = fpsW;
+		p.h = fpsH;
+		// FPS box sits at the top-left.
+		p.x = safeLeft;
+		p.y = safeTop;
+		placed.push_back(p);
+	}
+	const int_t columnTop = safeTop + fpsH + kDebugBoxGap;
+
+	int_t leftY = columnTop;
+	for (std::size_t i = 0; i < leftColumn.size(); ++i)
+	{
+		PlacedDebugBox p;
+		p.box = leftColumn[i];
+		p.x = safeLeft;
+		p.y = leftY;
+		p.w = measureDebugBoxWidth(fontRenderer, p.box);
+		p.h = measureDebugBoxHeight(p.box);
+		leftY += p.h + kDebugBoxGap;
+		placed.push_back(p);
+	}
+
+	int_t rightY = columnTop;
+	for (std::size_t i = 0; i < rightColumn.size(); ++i)
+	{
+		PlacedDebugBox p;
+		p.box = rightColumn[i];
+		p.w = measureDebugBoxWidth(fontRenderer, p.box);
+		p.h = measureDebugBoxHeight(p.box);
+		p.x = screenWidth - safeRightMargin - p.w;
+		if (p.x < safeLeft) p.x = safeLeft;
+		p.y = rightY;
+		rightY += p.h + kDebugBoxGap;
+		placed.push_back(p);
+	}
+
+	// Pass 1: box backgrounds, then darker title strips on top.
+	for (std::size_t i = 0; i < placed.size(); ++i)
+		drawDebugBoxBackground(placed[i].x, placed[i].y, placed[i].w, placed[i].h);
+	for (std::size_t i = 0; i < placed.size(); ++i)
+	{
+		if (!placed[i].box.title.empty())
+		{
+			Gui::drawRect(placed[i].x, placed[i].y,
+						  placed[i].x + placed[i].w, placed[i].y + kDebugPadY + kDebugLineSpacing,
+						  kDebugTitleBoxColor);
 		}
 	}
-	#endif
+
+	// Pass 2: text, one shared batch.
+	renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+	fontRenderer->beginTextBatch();
+	for (std::size_t i = 0; i < placed.size(); ++i)
+		drawDebugBoxText(fontRenderer, placed[i]);
 	fontRenderer->endTextBatch();
 	#endif
 	renderPopMatrix();
