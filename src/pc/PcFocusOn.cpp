@@ -15,20 +15,21 @@ static int_t s_activeFocusMode = 0;
 void setActiveFocusMode(int_t mode)
 {
     s_activeFocusMode = mode;
-    // CUDA acceleration is always enabled independently of Focus On
-    // (see PcCudaAccelerator::ensureCudaEnabled). This mode only biases
-    // the CPU/GPU chunk scheduling balance.
+    // CUDA acceleration is independent of Focus On (no CUDA compute is
+    // dispatched; see PcCudaAccelerator). This mode only biases CPU-side
+    // chunk-scheduling budgets; it does not route rendering across GPUs.
     switch (mode)
     {
         case 0: MC_LOG_INFO("focuson", "Focus On: Full CPU (CPU-prioritized)\n"); break;
-        case 1: MC_LOG_INFO("focuson", "Focus On: GPU (GPU prioritized over CPU)\n"); break;
-        case 2: MC_LOG_INFO("focuson", "Focus On: Full GPU (maximum GPU priority)\n"); break;
+        case 1: MC_LOG_INFO("focuson", "Focus On: GPU (higher CPU-side scheduling budget; no CUDA compute dispatched)\n"); break;
+        case 2: MC_LOG_INFO("focuson", "Focus On: Full GPU (highest CPU-side scheduling budget; no CUDA compute dispatched)\n"); break;
         default: MC_LOG_INFO("focuson", "Focus On: Full CPU (CPU-prioritized)\n"); break;
     }
 
     if (mode == 2 && PcMultiGpuDetector::isAvailable() && PcMultiGpuDetector::isEnabled())
     {
-        MC_LOG_INFO("focuson", "Focus On: Full GPU multi-GPU boost active (%s, %d GPUs)\n",
+        // multi-GPU boost = scale CPU scheduling budgets; no rendering split.
+        MC_LOG_INFO("focuson", "Focus On: multi-GPU boost active (%s, %d GPUs; scheduling only)\n",
                     PcMultiGpuDetector::getModeName(PcMultiGpuDetector::getDetectedMode()),
                     PcMultiGpuDetector::getGpuCount());
     }

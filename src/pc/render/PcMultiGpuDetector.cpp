@@ -2,6 +2,7 @@
 
 #if PLATFORM_PC
 
+#include <atomic>
 #include <cstring>
 #include <cstdlib>
 #include "platform/Log.h"
@@ -26,6 +27,17 @@
 #define MGPU_LOAD_LIB(name) nullptr
 #define MGPU_GET_PROC(handle, sym) nullptr
 #define MGPU_CLOSE_LIB(handle) do {} while (0)
+#endif
+
+// Windows driver APIs use a specific calling convention on 32-bit.
+#if defined(_WIN32)
+#  if defined(_M_IX86) || defined(__i386__)
+#    define MGPU_CALL __stdcall
+#  else
+#    define MGPU_CALL
+#  endif
+#else
+#  define MGPU_CALL
 #endif
 
 namespace
@@ -53,23 +65,18 @@ namespace
     // -------------------------------------------------------------------
     // CUDA Driver API function pointer types
     // -------------------------------------------------------------------
-    using PFN_cuInit               = CUresult (*)(unsigned int);
-    using PFN_cuDeviceGetCount     = CUresult (*)(int *);
-    using PFN_cuDeviceGet          = CUresult (*)(CUdevice *, int);
-    using PFN_cuDeviceGetName      = CUresult (*)(char *, int, CUdevice);
-    using PFN_cuDeviceTotalMemV2   = CUresult (*)(std::size_t *, CUdevice);
-    using PFN_cuDeviceTotalMemLegacy = CUresult (*)(unsigned int *, CUdevice);
-    using PFN_cuDeviceGetAttribute = CUresult (*)(int *, int, CUdevice);
-    using PFN_cuDeviceCanAccessPeer = CUresult (*)(int *, CUdevice, CUdevice);
-    using PFN_cuDeviceGetP2PAttribute = CUresult (*)(int *, int, CUdevice, CUdevice);
-    using PFN_cuCtxCreate          = CUresult (*)(CUcontext *, unsigned int, CUdevice);
-    using PFN_cuCtxDestroy         = CUresult (*)(CUcontext);
-    using PFN_cuCtxEnablePeerAccess = CUresult (*)(CUcontext, unsigned int);
-
-    // -------------------------------------------------------------------
-    // NVAPI function pointer types (Windows SLI detection)
-    // -------------------------------------------------------------------
-    using PFN_NvAPI_Initialize = int (*)();
+    using PFN_cuInit               = CUresult (MGPU_CALL *)(unsigned int);
+    using PFN_cuDeviceGetCount     = CUresult (MGPU_CALL *)(int *);
+    using PFN_cuDeviceGet          = CUresult (MGPU_CALL *)(CUdevice *, int);
+    using PFN_cuDeviceGetName      = CUresult (MGPU_CALL *)(char *, int, CUdevice);
+    using PFN_cuDeviceTotalMemV2   = CUresult (MGPU_CALL *)(std::size_t *, CUdevice);
+    using PFN_cuDeviceTotalMemLegacy = CUresult (MGPU_CALL *)(unsigned int *, CUdevice);
+    using PFN_cuDeviceGetAttribute = CUresult (MGPU_CALL *)(int *, int, CUdevice);
+    using PFN_cuDeviceCanAccessPeer = CUresult (MGPU_CALL *)(int *, CUdevice, CUdevice);
+    using PFN_cuDeviceGetP2PAttribute = CUresult (MGPU_CALL *)(int *, int, CUdevice, CUdevice);
+    using PFN_cuCtxCreate          = CUresult (MGPU_CALL *)(CUcontext *, unsigned int, CUdevice);
+    using PFN_cuCtxDestroy         = CUresult (MGPU_CALL *)(CUcontext);
+    using PFN_cuCtxEnablePeerAccess = CUresult (MGPU_CALL *)(CUcontext, unsigned int);
 
     // -------------------------------------------------------------------
     // ADL function pointer types (Windows CrossFire detection)
@@ -102,32 +109,31 @@ namespace
     // Static state
     // -------------------------------------------------------------------
     static MGPU_LIB_HANDLE s_cudaLib   = nullptr;
-    static MGPU_LIB_HANDLE s_nvapiLib  = nullptr;
     static MGPU_LIB_HANDLE s_adlLib    = nullptr;
     static CudaP2PApi      s_api;
 
-    static bool s_checked      = false;
-    static bool s_available    = false;
-    static bool s_enabled      = false;
-    static bool s_initialized  = false;
+    static std::atomic<bool> s_checked{false};
+    static std::atomic<bool> s_available{false};
+    static std::atomic<bool> s_enabled{false};
+    static std::atomic<bool> s_initialized{false};
 
     static PcMultiGpuMode    s_detectedMode = PcMultiGpuMode::None;
     static PcMultiGpuAfrMode s_afrMode      = PcMultiGpuAfrMode::Disabled;
 
-    static int         s_gpuCount = 1;
+    static std::atomic<int>  s_gpuCount{1};
     static char        s_primaryName[256]   = "Unknown GPU";
     static char        s_secondaryName[256] = "Unknown GPU";
-    static std::size_t s_primaryMem   = 0;
-    static std::size_t s_secondaryMem = 0;
+    static std::atomic<std::size_t> s_primaryMem{0};
+    static std::atomic<std::size_t> s_secondaryMem{0};
 
     // NVLink state
-    static bool s_hasNVLink          = false;
-    static bool s_nvlinkPeerAccess   = false;
-    static int  s_nvlinkBandwidthMBps = 0;
+    static std::atomic<bool> s_hasNVLink{false};
+    static std::atomic<bool> s_nvlinkPeerAccess{false};
+    static std::atomic<int>  s_nvlinkBandwidthMBps{0};
 
     // Frame state
-    static int s_currentGpuIndex = 0;
-    static int s_lastFrameNumber = -1;
+    static std::atomic<int> s_currentGpuIndex{0};
+    static std::atomic<int> s_lastFrameNumber{-1};
 
     // ADL context (Windows CrossFire)
     static void *s_adlContext = nullptr;
@@ -229,6 +235,7 @@ namespace
         {
             MGPU_CLOSE_LIB(s_cudaLib);
             s_cudaLib = nullptr;
+            s_api = CudaP2PApi{};
             return false;
         }
 
@@ -236,6 +243,7 @@ namespace
         {
             MGPU_CLOSE_LIB(s_cudaLib);
             s_cudaLib = nullptr;
+            s_api = CudaP2PApi{};
             return false;
         }
 
@@ -244,6 +252,7 @@ namespace
         {
             MGPU_CLOSE_LIB(s_cudaLib);
             s_cudaLib = nullptr;
+            s_api = CudaP2PApi{};
             return false;
         }
 
@@ -251,9 +260,11 @@ namespace
 
         // ---- Primary GPU info ----
         CUdevice dev0 = 0;
-        s_api.cuDeviceGet(&dev0, 0);
-        if (s_api.cuDeviceGetName)
-            s_api.cuDeviceGetName(s_primaryName, sizeof(s_primaryName) - 1, dev0);
+        if (s_api.cuDeviceGet(&dev0, 0) != CUDA_SUCCESS)
+            dev0 = 0;
+        s_primaryName[sizeof(s_primaryName) - 1] = '\0';
+        if (s_api.cuDeviceGetName && s_api.cuDeviceGetName(s_primaryName, (int)sizeof(s_primaryName) - 1, dev0) == CUDA_SUCCESS)
+            s_primaryName[sizeof(s_primaryName) - 1] = '\0'; // never rely on driver NUL padding
         s_primaryMem = queryDeviceMemory(dev0);
 
         MC_LOG_INFO("multigpu", "PcMultiGpuDetector: Primary GPU: %s (%zu MB VRAM)\n",
@@ -267,103 +278,88 @@ namespace
 
         // ---- Secondary GPU info ----
         CUdevice dev1 = 0;
-        s_api.cuDeviceGet(&dev1, 1);
-        if (s_api.cuDeviceGetName)
-            s_api.cuDeviceGetName(s_secondaryName, sizeof(s_secondaryName) - 1, dev1);
+        if (s_api.cuDeviceGet(&dev1, 1) != CUDA_SUCCESS)
+            dev1 = 1;
+        s_secondaryName[sizeof(s_secondaryName) - 1] = '\0';
+        if (s_api.cuDeviceGetName && s_api.cuDeviceGetName(s_secondaryName, (int)sizeof(s_secondaryName) - 1, dev1) == CUDA_SUCCESS)
+            s_secondaryName[sizeof(s_secondaryName) - 1] = '\0';
         s_secondaryMem = queryDeviceMemory(dev1);
 
         MC_LOG_INFO("multigpu", "PcMultiGpuDetector: Secondary GPU: %s (%zu MB VRAM)\n",
                     s_secondaryName, s_secondaryMem / (1024 * 1024));
         MC_LOG_INFO("multigpu", "PcMultiGpuDetector: %d NVIDIA GPUs detected\n", count);
 
-        // ---- NVLink detection via P2P attributes ----
+        // ---- P2P / NVLink detection across every GPU pair (full mesh) ----
+        // No rendering is split across GPUs by this class; this only reports
+        // hardware peer access. Peer access is NOT enabled here (no per-GPU
+        // contexts are created); see note in header.
+        bool anyPeerAccess = false;
+        bool anyNvLink = false;
         if (s_api.cuDeviceCanAccessPeer)
         {
-            int canAccess = 0;
-            if (s_api.cuDeviceCanAccessPeer(&canAccess, dev0, dev1) == CUDA_SUCCESS && canAccess)
+            for (int i = 0; i < count; ++i)
             {
-                s_nvlinkPeerAccess = true;
-                MC_LOG_INFO("multigpu", "PcMultiGpuDetector: Peer access supported between GPU 0 and GPU 1\n");
-
-                // Check if the link is NVLink (not just PCIe)
-                if (s_api.cuDeviceGetP2PAttribute)
+                CUdevice di = 0;
+                if (s_api.cuDeviceGet(&di, i) != CUDA_SUCCESS)
+                    continue;
+                for (int j = i + 1; j < count; ++j)
                 {
-                    int linkType = 0;
-                    if (s_api.cuDeviceGetP2PAttribute(&linkType, CU_DEVICE_P2P_ATTRIBUTE_LINK_TYPE, dev0, dev1) == CUDA_SUCCESS)
+                    CUdevice dj = 0;
+                    if (s_api.cuDeviceGet(&dj, j) != CUDA_SUCCESS)
+                        continue;
+
+                    int canAccessIJ = 0, canAccessJI = 0;
+                    const bool ij = s_api.cuDeviceCanAccessPeer(&canAccessIJ, di, dj) == CUDA_SUCCESS && canAccessIJ;
+                    const bool ji = s_api.cuDeviceCanAccessPeer(&canAccessJI, dj, di) == CUDA_SUCCESS && canAccessJI;
+                    if (!(ij && ji))
+                        continue; // bidirectional peer access only
+                    anyPeerAccess = true;
+
+                    // Check if the link is NVLink/NVSwitch (not just PCIe).
+                    // CU_DEVICE_P2P_ATTRIBUTE_LINK_TYPE + link enum are
+                    // CUDA-version dependent; only count it when the query
+                    // succeeds AND reports a non-PCIe link. Fails closed.
+                    if (s_api.cuDeviceGetP2PAttribute)
                     {
-                        if (linkType == 1) // NVSwitch/NVLink
+                        int linkType = 0;
+                        if (s_api.cuDeviceGetP2PAttribute(&linkType, CU_DEVICE_P2P_ATTRIBUTE_LINK_TYPE, di, dj) == CUDA_SUCCESS)
                         {
-                            s_hasNVLink = true;
-                            s_detectedMode = PcMultiGpuMode::NVLink;
-
-                            // Estimate bandwidth based on compute capability
-                            int computeMajor = 0;
-                            if (s_api.cuDeviceGetAttribute)
-                                s_api.cuDeviceGetAttribute(&computeMajor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, dev0);
-                            s_nvlinkBandwidthMBps = estimateNVLinkBandwidthMBps(computeMajor);
-
-                            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: NVLink bridge detected! Bandwidth ~%d MB/s\n",
-                                        s_nvlinkBandwidthMBps);
-                        }
-                        else
-                        {
-                            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: Peer access via PCIe (not NVLink)\n");
+                            // CUDA CU_DEVICE_P2P_LINK_TYPE: PCI=1, NVLINK=2, NVSWITCH=3
+                            // (0=unknown, non-zero non-PCI = fabric); treat
+                            // anything other than PCI as NVLink-class, verified.
+                            if (linkType >= 2)
+                                anyNvLink = true;
                         }
                     }
                 }
-
-                // If peer access is available but no NVLink was confirmed, it's PCIe P2P.
-                // Still multi-GPU capable; fall through to SLI check below.
             }
         }
 
-        // If NVLink was not detected but we have >1 NVIDIA GPU, assume SLI-capable
+        s_nvlinkPeerAccess.store(anyPeerAccess);
+        if (anyNvLink)
+        {
+            s_hasNVLink.store(true);
+            s_detectedMode = PcMultiGpuMode::NVLink;
+
+            int computeMajor = 0;
+            if (s_api.cuDeviceGetAttribute && s_api.cuDeviceGetAttribute(&computeMajor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, dev0) != CUDA_SUCCESS)
+                computeMajor = 0;
+            s_nvlinkBandwidthMBps.store(estimateNVLinkBandwidthMBps(computeMajor));
+            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: NVLink/NVSwitch fabric detected (bidirectional peer access); bandwidth ~%d MB/s per-link estimate\n",
+                        s_nvlinkBandwidthMBps.load());
+        }
+        else if (anyPeerAccess)
+        {
+            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: bidirectional PCIe P2P peer access detected (not NVLink)\n");
+        }
+
+        // Multiple NVIDIA GPUs without a verified NVLink/NVSwitch fabric:
+        // do NOT claim SLI. SLI bridge/driver mode cannot be confirmed
+        // offline; NVAPI SLI query is not implemented. Keep mode None.
         if (s_detectedMode == PcMultiGpuMode::None && count >= 2)
-        {
-            s_detectedMode = PcMultiGpuMode::SLI;
-            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: Multiple NVIDIA GPUs without NVLink — assuming SLI-capable\n");
-        }
+            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: %d NVIDIA GPUs; no verified NVLink/SLI multi-GPU\n", count);
 
         return true;
-    }
-
-    // -------------------------------------------------------------------
-    // NVAPI SLI probe (Windows only)
-    // -------------------------------------------------------------------
-    static bool probeNvApiSli()
-    {
-#if defined(_WIN32)
-        if (s_nvapiLib)
-            return true;
-
-    #if defined(_M_X64) || defined(__x86_64__)
-        s_nvapiLib = MGPU_LOAD_LIB("nvapi64.dll");
-    #else
-        s_nvapiLib = MGPU_LOAD_LIB("nvapi.dll");
-    #endif
-
-        if (!s_nvapiLib)
-        {
-            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: NVAPI library not found\n");
-            return false;
-        }
-
-        // NvAPI uses a query-by-offset interface; NvAPI_Initialize is always at 0x0150E828.
-        // We use a simplified approach: if NVAPI loads and CUDA found >1 GPU, SLI is likely.
-        auto nvInit = reinterpret_cast<PFN_NvAPI_Initialize>(MGPU_GET_PROC(s_nvapiLib, "nvapi_QueryInterface"));
-        if (nvInit)
-        {
-            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: NVAPI loaded — SLI support library available\n");
-        }
-        else
-        {
-            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: NVAPI loaded but query interface not found\n");
-        }
-
-        return true;
-#else
-        return false;
-#endif
     }
 
     // -------------------------------------------------------------------
@@ -425,7 +421,7 @@ namespace
 
         MC_LOG_INFO("multigpu", "PcMultiGpuDetector: ADL reports %d adapters — CrossFire-capable\n", adapterCount);
         s_detectedMode = PcMultiGpuMode::CrossFire;
-        s_gpuCount = adapterCount > s_gpuCount ? adapterCount : s_gpuCount;
+        { const int c = s_gpuCount.load(); s_gpuCount.store(adapterCount > c ? adapterCount : c); }
 
         // Populate GPU names from ADL if CUDA didn't already
         if (std::strcmp(s_primaryName, "Unknown GPU") == 0)
@@ -460,13 +456,7 @@ bool PcMultiGpuDetector::isAvailable()
         bool cudaLoaded = loadCudaAndProbe();
         if (cudaLoaded)
         {
-            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: CUDA driver loaded, %d GPU(s)\n", s_gpuCount);
-        }
-
-        // 2. NVAPI SLI probe (Windows, supplements CUDA detection)
-        if (s_detectedMode == PcMultiGpuMode::SLI || (cudaLoaded && s_gpuCount >= 2))
-        {
-            probeNvApiSli();
+            MC_LOG_INFO("multigpu", "PcMultiGpuDetector: CUDA driver loaded, %d GPU(s)\n", s_gpuCount.load());
         }
 
         // 3. ADL CrossFire probe (if no NVIDIA multi-GPU found)
@@ -480,7 +470,7 @@ bool PcMultiGpuDetector::isAvailable()
         if (s_available)
         {
             MC_LOG_INFO("multigpu", "PcMultiGpuDetector: Multi-GPU available — mode: %s, %d GPUs\n",
-                        getModeName(s_detectedMode), s_gpuCount);
+                        getModeName(s_detectedMode), s_gpuCount.load());
         }
         else
         {
@@ -576,11 +566,6 @@ void PcMultiGpuDetector::shutdown()
         MGPU_CLOSE_LIB(s_adlLib);
         s_adlLib = nullptr;
     }
-    if (s_nvapiLib)
-    {
-        MGPU_CLOSE_LIB(s_nvapiLib);
-        s_nvapiLib = nullptr;
-    }
     if (s_cudaLib)
     {
         MGPU_CLOSE_LIB(s_cudaLib);
@@ -603,8 +588,8 @@ void PcMultiGpuDetector::shutdown()
     s_hasNVLink          = false;
     s_nvlinkPeerAccess   = false;
     s_nvlinkBandwidthMBps = 0;
-    s_currentGpuIndex = 0;
-    s_lastFrameNumber = -1;
+    s_currentGpuIndex.store(0);
+    s_lastFrameNumber.store(-1);
 
     std::memset(s_primaryName, 0, sizeof(s_primaryName));
     std::strncpy(s_primaryName, "Unknown GPU", sizeof(s_primaryName) - 1);
@@ -618,7 +603,7 @@ void PcMultiGpuDetector::shutdown()
 
 int PcMultiGpuDetector::getGpuCount()
 {
-    return s_gpuCount;
+    return s_gpuCount.load();
 }
 
 const char* PcMultiGpuDetector::getPrimaryGpuName()
@@ -672,7 +657,7 @@ bool PcMultiGpuDetector::nvlinkSupportsPeerAccess()
 
 int PcMultiGpuDetector::getNVLinkBandwidthMBps()
 {
-    return s_nvlinkBandwidthMBps;
+    return s_nvlinkBandwidthMBps.load();
 }
 
 // ---------------------------------------------------------------------------
@@ -710,37 +695,37 @@ void PcMultiGpuDetector::beginFrame(int frameNumber)
 {
     if (!s_available || !s_enabled || s_gpuCount < 2)
     {
-        s_currentGpuIndex = 0;
+        s_currentGpuIndex.store(0);
         return;
     }
 
-    s_lastFrameNumber = frameNumber;
+    s_lastFrameNumber.store(frameNumber);
 
     switch (s_afrMode)
     {
         case PcMultiGpuAfrMode::AFR:
             // Alternate frames between GPU 0 and GPU 1
-            s_currentGpuIndex = frameNumber % 2;
+            s_currentGpuIndex.store(frameNumber % 2);
             break;
 
         case PcMultiGpuAfrMode::SplitFrame:
             // Both GPUs render halves; primary is the "current" for API purposes
-            s_currentGpuIndex = 0;
+            s_currentGpuIndex.store(0);
             break;
 
         case PcMultiGpuAfrMode::Cooperative:
             // NVLink cooperative: both GPUs share the workload
-            s_currentGpuIndex = 0;
+            s_currentGpuIndex.store(0);
             break;
 
         case PcMultiGpuAfrMode::Disabled:
         default:
-            s_currentGpuIndex = 0;
+            s_currentGpuIndex.store(0);
             break;
     }
 
     MC_LOG_DEBUG("multigpu", "PcMultiGpuDetector: beginFrame(%d) gpu=%d afrMode=%s\n",
-                 frameNumber, s_currentGpuIndex, getAfrModeName(s_afrMode));
+                 frameNumber, s_currentGpuIndex.load(), getAfrModeName(s_afrMode));
 }
 
 void PcMultiGpuDetector::endFrame()
@@ -750,12 +735,12 @@ void PcMultiGpuDetector::endFrame()
 
     // Sync point for frame pacing across GPUs
     MC_LOG_DEBUG("multigpu", "PcMultiGpuDetector: endFrame() gpu=%d frame=%d\n",
-                 s_currentGpuIndex, s_lastFrameNumber);
+                 s_currentGpuIndex.load(), s_lastFrameNumber.load());
 }
 
 int PcMultiGpuDetector::getCurrentGpuIndex()
 {
-    return s_currentGpuIndex;
+    return s_currentGpuIndex.load();
 }
 
 #endif // PLATFORM_PC

@@ -115,10 +115,6 @@ namespace
     // tensor-core CUDA kernel exists in this build; the flag only reports
     // hardware capability, it does not route any work.
     std::atomic<bool> s_utilizeTensorCores{false};
-    // CUDA core utilization: 0.0 = low, 0.5 = medium (default), 1.0 = maximum.
-    // Currently advisory only: there is no CUDA compute stream to throttle;
-    // kept separate from any other accelerator's budget.
-    std::atomic<float_t> s_cudaUtilization{0.5f};
 
     int calculateCudaCoresPerSM(int major, int minor)
     {
@@ -436,7 +432,6 @@ void PcCudaAccelerator::shutdown()
     s_computeMinor.store(0);
     s_multiProcessorCount.store(0);
     s_utilizeTensorCores.store(false);
-    s_cudaUtilization.store(0.5f);
     std::memset(s_deviceName, 0, sizeof(s_deviceName));
     std::snprintf(s_deviceName, sizeof(s_deviceName), "Unknown NVIDIA GPU");
 }
@@ -482,21 +477,6 @@ void PcCudaAccelerator::setUtilizeTensorCores(bool utilize)
 bool PcCudaAccelerator::isUtilizingTensorCores()
 {
     return s_utilizeTensorCores.load();
-}
-
-void PcCudaAccelerator::setCudaUtilization(float_t utilization)
-{
-    if (utilization < 0.0f) utilization = 0.0f;
-    if (utilization > 1.0f) utilization = 1.0f;
-    s_cudaUtilization.store(utilization);
-    // NOTE: advisory only. There is no CUDA compute stream to throttle and
-    // no kernel is dispatched, so this has no effect on output. Kept separate
-    // from any other accelerator's budget.
-}
-
-float_t PcCudaAccelerator::getCudaUtilization()
-{
-    return s_cudaUtilization.load();
 }
 
 int PcCudaAccelerator::getDriverVersion()
@@ -568,10 +548,9 @@ void PcCudaAccelerator::beginFrame()
         return;
 
     const int smCount = s_multiProcessorCount.load() > 0 ? s_multiProcessorCount.load() : 1;
-    const int_t concurrentBatches = (int_t)(smCount * s_cudaUtilization.load());
 
-    MC_LOG_DEBUG("cuda", "PcCudaAccelerator: beginFrame utilization=%.0f%% concurrentBatches=%d tensorCapable=%d\n",
-                 s_cudaUtilization.load() * 100.0f, (int)concurrentBatches, s_utilizeTensorCores.load() ? 1 : 0);
+    MC_LOG_DEBUG("cuda", "PcCudaAccelerator: beginFrame smCount=%d tensorCapable=%d\n",
+                 smCount, s_utilizeTensorCores.load() ? 1 : 0);
 }
 
 void PcCudaAccelerator::endFrame()

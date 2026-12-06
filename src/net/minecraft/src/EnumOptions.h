@@ -86,7 +86,6 @@ public:
 	static EnumOptions *RENDER_BACKEND;
 	static EnumOptions *SPLITSCREEN_LAYOUT;
 	static EnumOptions *FOCUS_ON;  // PC only: Full CPU/GPU/Full GPU focus
-	static EnumOptions *CUDA_UTILIZATION;  // PC only: CUDA core utilization slider
 	static EnumOptions *MULTI_GPU;  // PC only: Multi-GPU mode (SLI/CrossFire/NVLink)
 	static EnumOptions *OPAQUE_ICE;
 	static EnumOptions *POCKET_OPTIMIZATIONS;  // runtime performance profile

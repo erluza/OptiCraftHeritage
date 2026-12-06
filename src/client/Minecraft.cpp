@@ -914,6 +914,7 @@ void Minecraft::shutdownMinecraftApplet()
         DiscordRichPresence::shutdown();
         // Destroy CUDA contexts / unload the driver before the OpenCL teardown.
         PcCudaAccelerator::shutdown();
+        PcMultiGpuDetector::shutdown();
         PcOpenClAccelerator::shutdown();
 #endif
 

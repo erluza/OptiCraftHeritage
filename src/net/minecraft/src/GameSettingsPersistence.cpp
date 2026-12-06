@@ -477,8 +477,6 @@ void GameSettings::loadOptions()
 #if PLATFORM_PC
 				if (key == "focusOn")
 					focusOn = Config::limit(parseIntJava(value), 0, 2);
-				if (key == "cudaUtilization")
-					cudaUtilization = Config::limit(parseFloat(value), 0.0f, 1.0f);
 				if (key == "multiGpu")
 					multiGpu = Config::limit(parseIntJava(value), 0, 1);
 				if (key == "discordRichPresence")
@@ -542,7 +540,6 @@ void GameSettings::loadOptions()
 	// CUDA acceleration is always enabled when an NVIDIA GPU is present,
 	// independent of the Focus On mode.
 	PcCudaAccelerator::ensureCudaEnabled();
-	PcCudaAccelerator::setCudaUtilization(cudaUtilization);
 	PcMultiGpuDetector::initialize();
 	PcMultiGpuDetector::setEnabled(multiGpu != 0);
 	// Optional and PC-only: the terrain-noise kernels use the same CPU fallback
@@ -614,7 +611,6 @@ void GameSettings::saveOptions()
 	};
 #if PLATFORM_PC
 	knownKeys.insert("focusOn");
-	knownKeys.insert("cudaUtilization");
 	knownKeys.insert("multiGpu");
 	knownKeys.insert("discordRichPresence");
 #endif
@@ -783,7 +779,6 @@ void GameSettings::saveOptions()
 	printwriter << "ofAnimatedTextures:" << (ofAnimatedTextures ? "true" : "false") << "\n";
 #if PLATFORM_PC
 	printwriter << "focusOn:" << focusOn << "\n";
-	printwriter << "cudaUtilization:" << cudaUtilization << "\n";
 	printwriter << "multiGpu:" << multiGpu << "\n";
 	printwriter << "discordRichPresence:" << (discordRichPresence ? "true" : "false") << "\n";
 #endif

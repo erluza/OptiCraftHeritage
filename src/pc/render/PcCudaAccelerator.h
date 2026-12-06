@@ -16,7 +16,7 @@
 // When an NVIDIA GPU + CUDA driver are present this dynamically loads the CUDA
 // Driver API, creates one shared context, and exposes hardware info, CUDA 6+
 // managed-memory allocation, per-thread `cuCtxSetCurrent`, and a full-context
-// `sync()`. 
+// `sync()`.
 //
 // IMPORTANT / HONEST SCOPE: this build does NOT submit any CUDA kernels.
 // There is no module load, no NVRTC, no `cuLaunchKernel`, no stream/event
@@ -56,11 +56,6 @@ public:
     static void setUtilizeTensorCores(bool utilize);
     static bool isUtilizingTensorCores();
 
-    // CUDA core utilization knob: 0.0 = low, 0.5 = medium (default), 1.0 = max.
-    // Advisory only in this build (no CUDA compute is dispatched); kept
-    // separate from any other accelerator's budget. No effect on output.
-    static void setCudaUtilization(float_t utilization);
-    static float_t getCudaUtilization();
 
     // Hardware Info. Core count is an estimate (SM count * arch table),
     // not driver-queried truth. Total VRAM uses cuDeviceTotalMem_v2.

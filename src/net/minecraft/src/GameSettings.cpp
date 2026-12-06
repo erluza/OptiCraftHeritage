@@ -264,7 +264,6 @@ void GameSettings::setDefaults()
     discordRichPresence = false;
 #if PLATFORM_PC
     focusOn = 0;
-    cudaUtilization = 0.5f;
     multiGpu = 0;
 #endif
     ofKeyBindZoom = new KeyBinding("Zoom", 46);
@@ -554,13 +553,6 @@ void GameSettings::setOptionFloatValue(const EnumOptions *enumoptions, float f)
             platformViewDistanceApplyToWorld(mc);
         }
     }
-#if PLATFORM_PC
-    if (enumoptions == EnumOptions::CUDA_UTILIZATION)
-    {
-        cudaUtilization = f;
-        PcCudaAccelerator::setCudaUtilization(cudaUtilization);
-    }
-#endif
     saveOptions();
 }
 
@@ -1131,16 +1123,6 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
             return s + label + (difference > 0 ? " +" : " -")
             + std::to_string(difference > 0 ? difference : -difference);
         }
-#if PLATFORM_PC
-        if (enumoptions == EnumOptions::CUDA_UTILIZATION)
-        {
-            if (f < 0.34f)
-                return s + uiText("Low");
-            if (f < 0.67f)
-                return s + uiText("Medium");
-            return s + uiText("Maximum");
-        }
-#endif
         if (f == 0.0f)
             return s + translateKey("options.off");
         return s + std::to_string((int_t)(f * 100.0f)) + "%";
