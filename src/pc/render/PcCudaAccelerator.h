@@ -10,15 +10,23 @@
 
 #include "java/Type.h"
 
-// PcCudaAccelerator: NVIDIA CUDA hardware acceleration engine for PC.
+// PcCudaAccelerator: NVIDIA CUDA detection, context and managed-memory
+// scaffolding for PC.
 //
-// When an NVIDIA GPU is detected alongside a capable CPU, this accelerator
-// enables CUDA-accelerated parallel pipelines (such as asynchronous terrain geometry
-// pre-processing, vertex transformations, and frustum culling) to run concurrently
-// with the host CPU.
+// When an NVIDIA GPU + CUDA driver are present this dynamically loads the CUDA
+// Driver API, creates one shared context, and exposes hardware info, CUDA 6+
+// managed-memory allocation, per-thread `cuCtxSetCurrent`, and a full-context
+// `sync()`. 
 //
-// The result is high and stable FPS, lower CPU bottlenecking, and faster chunk loading
-// while avoiding CPU-GPU synchronization stalls.
+// IMPORTANT / HONEST SCOPE: this build does NOT submit any CUDA kernels.
+// There is no module load, no NVRTC, no `cuLaunchKernel`, no stream/event
+// pipeline, and no async copy. `beginFrame`/`endFrame` are hooks; `sync` only
+// synchronizes an (otherwise empty) context. "Tensor core capable" reports
+// hardware capability only; no tensor-core work is dispatched. CUDA
+// `utilization` is advisory and has no effect on output. Deterministic CPU
+// work is unaffected; actual GPU compute in this build is provided separately
+// by `PcOpenClAccelerator`. Every path degrades to a plain "unavailable/false"
+// so the CPU path always remains.
 //
 // Dynamic driver loading:
 // Uses dlopen on Linux (libcuda.so.1 / libcuda.so) and LoadLibrary on Windows (nvcuda.dll)
@@ -32,8 +40,9 @@ public:
     static bool isAvailable();
     static bool isEnabled();
     static void setEnabled(bool enabled);
-    // CUDA acceleration is always enabled when an NVIDIA GPU is present,
-    // independent of the Focus On mode. Call this at startup to ensure it.
+    // Requests CUDA-always-on when an NVIDIA GPU is present (independent of
+    // the Focus On mode); setEnabled(false) can still turn it off. Call at
+    // startup. isEnabled() requires available + always + enabled.
     static bool isCudaAlwaysEnabled();
     static void ensureCudaEnabled();
 
@@ -41,16 +50,20 @@ public:
     static bool initialize();
     static void shutdown();
 
-    // Tensor cores (RTX / Turing compute 7.5 and newer).
+    // Tensor-core capable hardware (RTX / Turing compute 7.5 and newer).
+    // Hardware capability only; no tensor-core CUDA work is dispatched.
     static bool supportsTensorCores();
     static void setUtilizeTensorCores(bool utilize);
     static bool isUtilizingTensorCores();
 
-    // CUDA core utilization: 0.0 = low, 0.5 = medium (default), 1.0 = maximum.
+    // CUDA core utilization knob: 0.0 = low, 0.5 = medium (default), 1.0 = max.
+    // Advisory only in this build (no CUDA compute is dispatched); kept
+    // separate from any other accelerator's budget. No effect on output.
     static void setCudaUtilization(float_t utilization);
     static float_t getCudaUtilization();
 
-    // Hardware Info
+    // Hardware Info. Core count is an estimate (SM count * arch table),
+    // not driver-queried truth. Total VRAM uses cuDeviceTotalMem_v2.
     static const char *getDeviceName();
     static int getComputeCapabilityMajor();
     static int getComputeCapabilityMinor();
@@ -66,7 +79,9 @@ public:
     static void *allocateUnifiedMemory(std::size_t bytes);
     static bool freeUnifiedMemory(void *memory);
 
-    // Frame synchronization & parallel work hooks
+    // Frame hooks. No async CUDA work exists to synchronize in this build;
+    // sync() performs a full-context cuCtxSynchronize on the calling thread
+    // (context made current first). endFrame() is a no-op.
     static void beginFrame();
     static void endFrame();
     static void sync();

@@ -2,6 +2,8 @@
 
 #if PLATFORM_PC
 
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 #include "platform/Log.h"
 
@@ -24,6 +26,18 @@
 #define CUDA_CLOSE_LIB(handle) do {} while (0)
 #endif
 
+// CUDA driver API on 32-bit Windows is __stdcall (this mirrors
+// PcOpenClAccelerator's calling-convention handling for OpenCL).
+#if defined(_WIN32)
+#  if defined(_M_IX86) || defined(__i386__)
+#    define CUDA_API_CALL __stdcall
+#  else
+#    define CUDA_API_CALL
+#  endif
+#else
+#  define CUDA_API_CALL
+#endif
+
 namespace
 {
     using CUresult = int;
@@ -40,21 +54,23 @@ namespace
     constexpr int CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR = 75;
     constexpr int CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR = 76;
 
-    using PFN_cuInit = CUresult (*)(unsigned int);
-    using PFN_cuDriverGetVersion = CUresult (*)(int *);
-    using PFN_cuDeviceGetCount = CUresult (*)(int *);
-    using PFN_cuDeviceGet = CUresult (*)(CUdevice *, int);
-    using PFN_cuDeviceGetName = CUresult (*)(char *, int, CUdevice);
-    using PFN_cuDeviceTotalMemV2 = CUresult (*)(std::size_t *, CUdevice);
-    using PFN_cuDeviceTotalMemLegacy = CUresult (*)(unsigned int *, CUdevice);
-    using PFN_cuDeviceGetAttribute = CUresult (*)(int *, int, CUdevice);
-    using PFN_cuCtxCreate = CUresult (*)(CUcontext *, unsigned int, CUdevice);
-    using PFN_cuCtxDestroy = CUresult (*)(CUcontext);
-    using PFN_cuMemGetInfoV2 = CUresult (*)(std::size_t *, std::size_t *);
-    using PFN_cuMemGetInfoLegacy = CUresult (*)(unsigned int *, unsigned int *);
-    using PFN_cuCtxSynchronize = CUresult (*)();
-    using PFN_cuMemAllocManaged = CUresult (*)(CUdeviceptr *, std::size_t, unsigned int);
-    using PFN_cuMemFree = CUresult (*)(CUdeviceptr);
+    using PFN_cuInit = CUresult (CUDA_API_CALL *)(unsigned int);
+    using PFN_cuDriverGetVersion = CUresult (CUDA_API_CALL *)(int *);
+    using PFN_cuDeviceGetCount = CUresult (CUDA_API_CALL *)(int *);
+    using PFN_cuDeviceGet = CUresult (CUDA_API_CALL *)(CUdevice *, int);
+    using PFN_cuDeviceGetName = CUresult (CUDA_API_CALL *)(char *, int, CUdevice);
+    using PFN_cuDeviceTotalMemV2 = CUresult (CUDA_API_CALL *)(std::size_t *, CUdevice);
+    using PFN_cuDeviceTotalMemLegacy = CUresult (CUDA_API_CALL *)(unsigned int *, CUdevice);
+    using PFN_cuDeviceGetAttribute = CUresult (CUDA_API_CALL *)(int *, int, CUdevice);
+    using PFN_cuCtxCreate = CUresult (CUDA_API_CALL *)(CUcontext *, unsigned int, CUdevice);
+    using PFN_cuCtxDestroy = CUresult (CUDA_API_CALL *)(CUcontext);
+    using PFN_cuCtxSetCurrent = CUresult (CUDA_API_CALL *)(CUcontext);
+    using PFN_cuCtxGetCurrent = CUresult (CUDA_API_CALL *)(CUcontext *);
+    using PFN_cuMemGetInfoV2 = CUresult (CUDA_API_CALL *)(std::size_t *, std::size_t *);
+    using PFN_cuMemGetInfoLegacy = CUresult (CUDA_API_CALL *)(unsigned int *, unsigned int *);
+    using PFN_cuCtxSynchronize = CUresult (CUDA_API_CALL *)();
+    using PFN_cuMemAllocManaged = CUresult (CUDA_API_CALL *)(CUdeviceptr *, std::size_t, unsigned int);
+    using PFN_cuMemFree = CUresult (CUDA_API_CALL *)(CUdeviceptr);
 
     struct CudaDriverApi
     {
@@ -68,6 +84,8 @@ namespace
         PFN_cuDeviceGetAttribute cuDeviceGetAttribute = nullptr;
         PFN_cuCtxCreate cuCtxCreate = nullptr;
         PFN_cuCtxDestroy cuCtxDestroy = nullptr;
+        PFN_cuCtxSetCurrent cuCtxSetCurrent = nullptr;
+        PFN_cuCtxGetCurrent cuCtxGetCurrent = nullptr;
         PFN_cuMemGetInfoV2 cuMemGetInfoV2 = nullptr;
         PFN_cuMemGetInfoLegacy cuMemGetInfoLegacy = nullptr;
         PFN_cuCtxSynchronize cuCtxSynchronize = nullptr;
@@ -75,30 +93,37 @@ namespace
         PFN_cuMemFree cuMemFree = nullptr;
     };
 
-    static CUDA_LIB_HANDLE s_cudaLib = nullptr;
-    static CudaDriverApi s_api;
-    static bool s_checked = false;
-    static bool s_available = false;
-    static bool s_enabled = false;
-    static bool s_initialized = false;
-    static CUcontext s_context = nullptr;
+    CUDA_LIB_HANDLE s_cudaLib = nullptr;
+    CudaDriverApi s_api;
+    std::atomic<bool> s_checked{false};
+    std::atomic<bool> s_available{false};
+    std::atomic<bool> s_enabled{false};
+    std::atomic<bool> s_initialized{false};
+    // Holds the thread affinity note for callers; context is shared.
+    CUcontext s_context = nullptr;
+    std::atomic<CUdevice> s_device{0};
 
-    static char s_deviceName[256] = "Unknown NVIDIA GPU";
-    static int s_computeMajor = 0;
-    static int s_computeMinor = 0;
-    static int s_multiProcessorCount = 0;
-    static std::size_t s_totalMem = 0;
-    static int s_driverVersion = 0;
+    char s_deviceName[256] = "Unknown NVIDIA GPU";
+    std::atomic<int> s_computeMajor{0};
+    std::atomic<int> s_computeMinor{0};
+    std::atomic<int> s_multiProcessorCount{0};
+    std::atomic<std::size_t> s_totalMem{0};
+    std::atomic<int> s_driverVersion{0};
     // CUDA is always enabled when an NVIDIA GPU is present.
-    static bool s_cudaAlwaysEnabled = true;
-    // Tensor cores (RTX / Turing compute 7.5 and newer).
-    static bool s_utilizeTensorCores = false;
+    std::atomic<bool> s_cudaAlwaysEnabled{true};
+    // Tensor cores (RTX / Turing compute 7.5 and newer). NOTE: no
+    // tensor-core CUDA kernel exists in this build; the flag only reports
+    // hardware capability, it does not route any work.
+    std::atomic<bool> s_utilizeTensorCores{false};
     // CUDA core utilization: 0.0 = low, 0.5 = medium (default), 1.0 = maximum.
-    static float_t s_cudaUtilization = 0.5f;
+    // Currently advisory only: there is no CUDA compute stream to throttle;
+    // kept separate from any other accelerator's budget.
+    std::atomic<float_t> s_cudaUtilization{0.5f};
 
-    static int calculateCudaCoresPerSM(int major, int minor)
+    int calculateCudaCoresPerSM(int major, int minor)
     {
-        // CUDA Cores per Streaming Multiprocessor by GPU architecture
+        // CUDA Cores per Streaming Multiprocessor by GPU architecture.
+        // ESTIMATE ONLY: not queried from the driver.
         switch (major)
         {
             case 2: // Fermi
@@ -115,12 +140,27 @@ namespace
                 return (minor == 0) ? 64 : 128;
             case 9: // Hopper (9.0)
                 return 128;
-            default: // Blackwell (10.x) and newer
+            default: // Blackwell (10.x/12.x) and newer
                 return (major >= 10) ? 128 : 64;
         }
     }
 
-    static bool loadDriverApi()
+    template <typename T>
+    T loadProc(CUDA_LIB_HANDLE lib, const char *name)
+    {
+        return reinterpret_cast<T>(CUDA_GET_PROC(lib, name));
+    }
+
+    // Bind the shared context to the calling thread. CUDA requires a current
+    // context per thread; every context-needing entry point calls this first.
+    bool makeCurrent()
+    {
+        if (s_context == nullptr || !s_api.cuCtxSetCurrent)
+            return false;
+        return s_api.cuCtxSetCurrent(s_context) == CUDA_SUCCESS;
+    }
+
+    bool loadDriverApi()
     {
         if (s_cudaLib != nullptr)
             return true;
@@ -136,28 +176,35 @@ namespace
         if (!s_cudaLib)
             return false;
 
-        s_api.cuInit = reinterpret_cast<PFN_cuInit>(CUDA_GET_PROC(s_cudaLib, "cuInit"));
-        s_api.cuDriverGetVersion = reinterpret_cast<PFN_cuDriverGetVersion>(CUDA_GET_PROC(s_cudaLib, "cuDriverGetVersion"));
-        s_api.cuDeviceGetCount = reinterpret_cast<PFN_cuDeviceGetCount>(CUDA_GET_PROC(s_cudaLib, "cuDeviceGetCount"));
-        s_api.cuDeviceGet = reinterpret_cast<PFN_cuDeviceGet>(CUDA_GET_PROC(s_cudaLib, "cuDeviceGet"));
-        s_api.cuDeviceGetName = reinterpret_cast<PFN_cuDeviceGetName>(CUDA_GET_PROC(s_cudaLib, "cuDeviceGetName"));
-        s_api.cuDeviceTotalMemV2 = reinterpret_cast<PFN_cuDeviceTotalMemV2>(CUDA_GET_PROC(s_cudaLib, "cuDeviceTotalMem_v2"));
-        s_api.cuDeviceTotalMemLegacy = reinterpret_cast<PFN_cuDeviceTotalMemLegacy>(CUDA_GET_PROC(s_cudaLib, "cuDeviceTotalMem"));
-        s_api.cuDeviceGetAttribute = reinterpret_cast<PFN_cuDeviceGetAttribute>(CUDA_GET_PROC(s_cudaLib, "cuDeviceGetAttribute"));
-        s_api.cuCtxCreate = reinterpret_cast<PFN_cuCtxCreate>(CUDA_GET_PROC(s_cudaLib, "cuCtxCreate_v2"));
-        if (!s_api.cuCtxCreate)
-            s_api.cuCtxCreate = reinterpret_cast<PFN_cuCtxCreate>(CUDA_GET_PROC(s_cudaLib, "cuCtxCreate"));
-        s_api.cuCtxDestroy = reinterpret_cast<PFN_cuCtxDestroy>(CUDA_GET_PROC(s_cudaLib, "cuCtxDestroy_v2"));
-        if (!s_api.cuCtxDestroy)
-            s_api.cuCtxDestroy = reinterpret_cast<PFN_cuCtxDestroy>(CUDA_GET_PROC(s_cudaLib, "cuCtxDestroy"));
-        s_api.cuMemGetInfoV2 = reinterpret_cast<PFN_cuMemGetInfoV2>(CUDA_GET_PROC(s_cudaLib, "cuMemGetInfo_v2"));
-        s_api.cuMemGetInfoLegacy = reinterpret_cast<PFN_cuMemGetInfoLegacy>(CUDA_GET_PROC(s_cudaLib, "cuMemGetInfo"));
-        s_api.cuCtxSynchronize = reinterpret_cast<PFN_cuCtxSynchronize>(CUDA_GET_PROC(s_cudaLib, "cuCtxSynchronize"));
+        // Reset so a partial populate can never leave dangling pointers.
+        s_api = CudaDriverApi{};
 
-        if (!s_api.cuInit || !s_api.cuDeviceGetCount || !s_api.cuDeviceGet)
+        s_api.cuInit = loadProc<PFN_cuInit>(s_cudaLib, "cuInit");
+        s_api.cuDriverGetVersion = loadProc<PFN_cuDriverGetVersion>(s_cudaLib, "cuDriverGetVersion");
+        s_api.cuDeviceGetCount = loadProc<PFN_cuDeviceGetCount>(s_cudaLib, "cuDeviceGetCount");
+        s_api.cuDeviceGet = loadProc<PFN_cuDeviceGet>(s_cudaLib, "cuDeviceGet");
+        s_api.cuDeviceGetName = loadProc<PFN_cuDeviceGetName>(s_cudaLib, "cuDeviceGetName");
+        s_api.cuDeviceTotalMemV2 = loadProc<PFN_cuDeviceTotalMemV2>(s_cudaLib, "cuDeviceTotalMem_v2");
+        s_api.cuDeviceTotalMemLegacy = loadProc<PFN_cuDeviceTotalMemLegacy>(s_cudaLib, "cuDeviceTotalMem");
+        s_api.cuDeviceGetAttribute = loadProc<PFN_cuDeviceGetAttribute>(s_cudaLib, "cuDeviceGetAttribute");
+        s_api.cuCtxCreate = loadProc<PFN_cuCtxCreate>(s_cudaLib, "cuCtxCreate_v2");
+        if (!s_api.cuCtxCreate)
+            s_api.cuCtxCreate = loadProc<PFN_cuCtxCreate>(s_cudaLib, "cuCtxCreate");
+        s_api.cuCtxDestroy = loadProc<PFN_cuCtxDestroy>(s_cudaLib, "cuCtxDestroy_v2");
+        if (!s_api.cuCtxDestroy)
+            s_api.cuCtxDestroy = loadProc<PFN_cuCtxDestroy>(s_cudaLib, "cuCtxDestroy");
+        s_api.cuCtxSetCurrent = loadProc<PFN_cuCtxSetCurrent>(s_cudaLib, "cuCtxSetCurrent");
+        s_api.cuCtxGetCurrent = loadProc<PFN_cuCtxGetCurrent>(s_cudaLib, "cuCtxGetCurrent");
+        s_api.cuMemGetInfoV2 = loadProc<PFN_cuMemGetInfoV2>(s_cudaLib, "cuMemGetInfo_v2");
+        s_api.cuMemGetInfoLegacy = loadProc<PFN_cuMemGetInfoLegacy>(s_cudaLib, "cuMemGetInfo");
+        s_api.cuCtxSynchronize = loadProc<PFN_cuCtxSynchronize>(s_cudaLib, "cuCtxSynchronize");
+
+        // Required for anything beyond plain detection.
+        if (!s_api.cuInit || !s_api.cuDeviceGetCount || !s_api.cuDeviceGet || !s_api.cuCtxSetCurrent)
         {
             CUDA_CLOSE_LIB(s_cudaLib);
             s_cudaLib = nullptr;
+            s_api = CudaDriverApi{};
             return false;
         }
 
@@ -165,6 +212,7 @@ namespace
         {
             CUDA_CLOSE_LIB(s_cudaLib);
             s_cudaLib = nullptr;
+            s_api = CudaDriverApi{};
             return false;
         }
 
@@ -173,6 +221,7 @@ namespace
         {
             CUDA_CLOSE_LIB(s_cudaLib);
             s_cudaLib = nullptr;
+            s_api = CudaDriverApi{};
             return false;
         }
 
@@ -181,43 +230,68 @@ namespace
         {
             CUDA_CLOSE_LIB(s_cudaLib);
             s_cudaLib = nullptr;
+            s_api = CudaDriverApi{};
             return false;
         }
+        s_device.store(device);
 
+        // Hardware info. Best-effort; missing attributes simply stay zero.
         if (s_api.cuDeviceGetName)
-            s_api.cuDeviceGetName(s_deviceName, sizeof(s_deviceName) - 1, device);
-
-        if (s_api.cuDeviceGetAttribute)
         {
-            s_api.cuDeviceGetAttribute(&s_computeMajor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, device);
-            s_api.cuDeviceGetAttribute(&s_computeMinor, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, device);
-            s_api.cuDeviceGetAttribute(&s_multiProcessorCount, CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, device);
+            s_deviceName[0] = '\0';
+            s_deviceName[sizeof(s_deviceName) - 1] = '\0';
+            if (s_api.cuDeviceGetName(s_deviceName, (int)sizeof(s_deviceName) - 1, device) != CUDA_SUCCESS)
+                s_deviceName[0] = '\0';
+            s_deviceName[sizeof(s_deviceName) - 1] = '\0'; // never rely on driver NUL padding
+            if (s_deviceName[0] == '\0')
+                std::snprintf(s_deviceName, sizeof(s_deviceName), "Unknown NVIDIA GPU");
         }
 
-        // RTX cards (Turing, compute 7.5) and newer feature Tensor cores; use them automatically.
-        s_utilizeTensorCores = (s_computeMajor > 7 || (s_computeMajor == 7 && s_computeMinor >= 5));
+        int major = 0, minor = 0, smCount = 0;
+        if (s_api.cuDeviceGetAttribute)
+        {
+            int value = 0;
+            if (s_api.cuDeviceGetAttribute(&value, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR, device) == CUDA_SUCCESS)
+                major = value;
+            if (s_api.cuDeviceGetAttribute(&value, CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR, device) == CUDA_SUCCESS)
+                minor = value;
+            if (s_api.cuDeviceGetAttribute(&value, CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT, device) == CUDA_SUCCESS)
+                smCount = value;
+            // CU_DEVICE_ATTRIBUTE_MAX_THREADS_PER_BLOCK intentionally not read.
+        }
+        s_computeMajor.store(major);
+        s_computeMinor.store(minor);
+        s_multiProcessorCount.store(smCount);
 
-        if (s_api.cuDriverGetVersion)
-            s_api.cuDriverGetVersion(&s_driverVersion);
+        // Tensor-core capable hardware (Turing 7.5+); no tensor kernel is dispatched.
+        s_utilizeTensorCores.store(major > 7 || (major == 7 && minor >= 5));
 
+        int driverVersion = 0;
+        if (s_api.cuDriverGetVersion && s_api.cuDriverGetVersion(&driverVersion) == CUDA_SUCCESS)
+            s_driverVersion.store(driverVersion);
+
+        std::size_t totalMem = 0;
         if (s_api.cuDeviceTotalMemV2)
-            s_api.cuDeviceTotalMemV2(&s_totalMem, device);
+        {
+            std::size_t total = 0;
+            if (s_api.cuDeviceTotalMemV2(&total, device) == CUDA_SUCCESS)
+                totalMem = total;
+        }
         else if (s_api.cuDeviceTotalMemLegacy)
         {
             unsigned int legacyTotal = 0;
             if (s_api.cuDeviceTotalMemLegacy(&legacyTotal, device) == CUDA_SUCCESS)
-                s_totalMem = legacyTotal;
+                totalMem = legacyTotal; // legacy 32-bit query; VRAM truncated at 4 GB on old drivers
         }
+        s_totalMem.store(totalMem);
 
-        if (s_driverVersion >= CUDA_VERSION_6_0)
+        // CUDA 6+ managed allocations.
+        if (s_driverVersion.load() >= CUDA_VERSION_6_0)
         {
-            s_api.cuMemAllocManaged = reinterpret_cast<PFN_cuMemAllocManaged>(
-                CUDA_GET_PROC(s_cudaLib, "cuMemAllocManaged"));
-            s_api.cuMemFree = reinterpret_cast<PFN_cuMemFree>(
-                CUDA_GET_PROC(s_cudaLib, "cuMemFree_v2"));
+            s_api.cuMemAllocManaged = loadProc<PFN_cuMemAllocManaged>(s_cudaLib, "cuMemAllocManaged");
+            s_api.cuMemFree = loadProc<PFN_cuMemFree>(s_cudaLib, "cuMemFree_v2");
             if (!s_api.cuMemFree)
-                s_api.cuMemFree = reinterpret_cast<PFN_cuMemFree>(
-                    CUDA_GET_PROC(s_cudaLib, "cuMemFree"));
+                s_api.cuMemFree = loadProc<PFN_cuMemFree>(s_cudaLib, "cuMemFree");
         }
 
         return true;
@@ -227,7 +301,7 @@ namespace
 bool PcCudaAccelerator::isSupported()
 {
 #if defined(__linux__) || defined(_WIN32)
-    return true;
+    return true; // a supported build platform; says nothing about hardware
 #else
     return false;
 #endif
@@ -235,44 +309,47 @@ bool PcCudaAccelerator::isSupported()
 
 bool PcCudaAccelerator::isAvailable()
 {
-    if (!s_checked)
+    bool expected = false;
+    if (s_checked.compare_exchange_strong(expected, true))
     {
-        s_checked = true;
-        s_available = loadDriverApi();
-        if (s_available)
+        s_available.store(loadDriverApi());
+        if (s_available.load())
         {
             const int cores = getEstimatedCudaCores();
             MC_LOG_INFO("cuda", "PcCudaAccelerator: NVIDIA GPU detected: %s (Compute %d.%d, %d SMs, ~%d CUDA cores, %zu MB VRAM)\n",
-                        s_deviceName, s_computeMajor, s_computeMinor, s_multiProcessorCount, cores, s_totalMem / (1024 * 1024));
+                        s_deviceName, s_computeMajor.load(), s_computeMinor.load(), s_multiProcessorCount.load(),
+                        cores, s_totalMem.load() / (1024 * 1024));
         }
         else
         {
             MC_LOG_INFO("cuda", "PcCudaAccelerator: CUDA driver not detected; GPU+CUDA acceleration disabled\n");
         }
     }
-    return s_available;
+    return s_available.load();
 }
 
 bool PcCudaAccelerator::isEnabled()
 {
-    return s_cudaAlwaysEnabled && s_available;
+    // Honor setEnabled(); always-enabled applies while available AND a real
+    // CUDA context was successfully created (not just a detected driver).
+    return s_enabled.load() && s_cudaAlwaysEnabled.load() && s_available.load() && s_initialized.load();
 }
 
 bool PcCudaAccelerator::isCudaAlwaysEnabled()
 {
-    return s_cudaAlwaysEnabled;
+    return s_cudaAlwaysEnabled.load();
 }
 
 void PcCudaAccelerator::ensureCudaEnabled()
 {
-    s_cudaAlwaysEnabled = true;
+    s_cudaAlwaysEnabled.store(true);
     setEnabled(true);
     initialize();
 }
 
 void PcCudaAccelerator::setEnabled(bool enabled)
 {
-    s_enabled = enabled;
+    s_enabled.store(enabled);
 }
 
 bool PcCudaAccelerator::initialize()
@@ -280,32 +357,59 @@ bool PcCudaAccelerator::initialize()
     if (!isAvailable())
         return false;
 
-    if (s_initialized)
+    if (s_initialized.load())
         return true;
 
-    if (s_api.cuCtxCreate)
+    // Honest success: only claim initialized if a real context exists and is
+    // current on this thread.
+    if (!s_api.cuCtxCreate)
+        return false;
+
+    CUcontext context = nullptr;
+    const CUresult res = s_api.cuCtxCreate(&context, 0, s_device.load());
+    if (res != CUDA_SUCCESS || context == nullptr)
     {
-        CUdevice device = 0;
-        s_api.cuDeviceGet(&device, 0);
-        const CUresult res = s_api.cuCtxCreate(&s_context, 0, device);
-        if (res == CUDA_SUCCESS)
+        MC_LOG_WARN("cuda", "PcCudaAccelerator: cuCtxCreate failed (%d); CUDA stays unavailable\n", (int)res);
+        return false;
+    }
+    s_context = context;
+
+    if (!makeCurrent())
+    {
+        MC_LOG_WARN("cuda", "PcCudaAccelerator: cuCtxSetCurrent failed; CUDA stays unavailable\n");
+        s_api.cuCtxDestroy(s_context);
+        s_context = nullptr;
+        return false;
+    }
+
+    // Belt-and-braces: confirm a context is actually current where supported.
+    if (s_api.cuCtxGetCurrent)
+    {
+        CUcontext current = nullptr;
+        if (s_api.cuCtxGetCurrent(&current) != CUDA_SUCCESS || current == nullptr)
         {
-            s_initialized = true;
-            MC_LOG_INFO("cuda", "PcCudaAccelerator: CUDA context successfully initialized for %s\n", s_deviceName);
-            if (s_utilizeTensorCores)
-                MC_LOG_INFO("cuda", "PcCudaAccelerator: Tensor cores enabled on %s (Compute %d.%d)\n",
-                            s_deviceName, s_computeMajor, s_computeMinor);
-            return true;
+            MC_LOG_WARN("cuda", "PcCudaAccelerator: no current CUDA context; CUDA stays unavailable\n");
+            s_api.cuCtxDestroy(s_context);
+            s_context = nullptr;
+            return false;
         }
     }
 
-    // Even if explicit cuCtxCreate is not invoked, driver-level cuInit is active
-    s_initialized = true;
+    s_initialized.store(true);
+    MC_LOG_INFO("cuda", "PcCudaAccelerator: CUDA context successfully initialized for %s\n", s_deviceName);
+    // Tensor-core capable hardware only; no tensor-core kernel is dispatched.
+    if (s_utilizeTensorCores.load())
+        MC_LOG_INFO("cuda", "PcCudaAccelerator: tensor-core capable GPU %s (Compute %d.%d)\n",
+                    s_deviceName, s_computeMajor.load(), s_computeMinor.load());
     return true;
 }
 
 void PcCudaAccelerator::shutdown()
 {
+    if (s_context && s_api.cuCtxSetCurrent)
+        s_api.cuCtxSetCurrent(s_context);
+    if (s_context && s_api.cuCtxSynchronize)
+        s_api.cuCtxSynchronize();
     if (s_context && s_api.cuCtxDestroy)
     {
         s_api.cuCtxDestroy(s_context);
@@ -318,20 +422,23 @@ void PcCudaAccelerator::shutdown()
         s_cudaLib = nullptr;
     }
 
-    s_initialized = false;
-    s_available = false;
-    s_checked = false;
-    s_enabled = false;
-    s_cudaAlwaysEnabled = true;
-    s_driverVersion = 0;
-    s_totalMem = 0;
-    s_computeMajor = 0;
-    s_computeMinor = 0;
-    s_multiProcessorCount = 0;
-    s_utilizeTensorCores = false;
-    s_cudaUtilization = 0.5f;
+    s_api = CudaDriverApi{}; // clear dangling function pointers after dlclose
+
+    s_initialized.store(false);
+    s_available.store(false);
+    s_checked.store(false);
+    s_enabled.store(false);
+    s_cudaAlwaysEnabled.store(true);
+    s_device.store(0);
+    s_driverVersion.store(0);
+    s_totalMem.store(0);
+    s_computeMajor.store(0);
+    s_computeMinor.store(0);
+    s_multiProcessorCount.store(0);
+    s_utilizeTensorCores.store(false);
+    s_cudaUtilization.store(0.5f);
     std::memset(s_deviceName, 0, sizeof(s_deviceName));
-    std::strncpy(s_deviceName, "Unknown NVIDIA GPU", sizeof(s_deviceName) - 1);
+    std::snprintf(s_deviceName, sizeof(s_deviceName), "Unknown NVIDIA GPU");
 }
 
 const char *PcCudaAccelerator::getDeviceName()
@@ -341,71 +448,79 @@ const char *PcCudaAccelerator::getDeviceName()
 
 int PcCudaAccelerator::getComputeCapabilityMajor()
 {
-    return s_computeMajor;
+    return s_computeMajor.load();
 }
 
 int PcCudaAccelerator::getComputeCapabilityMinor()
 {
-    return s_computeMinor;
+    return s_computeMinor.load();
 }
 
 int PcCudaAccelerator::getMultiprocessorCount()
 {
-    return s_multiProcessorCount;
+    return s_multiProcessorCount.load();
 }
 
 int PcCudaAccelerator::getEstimatedCudaCores()
 {
-    const int perSM = calculateCudaCoresPerSM(s_computeMajor, s_computeMinor);
-    return s_multiProcessorCount * perSM;
+    // Estimate from SM count * architecture table; not driver-queried truth.
+    const int perSM = calculateCudaCoresPerSM(s_computeMajor.load(), s_computeMinor.load());
+    return s_multiProcessorCount.load() * perSM;
 }
 
 bool PcCudaAccelerator::supportsTensorCores()
 {
-    // Tensor cores are present on RTX / Turing (compute 7.5) and newer GPUs.
-    return s_available && s_utilizeTensorCores;
+    // Hardware capability only; no tensor-core CUDA work is dispatched.
+    return s_available.load() && s_utilizeTensorCores.load();
 }
 
 void PcCudaAccelerator::setUtilizeTensorCores(bool utilize)
 {
-    s_utilizeTensorCores = utilize && supportsTensorCores();
+    s_utilizeTensorCores.store(utilize && supportsTensorCores());
 }
 
 bool PcCudaAccelerator::isUtilizingTensorCores()
 {
-    return s_utilizeTensorCores;
+    return s_utilizeTensorCores.load();
 }
 
 void PcCudaAccelerator::setCudaUtilization(float_t utilization)
 {
     if (utilization < 0.0f) utilization = 0.0f;
     if (utilization > 1.0f) utilization = 1.0f;
-    s_cudaUtilization = utilization;
+    s_cudaUtilization.store(utilization);
+    // NOTE: advisory only. There is no CUDA compute stream to throttle and
+    // no kernel is dispatched, so this has no effect on output. Kept separate
+    // from any other accelerator's budget.
 }
 
 float_t PcCudaAccelerator::getCudaUtilization()
 {
-    return s_cudaUtilization;
+    return s_cudaUtilization.load();
 }
 
 int PcCudaAccelerator::getDriverVersion()
 {
-    return s_driverVersion;
+    return s_driverVersion.load();
 }
 
 bool PcCudaAccelerator::supportsUnifiedMemory()
 {
-    return s_available && s_driverVersion >= CUDA_VERSION_6_0 &&
+    return s_available.load() && s_driverVersion.load() >= CUDA_VERSION_6_0 &&
         s_api.cuMemAllocManaged != nullptr && s_api.cuMemFree != nullptr;
 }
 
 std::size_t PcCudaAccelerator::getTotalMemoryBytes()
 {
-    return s_totalMem;
+    return s_totalMem.load();
 }
 
 std::size_t PcCudaAccelerator::getFreeMemoryBytes()
 {
+    if (!s_initialized.load())
+        return 0;
+    if (!makeCurrent())
+        return 0;
     if (s_api.cuMemGetInfoV2)
     {
         std::size_t freeMem = 0, totalMem = 0;
@@ -423,7 +538,9 @@ std::size_t PcCudaAccelerator::getFreeMemoryBytes()
 
 void *PcCudaAccelerator::allocateUnifiedMemory(std::size_t bytes)
 {
-    if (!s_initialized || !supportsUnifiedMemory() || bytes == 0)
+    if (!s_initialized.load() || !supportsUnifiedMemory() || bytes == 0)
+        return nullptr;
+    if (!makeCurrent())
         return nullptr;
 
     CUdeviceptr allocation = 0;
@@ -436,35 +553,38 @@ bool PcCudaAccelerator::freeUnifiedMemory(void *memory)
 {
     if (memory == nullptr || !supportsUnifiedMemory())
         return false;
+    if (!makeCurrent())
+        return false;
     const CUdeviceptr allocation = static_cast<CUdeviceptr>(reinterpret_cast<std::uintptr_t>(memory));
     return s_api.cuMemFree(allocation) == CUDA_SUCCESS;
 }
 
 void PcCudaAccelerator::beginFrame()
 {
-    // Hook called at beginning of PC frame for CUDA stream dispatch.
-    // CUDA is always enabled; the utilization knob (low/medium/maximum) scales
-    // how much concurrent async compute work is dispatched each frame.
-    if (!s_available || !s_cudaAlwaysEnabled || !s_enabled)
+    // Hook called at beginning of PC frame for CUDA dispatch.
+    // No CUDA work is submitted in this build; the utilization knob is
+    // advisory. Full context sync is NOT done per frame.
+    if (!s_available.load() || !s_cudaAlwaysEnabled.load() || !s_enabled.load() || !s_initialized.load())
         return;
 
-    const int smCount = s_multiProcessorCount > 0 ? s_multiProcessorCount : 1;
-    const int_t concurrentBatches = (int_t)(smCount * s_cudaUtilization);
+    const int smCount = s_multiProcessorCount.load() > 0 ? s_multiProcessorCount.load() : 1;
+    const int_t concurrentBatches = (int_t)(smCount * s_cudaUtilization.load());
 
-    MC_LOG_DEBUG("cuda", "PcCudaAccelerator: beginFrame utilization=%.0f%% concurrentBatches=%d tensorCores=%d\n",
-                 s_cudaUtilization * 100.0f, (int)concurrentBatches, s_utilizeTensorCores ? 1 : 0);
+    MC_LOG_DEBUG("cuda", "PcCudaAccelerator: beginFrame utilization=%.0f%% concurrentBatches=%d tensorCapable=%d\n",
+                 s_cudaUtilization.load() * 100.0f, (int)concurrentBatches, s_utilizeTensorCores.load() ? 1 : 0);
 }
 
 void PcCudaAccelerator::endFrame()
 {
-    // Hook called at end of PC frame to synchronize concurrent pipelines
+    // Hook called at end of PC frame. No async CUDA work to synchronize.
 }
 
 void PcCudaAccelerator::sync()
 {
-    if (s_initialized && s_api.cuCtxSynchronize)
+    if (s_initialized.load() && s_api.cuCtxSynchronize && s_context != nullptr)
     {
-        s_api.cuCtxSynchronize();
+        if (makeCurrent())
+            s_api.cuCtxSynchronize(); // full-context synchronization
     }
 }
 
