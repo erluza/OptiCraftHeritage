@@ -115,7 +115,18 @@ bool ChunkProviderGenerate::advancePopulateTask()
 
         case PopulateStage::WaterLake:
             profilePhase = PlatformPopulatePhase::Lakes;
-#if PLATFORM_POPULATE_LAKES
+            // Runtime check (profile on PS2): lakes off must not consume
+            // the RNG rolls, exactly like the former compile-time skip,
+            // and both lake stages are skipped as one (see below).
+            // PLATFORM_POPULATE_LAKES is authoritative for limited worlds
+            // too (see ChunkProviderGenerate.cpp).
+            if (PLATFORM_POPULATE_LAKES <= 0)
+            {
+                task.stage = PopulateStage::Dungeons;
+                task.index = 0;
+                didWork = false;
+                break;
+            }
             if (!task.villageGenerated && random.nextInt(4) == 0)
             {
                 const int_t x = JavaArithmetic::intAdd(JavaArithmetic::intAdd(blockX, random.nextInt(16)), 8);
@@ -124,24 +135,11 @@ bool ChunkProviderGenerate::advancePopulateTask()
                 WorldGenLakes(Block::waterStill->blockID).generate(worldObj, random, x, y, z);
             }
             task.stage = PopulateStage::LavaLake;
-#else
-            // PLATFORM_POPULATE_LAKES is authoritative for limited worlds
-            // too. The MCPE profile that arrived from main rolled a 1-in-12
-            // water lake here even on the bounded consoles that compiled
-            // lakes out for budget -- an un-budgeted WorldGenLakes carve in
-            // the middle of streaming. Platforms that enable lakes take the
-            // #if branch above, Old worlds included; knob-0 platforms skip
-            // both rolls in every world, as they did before that merge.
-            // Both lake rolls are skipped as one stage; see PLATFORM_POPULATE_LAKES.
-            task.stage = PopulateStage::Dungeons;
-            task.index = 0;
-            didWork = false;
-#endif
             break;
 
         case PopulateStage::LavaLake:
             profilePhase = PlatformPopulatePhase::Lakes;
-            if (!task.villageGenerated && random.nextInt(8) == 0)
+            if (PLATFORM_POPULATE_LAKES > 0 && !task.villageGenerated && random.nextInt(8) == 0)
             {
                 const int_t x = JavaArithmetic::intAdd(JavaArithmetic::intAdd(blockX, random.nextInt(16)), 8);
                 const int_t y = random.nextInt(random.nextInt(120) + 8);

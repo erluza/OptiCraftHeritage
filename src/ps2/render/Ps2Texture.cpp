@@ -467,7 +467,9 @@ static bool ps2_texture_page_geometry(u32 psm, int* pageW, int* pageH) {
 // not a whole number of pages leaves TBW padding between page rows, which breaks
 // the contiguous-slab assumption the byte offset above depends on.
 static bool ps2_texture_supports_partial(const PS2Tex& te) {
-#if PS2_TEXTURE_PARTIAL_UPLOAD
+    // Runtime profile (default: compiled PS2_TEXTURE_PARTIAL_UPLOAD).
+    if (!Ps2TuningRuntime::profile().texturePartialUpload)
+        return false;
     int pageW = 0, pageH = 0;
     if (!ps2_texture_page_geometry(te.gs.PSM, &pageW, &pageH))
         return false;
@@ -476,10 +478,6 @@ static bool ps2_texture_supports_partial(const PS2Tex& te) {
     if ((te.gs.Width % (u32)pageW) != 0 || (te.gs.Height % (u32)pageH) != 0)
         return false;
     return (te.gs.Height / (u32)pageH) <= 32; // one bit per page row
-#else
-    (void)te;
-    return false;
-#endif
 }
 
 // gsKit_texture_send() memaligns a DMA-chain packet and never checks the
@@ -798,7 +796,6 @@ static u8 ps2_t8_remap_color(PS2Tex& te, u16 v) {
 }
 #endif
 
-#if PS2_TEXTURE_PARTIAL_UPLOAD
 // Sends texel rows [y0, y0 + rows) of `te` to GS VRAM. Both bounds are page-row
 // aligned, so the source rows are contiguous in the CPU copy and the destination
 // is a contiguous run of GS pages the base pointer can be aimed at directly.
@@ -835,7 +832,6 @@ static bool ps2_texture_send_band(PS2Tex& te, int y0, int rows) {
     ps2_upload_park_return();
     return true;
 }
-#endif // PS2_TEXTURE_PARTIAL_UPLOAD
 
 #if PS2_TEX_MIPS
 // Sends every level whose dirty bit is set, whole, followed by the CLUT. The
@@ -1044,7 +1040,6 @@ bool ps2_texture_upload_sub_rgba(unsigned int name, int level, int x, int y,
     // again. Mark the GS page rows this rectangle covers; the next draw that
     // binds the texture sends those, once.
     te.dirtyUpload = true;
-#if PS2_TEXTURE_PARTIAL_UPLOAD
     if (ps2_texture_supports_partial(te)) {
         int pageW = 0, pageH = 0;
         ps2_texture_page_geometry(te.gs.PSM, &pageW, &pageH);
@@ -1055,7 +1050,6 @@ bool ps2_texture_upload_sub_rgba(unsigned int name, int level, int x, int y,
     } else {
         te.dirtyPageRows = 0; // 0 while dirtyUpload is set means "all of it"
     }
-#endif
     return true;
 }
 
@@ -1079,7 +1073,6 @@ GSTEXTURE* ps2_texture_resolve(unsigned int name) {
 #endif
     if (te.dirtyUpload) {
         bool handledPartial = false;
-#if PS2_TEXTURE_PARTIAL_UPLOAD
         if (te.dirtyPageRows != 0 && ps2_texture_supports_partial(te)) {
             handledPartial = true;
             int pageW = 0, pageH = 0;
@@ -1105,7 +1098,6 @@ GSTEXTURE* ps2_texture_resolve(unsigned int name) {
             if (te.dirtyPageRows == 0)
                 te.dirtyUpload = false;
         }
-#endif
         if (te.dirtyUpload && !handledPartial) {
 #ifdef PS2_ENABLE_PSMT8
             te.gs.VramClut = te.normalVramClut;

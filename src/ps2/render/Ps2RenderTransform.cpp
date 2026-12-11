@@ -31,7 +31,7 @@ void ps2_transform_set_frustum_planes(float zNear, float zFar)
     s_depthMap.zFar = zFar;
     s_depthMap.scale = (float)PS2_GS_Z_MAX / (zFar - zNear);
 
-    float depthNear = zNear * PS2_DEPTH_NEAR_BOOST;
+    float depthNear = zNear * Ps2TuningRuntime::profile().depthNearBoost;
     if (!(depthNear < zFar))
         depthNear = zNear;
 

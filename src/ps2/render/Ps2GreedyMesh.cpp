@@ -678,7 +678,7 @@ static int_t greedyMeshFaceImpl(ChunkCache &cc, int face,
 	FaceKey mask[16 * 16];
 	bool used[16 * 16];
 	int_t emittedVertices = 0;
-	const int_t configuredMerge = PS2_GREEDY_MAX_MERGE;
+	const int_t configuredMerge = Ps2TuningRuntime::profile().greedyMaxMerge;
 	const int_t maxMerge = configuredMerge < 1 ? 1 :
 	                       (configuredMerge > 16 ? 16 : configuredMerge);
 	const int_t sectionX = x0 & ~15;

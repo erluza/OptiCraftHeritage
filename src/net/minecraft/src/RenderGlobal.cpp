@@ -1589,7 +1589,7 @@ int_t RenderGlobal::renderSortedRenderers(int_t i, int_t j, int_t k, double d)
 			ps2CullTerrainByFog = k == 1 && !Config::isClearWater() &&
 				!entityliving->isPotionActive(Potion::waterBreathing);
 #if PLATFORM_PS2
-			ps2TerrainCullDistance = PS2_UNDERWATER_TRANSLUCENT_CULL_DISTANCE;
+			ps2TerrainCullDistance = Ps2TuningRuntime::profile().underwaterCullDistance;
 #else
 			// Same 32-block dense-water fog cutoff as the PS2 -- the knob
 			// itself lives in Ps2MeshTuning.h, outside this target's includes.

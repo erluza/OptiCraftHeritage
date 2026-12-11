@@ -8,6 +8,17 @@
 static_assert(PLATFORM_CAVE_SOURCE_RADIUS >= 0 && PLATFORM_CAVE_SOURCE_RADIUS <= 8,
               "Map generator source radius must stay within the vanilla sweep");
 
+#if PLATFORM_PS2
+// Runtime profile radius (sanitized to 0..8). Generators are built when a
+// world is entered, so a change applies from the next world entry; chunks
+// already generated/saved are never rewritten.
+static int_t ps2CaveSourceRadius()
+{
+    const int_t radius = Ps2TuningRuntime::profile().caveSourceRadius;
+    return radius < 0 ? 0 : (radius > 8 ? 8 : radius);
+}
+#endif
+
 // A node's walk length is (range * 16 - 16) steps (MapGenCaves/MapGenRavine),
 // vanilla 112 blocks at range 8. With a reduced source radius the origins beyond
 // it are never seeded, so a node walking seven chunks from a three-chunk source
@@ -15,8 +26,13 @@ static_assert(PLATFORM_CAVE_SOURCE_RADIUS >= 0 && PLATFORM_CAVE_SOURCE_RADIUS <=
 // never reach. Tie the walk to the sweep, capped at the vanilla value so the
 // desktop profile (source radius 8) is unchanged.
 MapGenBase::MapGenBase()
+#if PLATFORM_PS2
+    : sourceRange(ps2CaveSourceRadius()),
+      range(ps2CaveSourceRadius() + 1 < 8 ? ps2CaveSourceRadius() + 1 : 8),
+#else
     : sourceRange(PLATFORM_CAVE_SOURCE_RADIUS),
       range(PLATFORM_CAVE_SOURCE_RADIUS + 1 < 8 ? PLATFORM_CAVE_SOURCE_RADIUS + 1 : 8),
+#endif
       worldObj(nullptr),
       worldChunkManagerOverride(nullptr),
       cachedSeedValid(false),

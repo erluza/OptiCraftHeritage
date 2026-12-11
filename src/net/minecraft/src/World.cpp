@@ -5239,10 +5239,9 @@ void World::updateBlocksAndPlayCaveSounds()
     // How many of them this tick. Full desktop visits all of them; low-CPU
     // profiles can take a rotating slice so the phase cost is spread out.
     size_t visitCount = totalChunks;
-#if PLATFORM_RANDOM_TICK_CHUNKS_PER_TICK > 0
-    if (totalChunks > (size_t)PLATFORM_RANDOM_TICK_CHUNKS_PER_TICK)
+    if (PLATFORM_RANDOM_TICK_CHUNKS_PER_TICK > 0 &&
+        totalChunks > (size_t)PLATFORM_RANDOM_TICK_CHUNKS_PER_TICK)
         visitCount = (size_t)PLATFORM_RANDOM_TICK_CHUNKS_PER_TICK;
-#endif
 
     static size_t s_tickCursor = 0;
     if (s_tickCursor >= totalChunks)
@@ -5377,7 +5376,8 @@ void World::updateBlocksAndPlayCaveSounds()
             }
         };
 
-#if PLATFORM_RANDOM_BLOCK_TICKS_PER_CHUNK > 0
+        if (PLATFORM_RANDOM_BLOCK_TICKS_PER_CHUNK > 0)
+        {
         ExtendedBlockStorage *tickableSections[Chunk::SECTION_COUNT];
         int_t tickableSectionCount = 0;
         for (int_t sectionIndex = 0; sectionIndex < Chunk::SECTION_COUNT; ++sectionIndex)
@@ -5398,7 +5398,9 @@ void World::updateBlocksAndPlayCaveSounds()
                 tickRandomBlock(tickableSections[(sectionStart + sectionOffset) % tickableSectionCount]);
             }
         }
-#else
+        }
+        else
+        {
         for (int_t sectionIndex = 0; sectionIndex < Chunk::SECTION_COUNT; ++sectionIndex)
         {
             ExtendedBlockStorage *section = storage[sectionIndex];
@@ -5415,7 +5417,7 @@ void World::updateBlocksAndPlayCaveSounds()
                 tickRandomBlock(section);
             }
         }
-#endif
+        }
 #if PLATFORM_RANDOM_TICK_PROFILE_INTERVAL > 0
         profTicksNs += System::nanoTime() - profMark;
 #endif

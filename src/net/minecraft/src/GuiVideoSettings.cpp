@@ -14,6 +14,10 @@
 #include "GuiQualitySettingsOF.h"
 #include "platform/Input.h"
 #include "pc/lwjgl/Keyboard.h"
+#if PLATFORM_PS2
+#include "legacy/GuiPs2TuningSettings.h"
+#include "legacy/LegacyOptionsScreen.h"
+#endif
 
 #include <algorithm>
 
@@ -33,6 +37,11 @@ const VideoCategory VIDEO_CATEGORIES[] = {
 	{"Performance", "Tune chunk updates, loading, and frame pacing."},
 	{"Other", "Debug, weather, time, and autosave options."},
 	{"Texture Packs", "Install and select texture packs."},
+#if PLATFORM_PS2
+	// PS2-only live tuning profile; its own section, deliberately not mixed
+	// with the render-distance slider (ViewDistancePolicy owns that ladder).
+	{"Tuning", "PS2 live performance knobs: budgets, mesh memory, generation, entities."},
+#endif
 };
 
 constexpr int_t CATEGORY_BUTTON_BASE = 100;
@@ -114,6 +123,9 @@ void GuiVideoSettings::openSelectedCategory()
 	case 4: mc->displayGuiScreen(new GuiPerformanceSettingsOF(this, guiGameSettings)); break;
 	case 5: mc->displayGuiScreen(new GuiOtherSettingsOF(this, guiGameSettings)); break;
 	case 6: mc->displayGuiScreen(new GuiTexturePacks(this)); break;
+#if PLATFORM_PS2
+	case 7: mc->displayGuiScreen(new GuiPs2TuningSettings(this, guiGameSettings)); break;
+#endif
 	default: break;
 	}
 }

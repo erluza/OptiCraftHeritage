@@ -3410,7 +3410,8 @@ bool Minecraft::isFancyGraphicsEnabled()
 
 bool Minecraft::isAmbientOcclusionEnabled()
 {
-#if PLATFORM_FORCE_FULLBRIGHT_TERRAIN || PLATFORM_ENABLE_GREEDY_MESH
+    // Runtime form (profile on PS2): greedy-off re-enables the AO option.
+    if (PLATFORM_FORCE_FULLBRIGHT_TERRAIN || PLATFORM_ENABLE_GREEDY_MESH)
     // Ambient occlusion cannot change a pixel on a profile that forces
     // fullbright terrain, so the honest answer here is "no" regardless of the
     // option.
@@ -3432,10 +3433,8 @@ bool Minecraft::isAmbientOcclusionEnabled()
     // It also unblocks merging. Greedy meshing keys faces on their shade, so AO's
     // per-corner values split faces that are in fact identically lit; with AO off
     // those faces merge (see PS2_ENABLE_GREEDY_MESH).
-    return false;
-#else
+        return false;
     return theMinecraft != nullptr && theMinecraft->gameSettings->ambientOcclusion;
-#endif
 }
 
 bool Minecraft::isDebugInfoEnabled()

@@ -1115,8 +1115,10 @@ void ChunkProviderGenerate::populate(IChunkProvider *ichunkprovider, int_t i, in
 		strongholdGenerator->generateStructuresInChunk(worldObj, rand, i, j);
 	}
 
-#if PLATFORM_POPULATE_LAKES
-	if (!villageGenerated && rand.nextInt(4) == 0)
+	// Runtime check (profile on PS2): lakes off must not consume the RNG
+	// rolls, exactly like the former compile-time skip, or every following
+	// populate draw would shift.
+	if (PLATFORM_POPULATE_LAKES > 0 && !villageGenerated && rand.nextInt(4) == 0)
 	{
 		const int_t x = JavaArithmetic::intAdd(JavaArithmetic::intAdd(blockX, rand.nextInt(16)), 8);
 		const int_t y = rand.nextInt(128);
@@ -1124,7 +1126,7 @@ void ChunkProviderGenerate::populate(IChunkProvider *ichunkprovider, int_t i, in
 		WorldGenLakes(Block::waterStill->blockID).generate(worldObj, rand, x, y, z);
 	}
 
-	if (!villageGenerated && rand.nextInt(8) == 0)
+	if (PLATFORM_POPULATE_LAKES > 0 && !villageGenerated && rand.nextInt(8) == 0)
 	{
 		const int_t x = JavaArithmetic::intAdd(JavaArithmetic::intAdd(blockX, rand.nextInt(16)), 8);
 		const int_t y = rand.nextInt(rand.nextInt(120) + 8);
@@ -1132,13 +1134,9 @@ void ChunkProviderGenerate::populate(IChunkProvider *ichunkprovider, int_t i, in
 		if (y < 63 || rand.nextInt(10) == 0)
 			WorldGenLakes(Block::lavaStill->blockID).generate(worldObj, rand, x, y, z);
 	}
-#else
 	// PLATFORM_POPULATE_LAKES stays authoritative for limited worlds too: the
 	// MCPE profile that arrived from main rolled a 1-in-12 water lake here
 	// even on the bounded consoles that compiled lakes out for budget.
-	// Knob-enabled platforms keep lakes (Old worlds included) through the
-	// #if branch above.
-#endif
 
 	for (int_t dungeon = 0; dungeon < PLATFORM_POPULATE_DUNGEONS; ++dungeon)
 	{

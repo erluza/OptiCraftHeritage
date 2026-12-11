@@ -234,6 +234,14 @@ if(TARGET Ps2FramePacingPolicyTests)
     target_compile_definitions(Ps2FramePacingPolicyTests PRIVATE PS2_PLATFORM=1 MC_LOG_LEVEL=0)
 endif()
 
+opticraft_add_optional_test(Ps2TuningProfileTests
+    tests/Ps2TuningProfileTests.cpp
+    src/ps2/tuning/Ps2TuningRuntime.cpp
+)
+if(TARGET Ps2TuningProfileTests)
+    target_compile_definitions(Ps2TuningProfileTests PRIVATE PS2_PLATFORM=1 MC_LOG_LEVEL=0)
+endif()
+
 # Keep third-party projects small: OptiCraft only needs their static libraries.
 set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "Build zlib examples" FORCE)
 

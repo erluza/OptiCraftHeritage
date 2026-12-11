@@ -777,17 +777,16 @@ void swapBuffers()
     MC_LOG_TRACE("frame", "[PS2] frame %ld: present active=%d ctx=%d first=%d\n",
                  s_frame, activeBeforeFlip, contextBeforeFlip, firstBeforeFlip);
 
-#if 1 // runtime pacing: Performance Mode can unlock the 30 FPS cap
+#if 1 // runtime pacing: profile Target FPS (Uncapped stop = every field)
     // Frame pacing uses the EE hardware clock rather than System::nanoTime().
     // The latter can resolve to a dead newlib timer on PS2; when that happened
     // the old fallback paid every configured field even if the frame had already
     // overrun its budget. The hardware clock is monotonic and already backs the
     // renderer's per-frame budgets.
-    int targetFps = PS2_TARGET_FPS;
-    Minecraft *pacingMc = Minecraft::getMinecraft();
-    if (pacingMc != nullptr && pacingMc->gameSettings != nullptr &&
-        pacingMc->gameSettings->unlockFps)
-        targetFps = 0; // uncapped: present on every field
+    // (The retired unlockFps toggle migrated into the Uncapped stop at load;
+    // see GameSettingsPersistence.)
+    const int targetFps = Ps2TuningProfilePolicy::snapTargetFps(
+        Ps2TuningRuntime::profile().targetFps);
     const int fieldHz = (gsGlobal->Mode == GS_MODE_PAL) ? 50 : 60;
     const int fieldsPerFrame = Ps2FramePacingPolicy::fieldsPerFrame(fieldHz, targetFps);
 

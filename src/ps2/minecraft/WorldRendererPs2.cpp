@@ -741,8 +741,9 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 #endif
 
 		bool stepDrew = false;
-#if PLATFORM_ENABLE_GREEDY_MESH
-		const bool allowOptiFineGreedyMesh = !Config::isConnectedTextures() && !Config::isNaturalTextures();
+		// Runtime profile: greedy off falls through to the per-block scan.
+		const bool allowOptiFineGreedyMesh = PLATFORM_ENABLE_GREEDY_MESH &&
+			!Config::isConnectedTextures() && !Config::isNaturalTextures();
 		// Greedy pass: a bounded run of independent planes from one face
 		// direction per build step, not all six directions at once.
 		//
@@ -772,9 +773,9 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 				ps2_prepare_greedy_section_cache(chunkcache, x0, y0, z0, *ps2BuildSectionCache);
 			}
 
-			const int_t slicesPerStep = PS2_GREEDY_SLICES_PER_STEP < 1
+			const int_t slicesPerStep = Ps2TuningRuntime::profile().greedySlicesPerStep < 1
 				? 1
-				: (PS2_GREEDY_SLICES_PER_STEP > 16 ? 16 : PS2_GREEDY_SLICES_PER_STEP);
+				: (Ps2TuningRuntime::profile().greedySlicesPerStep > 16 ? 16 : Ps2TuningRuntime::profile().greedySlicesPerStep);
 			const int_t greedySliceLimit = std::min(16, ps2BuildGreedySlice + slicesPerStep);
 
 #if MC_LOG_LEVEL > 2
@@ -869,7 +870,6 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 #endif
 			return false;
 		}
-#endif
 #if MC_LOG_LEVEL >= 2
 		const std::uint32_t ps2ScanSetupStart = platformProfileRenderPhaseBegin();
 #endif
@@ -946,11 +946,9 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 			if (ps2BuildPass == 0 && blockPass != 0)
 				ps2BuildHasPass1 = true;
 
-#if PLATFORM_ENABLE_GREEDY_MESH
 			// Already emitted by the greedy pass for the opaque pass.
 			if (allowOptiFineGreedyMesh && ps2BuildPass == 0 && renderTerrainIsGreedyCube(block))
 				continue;
-#endif
 
 			if (ps2BuildPass == 0 && Block::isBlockContainer[id])
 			{

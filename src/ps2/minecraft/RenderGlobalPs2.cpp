@@ -92,7 +92,7 @@ bool RenderGlobal::trimPs2MeshCache(EntityLiving *viewer)
     const int maxEvictions = Ps2MeshMemoryPolicy::maxEvictionsPerFrame(pressure);
     int evicted = 0;
 
-    while (currentBytes > PS2_MESH_RAM_TARGET_BYTES && evicted < maxEvictions)
+    while (currentBytes > Ps2TuningRuntime::profile().meshRamTargetBytes && evicted < maxEvictions)
     {
         WorldRenderer *victim = nullptr;
         float farthestDistance = 0.0f;

@@ -13,6 +13,7 @@
 #include "platform/PlatformConfig.h"
 #include "platform/PlatformUserSettings.h"
 #if PLATFORM_PS2
+#include "GuiPs2TuningSettings.h"
 #include "ps2/tuning/Ps2CoreTuning.h"
 #endif
 
@@ -30,8 +31,9 @@ enum LegacyVideoButtonId
     BUTTON_BRIGHTNESS = 306,
     BUTTON_DEFLICKER = 307,
     BUTTON_POCKET_OPTIMIZATIONS = 308,
-    BUTTON_PERFORMANCE_MODE = 310,
-    BUTTON_UNLOCK_FPS = 311,
+    // Performance Mode / Unlock FPS moved to the PS2 Tuning screen (their
+    // only home now); ids 310/311 retired with them.
+    BUTTON_PS2_TUNING = 312,
     BUTTON_DONE = 399
 };
 
@@ -42,7 +44,7 @@ LegacyVideoOptions::LegacyVideoOptions(GuiScreen *parent, GameSettings *settings
     : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), pocketOptimizationsCheckbox(nullptr),
       graphicsCheckbox(nullptr), smoothLightingCheckbox(nullptr), dynamicLightsCheckbox(nullptr),
       viewBobbingCheckbox(nullptr), cloudsCheckbox(nullptr), fogCheckbox(nullptr),
-      performanceModeCheckbox(nullptr), unlockFpsCheckbox(nullptr), deflickerCheckbox(nullptr)
+      deflickerCheckbox(nullptr)
 {
 }
 
@@ -51,10 +53,9 @@ void LegacyVideoOptions::initGui()
 #if PLATFORM_WII
     const int_t rowCount = 9;
 #elif PLATFORM_PS2
-    // Base rows + Performance Mode + Unlock FPS. The unlock row stays in the
-    // list but is disabled while Performance Mode is off, so toggling the mode
-    // never rebuilds/deletes the button mid-click.
-    const int_t rowCount = 10;
+    // Base rows + PS2 Tuning entry. (Performance Mode / Unlock FPS live in
+    // the Tuning screen now.)
+    const int_t rowCount = 9;
 #elif defined(CTR_PLATFORM)
     // Fancy Graphics is hidden on 3DS (it blacks the screen out), matching
     // the common GuiVideoSettings menu, and the Brightness slider with it:
@@ -94,16 +95,6 @@ void LegacyVideoOptions::initGui()
     controlList.push_back(dynamicLightsCheckbox);
     controlList.push_back(viewBobbingCheckbox);
 
-#if PLATFORM_PS2
-    performanceModeCheckbox = new LegacyOptionCheckbox(BUTTON_PERFORMANCE_MODE,
-        x, legacyLayout.rowY(row++), w, h, "Performance Mode", settings->performanceMode);
-    controlList.push_back(performanceModeCheckbox);
-    unlockFpsCheckbox = new LegacyOptionCheckbox(BUTTON_UNLOCK_FPS,
-        x, legacyLayout.rowY(row++), w, h, "Unlock FPS", settings->unlockFps);
-    unlockFpsCheckbox->enabled = settings->performanceMode;
-    controlList.push_back(unlockFpsCheckbox);
-#endif
-
 #if !(PLATFORM_PS2 || PLATFORM_WII)
     cloudsCheckbox = new LegacyOptionCheckbox(BUTTON_CLOUDS, x, legacyLayout.rowY(row++), w, h,
         uiText("Render Clouds"), legacyCloudsChecked(settings->ofClouds));
@@ -141,6 +132,10 @@ void LegacyVideoOptions::initGui()
     controlList.push_back(new LegacyOptionSlider(BUTTON_BRIGHTNESS, x, legacyLayout.rowY(row++), w, h,
         settings, EnumOptions::BRIGHTNESS));
 #endif
+#if PLATFORM_PS2
+    controlList.push_back(new LegacyGuiButton(BUTTON_PS2_TUNING, x, legacyLayout.rowY(row++), w, h,
+        uiText("PS2 Tuning...")));
+#endif
     controlList.push_back(new LegacyGuiButton(BUTTON_DONE, x, legacyLayout.rowY(row), w, h, uiText("Done")));
 }
 
@@ -157,13 +152,6 @@ void LegacyVideoOptions::syncCheckboxes()
         cloudsCheckbox->setChecked(legacyCloudsChecked(settings->ofClouds));
     if (fogCheckbox != nullptr)
         fogCheckbox->setChecked(legacyFogChecked(settings->ofFogOff));
-    if (performanceModeCheckbox != nullptr)
-        performanceModeCheckbox->setChecked(settings->performanceMode);
-    if (unlockFpsCheckbox != nullptr)
-    {
-        unlockFpsCheckbox->setChecked(settings->unlockFps && settings->performanceMode);
-        unlockFpsCheckbox->enabled = settings->performanceMode;
-    }
     if (deflickerCheckbox != nullptr)
         deflickerCheckbox->setChecked(settings->wiiDeflicker);
 }
@@ -213,26 +201,9 @@ void LegacyVideoOptions::actionPerformed(GuiButton *button)
         syncCheckboxes();
         return;
 #if PLATFORM_PS2
-    case BUTTON_PERFORMANCE_MODE:
-        settings->performanceMode = !settings->performanceMode;
-        if (!settings->performanceMode)
-            settings->unlockFps = false;
+    case BUTTON_PS2_TUNING:
         settings->saveOptions();
-        {
-            const float performanceFraction =
-                static_cast<float>(PS2_PERFORMANCE_VIEW_RADIUS - PS2_VIEW_DISTANCE_MIN_RADIUS) /
-                static_cast<float>(PS2_VIEW_DISTANCE_MAX_RADIUS - PS2_VIEW_DISTANCE_MIN_RADIUS);
-            settings->setOptionFloatValue(EnumOptions::RENDER_DISTANCE_FINE,
-                                          settings->performanceMode ? performanceFraction : 1.0f);
-        }
-        syncCheckboxes();
-        return;
-    case BUTTON_UNLOCK_FPS:
-        if (!settings->performanceMode)
-            return;
-        settings->unlockFps = !settings->unlockFps;
-        settings->saveOptions();
-        syncCheckboxes();
+        mc->displayGuiScreen(new GuiPs2TuningSettings(this, settings, backgroundMode));
         return;
 #endif
     case BUTTON_DONE:

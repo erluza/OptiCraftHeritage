@@ -22,6 +22,9 @@
 #include "MicrosoftAccount.h"
 #include "ProtocolVersion.h"
 #include "platform/GameSettingsBackend.h"
+#if PLATFORM_PS2
+#include "ps2/tuning/Ps2TuningRuntime.h"
+#endif
 #include "platform/PlatformKeyBindings.h"
 #include "platform/PlatformTuning.h"
 #include "platform/PlatformUserSettings.h"
@@ -192,6 +195,12 @@ void GameSettings::loadOptions()
 {
 	bool loadedLegacyGuiScaleRestore = false;
 	bool sawNewMainMenuDefault101 = false;
+#if PLATFORM_PS2
+	// Collected verbatim and applied after the loop (order-independent, like
+	// the performanceMode/unlockFps invariant below); a future ps2TuningVersion
+	// is ignored wholesale by ps2TuningLoadFromOptionPairs.
+	std::vector<std::pair<std::string, std::string>> ps2TuningPairs;
+#endif
 	std::vector<unsigned char> optionBytes;
 	if (PlatformStorage::readFile(optionsFile, optionBytes))
 	{
@@ -285,6 +294,10 @@ void GameSettings::loadOptions()
 					performanceMode = value == "true";
 				if (key == "unlockFps")
 					unlockFps = value == "true";
+#if PLATFORM_PS2
+				if (key.compare(0, 9, "ps2Tuning") == 0)
+					ps2TuningPairs.emplace_back(key, value);
+#endif
 				if (key == "newMainMenuDefault101")
 					sawNewMainMenuDefault101 = value == "true";
 				if (key == "welcome101Seen")
@@ -535,6 +548,25 @@ void GameSettings::loadOptions()
 	genderConfigP2.clamp();
 	platformGameSettingsFinalizeLoad(*this);
 	PlatformUserSettings::setControllerDeadzone(controllerDeadzone);
+#if PLATFORM_PS2
+	// Applied before any world exists (same point where controllerDeadzone
+	// reaches Ps2AnalogFilter). Unknown/future/corrupt values fall back to
+	// the compiled defaults inside the pure loader.
+	{
+		Ps2TuningProfile ps2Profile;
+		ps2TuningLoadFromOptionPairs(ps2Profile, ps2TuningPairs);
+		// One-time migration: a save from before the Target FPS stop ladder
+		// carries unlockFps=true; fold it into the Uncapped stop and clear
+		// the legacy key so it never re-fires over a manual Target FPS.
+		if (unlockFps)
+		{
+			ps2Profile.targetFps = 0;
+			Ps2TuningProfilePolicy::sanitize(ps2Profile);
+			unlockFps = false;
+		}
+		Ps2TuningRuntime::setProfile(ps2Profile);
+	}
+#endif
 #if PLATFORM_PC
 	PcFocusOn::setActiveFocusMode(focusOn);
 	// CUDA acceleration is always enabled when an NVIDIA GPU is present,
@@ -614,6 +646,10 @@ void GameSettings::saveOptions()
 	knownKeys.insert("multiGpu");
 	knownKeys.insert("discordRichPresence");
 #endif
+#if PLATFORM_PS2
+	for (const auto &kv : ps2TuningToOptionPairs(ps2TuningCompiledDefaults()))
+		knownKeys.insert(kv.first);
+#endif
 	#if PLATFORM_HAS_ASPECT_RATIO_OPTION
 	knownKeys.insert("widescreen");
 	knownKeys.insert("aspectRatio");
@@ -686,6 +722,10 @@ void GameSettings::saveOptions()
 	printwriter << "newMainMenu:" << (newMainMenu ? "true" : "false") << "\n";
 	printwriter << "performanceMode:" << (performanceMode ? "true" : "false") << "\n";
 	printwriter << "unlockFps:" << (unlockFps && performanceMode ? "true" : "false") << "\n";
+#if PLATFORM_PS2
+	for (const auto &kv : ps2TuningToOptionPairs(Ps2TuningRuntime::profile()))
+		printwriter << kv.first << ":" << kv.second << "\n";
+#endif
 	printwriter << "newMainMenuDefault101:true\n";
 	printwriter << "welcome101Seen:" << (welcome101Seen ? "true" : "false") << "\n";
 	printwriter << "legacyLook:" << (legacyLook ? "true" : "false") << "\n";

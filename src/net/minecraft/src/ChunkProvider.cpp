@@ -490,15 +490,14 @@ bool ChunkProvider::drainAsyncGeneratedChunks(int_t budget)
 	if (asyncGenerationScheduler == nullptr || budget <= 0)
 		return false;
 
-#if PLATFORM_STREAMING_FRAME_BUDGET_US > 0
 	// The publish is the one async step that cannot be sliced: structures,
 	// chunk-local decoration, the Chunk constructor and the initial skylight
 	// map all run on the game thread in a single go, once per published
 	// column. Charging it to the frame's shared streaming allowance means the
 	// populate and lighting drains behind it in the same frame degrade to
 	// their one-step minimum instead of stacking their full ceilings on top.
+	// (Runtime profile on PS2: the scope is inert while the allowance is 0.)
 	PlatformStreamingFrameBudgetScope frameBudgetScope;
-#endif
 
 #if PLATFORM_3DS
 	// Publish pacing. The lump described above is also the single largest
@@ -1389,19 +1388,18 @@ bool ChunkProvider::canPopulateChunk(int_t i, int_t j)
 
 void ChunkProvider::enqueuePopulate(int_t i, int_t j)
 {
-#if PLATFORM_POPULATE_CHUNKS_PER_TICK <= 0
-	// Deferred decoration is disabled on this platform; do not let the queue grow
-	// (drainPendingPopulate never runs, so entries would accumulate forever).
-	(void)i; (void)j;
-	return;
-#else
+	if (PLATFORM_POPULATE_CHUNKS_PER_TICK <= 0)
+	{
+		// Deferred decoration is disabled on this platform; do not let the queue grow
+		// (drainPendingPopulate never runs, so entries would accumulate forever).
+		return;
+	}
 	Chunk *c = getLoadedChunk(i, j);
 	if (c == nullptr || c == blankChunk || c->isTerrainPopulated)
 		return;
 	const std::uint64_t key = chunkKey(i, j);
 	if (populateQueued.insert(key).second)
 		populateQueue.emplace_back(i, j);
-#endif
 }
 
 void ChunkProvider::drainPendingPopulate(int_t budget)
@@ -1413,15 +1411,13 @@ void ChunkProvider::drainPendingPopulate(int_t budget)
 	// is generated (that prepareChunk enqueues this chunk as one of its four).
 	int_t scan = (int_t)populateQueue.size();
 	int_t steps = 0;
-#if PLATFORM_POPULATE_BUDGET_US > 0
 	PlatformStreamingFrameBudgetScope frameBudgetScope;
 	const long_t budgetStartNs = System::nanoTime();
 	const long_t budgetNs =
-		PlatformStreamingFrameBudget::clampUs((long_t)PLATFORM_POPULATE_BUDGET_US) * 1000LL;
-	const long_t deadlineNs = budgetStartNs + budgetNs;
-#else
-	const long_t deadlineNs = 0;
-#endif
+		PLATFORM_POPULATE_BUDGET_US > 0
+			? PlatformStreamingFrameBudget::clampUs((long_t)PLATFORM_POPULATE_BUDGET_US) * 1000LL
+			: 0;
+	const long_t deadlineNs = budgetNs > 0 ? budgetStartNs + budgetNs : 0;
 	while (steps < budget && scan-- > 0 && !populateQueue.empty())
 	{
 		const std::pair<int_t, int_t> coord = populateQueue.front();
@@ -1452,10 +1448,8 @@ void ChunkProvider::drainPendingPopulate(int_t budget)
 		{
 			populateQueued.erase(key);
 		}
-#if PLATFORM_POPULATE_BUDGET_US > 0
-		if (System::nanoTime() - budgetStartNs >= budgetNs)
+		if (budgetNs > 0 && System::nanoTime() - budgetStartNs >= budgetNs)
 			break;
-#endif
 		if (!complete)
 			continue;
 	}

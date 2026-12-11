@@ -138,19 +138,24 @@ int_t SpawnerAnimals::performSpawning(World *world, bool spawnHostiles, bool spa
     if (!spawnHostiles && !spawnPeaceful)
         return 0;
 
-#if PLATFORM_MOB_SPAWN_INTERVAL_TICKS > 1 || PLATFORM_MAX_LIVE_MOBS < 0x7fffffff
-    int_t liveMobs = world->countEntities(EnumCreatureTypeTag::monster_tag)
-                   + world->countEntities(EnumCreatureTypeTag::creature_tag)
-                   + world->countEntities(EnumCreatureTypeTag::waterCreature_tag);
+    // Runtime form (profile on PS2): on platforms whose compiled values are
+    // the vanilla ones (interval 1, no live cap) the branch never triggers,
+    // but the entity counts are only paid when a limit is actually configured.
+    int_t liveMobs = 0;
+    if (PLATFORM_MOB_SPAWN_INTERVAL_TICKS > 1 || PLATFORM_MAX_LIVE_MOBS < 0x7fffffff)
+    {
+        liveMobs = world->countEntities(EnumCreatureTypeTag::monster_tag)
+                 + world->countEntities(EnumCreatureTypeTag::creature_tag)
+                 + world->countEntities(EnumCreatureTypeTag::waterCreature_tag);
 
-    static int_t s_spawnPhase = 0;
-    if (++s_spawnPhase < PLATFORM_MOB_SPAWN_INTERVAL_TICKS)
-        return 0;
-    s_spawnPhase = 0;
+        static int_t s_spawnPhase = 0;
+        if (++s_spawnPhase < PLATFORM_MOB_SPAWN_INTERVAL_TICKS)
+            return 0;
+        s_spawnPhase = 0;
 
-    if (liveMobs >= PLATFORM_MAX_LIVE_MOBS)
-        return 0;
-#endif
+        if (liveMobs >= PLATFORM_MAX_LIVE_MOBS)
+            return 0;
+    }
 
     const int_t radius = PLATFORM_MOB_SPAWN_CHUNK_RADIUS;
 
@@ -201,8 +206,8 @@ int_t SpawnerAnimals::performSpawning(World *world, bool spawnHostiles, bool spa
     rebuildChunkSelection(nullptr);
 #endif
 
-#if PLATFORM_MOB_SPAWN_Y_BAND > 0
     // Vertical window the spawn Y is drawn from; see PS2_MOB_SPAWN_Y_BAND. It is
+    // (runtime form: band 0 keeps the vanilla full-column draw below).
     // the union over all players, so a second player underground still gets
     // mobs at their own depth. The chunk selection above is cached across ticks
     // and only rebuilds when a player crosses a chunk boundary, so the band is
@@ -210,27 +215,29 @@ int_t SpawnerAnimals::performSpawning(World *world, bool spawnHostiles, bool spa
     int_t spawnBandLow = 0;
     int_t spawnBandHigh = 0;
     bool spawnBandValid = false;
-    for (EntityPlayer *player : world->playerEntities)
+    if (PLATFORM_MOB_SPAWN_Y_BAND > 0)
     {
-        if (player == nullptr)
-            continue;
-        const int_t playerY = MathHelper::floor_double(player->posY);
-        const int_t low = JavaArithmetic::intSub(playerY, PLATFORM_MOB_SPAWN_Y_BAND);
-        const int_t high = JavaArithmetic::intAdd(playerY, PLATFORM_MOB_SPAWN_Y_BAND);
-        spawnBandLow = spawnBandValid ? std::min(spawnBandLow, low) : low;
-        spawnBandHigh = spawnBandValid ? std::max(spawnBandHigh, high) : high;
-        spawnBandValid = true;
+        for (EntityPlayer *player : world->playerEntities)
+        {
+            if (player == nullptr)
+                continue;
+            const int_t playerY = MathHelper::floor_double(player->posY);
+            const int_t low = JavaArithmetic::intSub(playerY, PLATFORM_MOB_SPAWN_Y_BAND);
+            const int_t high = JavaArithmetic::intAdd(playerY, PLATFORM_MOB_SPAWN_Y_BAND);
+            spawnBandLow = spawnBandValid ? std::min(spawnBandLow, low) : low;
+            spawnBandHigh = spawnBandValid ? std::max(spawnBandHigh, high) : high;
+            spawnBandValid = true;
+        }
+        if (spawnBandValid)
+        {
+            if (spawnBandLow < 1)
+                spawnBandLow = 1;
+            if (spawnBandHigh > 127)
+                spawnBandHigh = 127;
+            if (spawnBandHigh < spawnBandLow)
+                spawnBandValid = false;
+        }
     }
-    if (spawnBandValid)
-    {
-        if (spawnBandLow < 1)
-            spawnBandLow = 1;
-        if (spawnBandHigh > 127)
-            spawnBandHigh = 127;
-        if (spawnBandHigh < spawnBandLow)
-            spawnBandValid = false;
-    }
-#endif
 
     int_t totalSpawned = 0;
     const ChunkCoordinates spawnPoint = world->getSpawnPoint();
@@ -262,16 +269,13 @@ int_t SpawnerAnimals::performSpawning(World *world, bool spawnHostiles, bool spa
                 const ChunkPosition spawnPos = getRandomSpawningPointInChunk(world, chunkPos.chunkXPos, chunkPos.chunkZPos);
                 const int_t baseX = spawnPos.x;
                 const int_t baseZ = spawnPos.z;
-#if PLATFORM_MOB_SPAWN_Y_BAND > 0
                 // Redrawn rather than clamped: folding the 0..128 draw into the
                 // band would pile every rejected column onto the two edge
-                // heights instead of spreading over it.
-                const int_t baseY = spawnBandValid
+                // heights instead of spreading over it. Band 0 (or no valid
+                // band) keeps the vanilla draw and its RNG consumption.
+                const int_t baseY = (PLATFORM_MOB_SPAWN_Y_BAND > 0 && spawnBandValid)
                     ? spawnBandLow + world->rand.nextInt(spawnBandHigh - spawnBandLow + 1)
                     : spawnPos.y;
-#else
-                const int_t baseY = spawnPos.y;
-#endif
 
 #if PLATFORM_BOUNDED_WORLD
                 if (!spawnColumnResident(world, baseX, baseZ))
@@ -338,9 +342,8 @@ int_t SpawnerAnimals::performSpawning(World *world, bool spawnHostiles, bool spa
                             {
                                 ++spawnedInGroup;
                                 creatureSpecificInit(entity, world, spawnX, spawnY, spawnZ);
-#if PLATFORM_MOB_SPAWN_INTERVAL_TICKS > 1 || PLATFORM_MAX_LIVE_MOBS < 0x7fffffff
-                                ++liveMobs;
-#endif
+                                if (PLATFORM_MOB_SPAWN_INTERVAL_TICKS > 1 || PLATFORM_MAX_LIVE_MOBS < 0x7fffffff)
+                                    ++liveMobs;
                                 if (spawnedInGroup >= entity->getMaxSpawnedInChunk())
                                     goto next_chunk;
                             }
@@ -355,10 +358,9 @@ int_t SpawnerAnimals::performSpawning(World *world, bool spawnHostiles, bool spa
                         }
 
                         totalSpawned += spawnedInGroup;
-#if PLATFORM_MOB_SPAWN_INTERVAL_TICKS > 1 || PLATFORM_MAX_LIVE_MOBS < 0x7fffffff
-                        if (liveMobs >= PLATFORM_MAX_LIVE_MOBS)
+                        if ((PLATFORM_MOB_SPAWN_INTERVAL_TICKS > 1 || PLATFORM_MAX_LIVE_MOBS < 0x7fffffff) &&
+                            liveMobs >= PLATFORM_MAX_LIVE_MOBS)
                             return totalSpawned;
-#endif
                     }
                 }
 

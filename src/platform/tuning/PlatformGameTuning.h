@@ -248,6 +248,135 @@
 #  define PLATFORM_MP_MAX_DEFERRED_CHUNKS                PS2_MP_MAX_DEFERRED_CHUNKS
 #  define PLATFORM_MP_MAX_CHANGES_PER_CHUNK              PS2_MP_MAX_CHANGES_PER_CHUNK
 #  define PLATFORM_MP_MAX_DEFERRED_CHANGES               PS2_MP_MAX_DEFERRED_CHANGES
+// --- Runtime PS2 tuning profile (Ps2TuningRuntime) ---
+// Exposed class-(a)/(b) knobs read the live profile instead of the compiled
+// macro. Defaults still come from the macros above (see Ps2TuningProfile.h);
+// every former `#if PLATFORM_X` consumer of these names was converted to a
+// runtime check so both paths stay compiled. Non-PS2 builds are untouched.
+#  undef PLATFORM_CHUNK_BUILD_BUDGET_MS
+#  define PLATFORM_CHUNK_BUILD_BUDGET_MS                 (Ps2TuningRuntime::profile().chunkBuildBudgetMs)
+#  undef PLATFORM_CHUNK_BUILD_BLOCKS_PER_STEP
+#  define PLATFORM_CHUNK_BUILD_BLOCKS_PER_STEP           (Ps2TuningRuntime::profile().chunkBuildBlocksPerStep)
+#  undef PLATFORM_CHUNK_BUILD_STEP_US
+#  define PLATFORM_CHUNK_BUILD_STEP_US                   (Ps2TuningRuntime::profile().chunkBuildStepUs)
+#  undef PLATFORM_MAX_RENDERER_UPDATES_PER_FRAME
+#  define PLATFORM_MAX_RENDERER_UPDATES_PER_FRAME        (Ps2TuningRuntime::profile().maxRendererUpdatesPerFrame)
+#  undef PLATFORM_RENDERER_UPDATE_CANDIDATES_PER_FRAME
+#  define PLATFORM_RENDERER_UPDATE_CANDIDATES_PER_FRAME  (Ps2TuningRuntime::profile().rendererUpdateCandidates)
+#  undef PLATFORM_URGENT_MESH_BUDGET_MS
+#  define PLATFORM_URGENT_MESH_BUDGET_MS                 (Ps2TuningRuntime::profile().urgentMeshBudgetMs)
+#  undef PLATFORM_GENERATION_BUDGET_US
+#  define PLATFORM_GENERATION_BUDGET_US                  (Ps2TuningRuntime::profile().generationBudgetUs)
+#  undef PLATFORM_GENERATION_FRAME_BUDGET_US
+#  define PLATFORM_GENERATION_FRAME_BUDGET_US            (Ps2TuningRuntime::profile().generationFrameBudgetUs)
+#  undef PLATFORM_GENERATION_STEPS_PER_TICK
+#  define PLATFORM_GENERATION_STEPS_PER_TICK             (Ps2TuningRuntime::profile().generationStepsPerTick)
+#  undef PLATFORM_GENERATION_STEPS_PER_FRAME
+#  define PLATFORM_GENERATION_STEPS_PER_FRAME            (Ps2TuningRuntime::profile().generationStepsPerFrame)
+#  undef PLATFORM_GENERATION_SOURCE_COLUMNS_PER_STEP
+#  define PLATFORM_GENERATION_SOURCE_COLUMNS_PER_STEP    (Ps2TuningRuntime::profile().generationSourceColumns)
+#  undef PLATFORM_STRUCTURE_SOURCE_COLUMNS_PER_STEP
+#  define PLATFORM_STRUCTURE_SOURCE_COLUMNS_PER_STEP     (Ps2TuningRuntime::profile().structureSourceColumns)
+#  undef PLATFORM_POPULATE_BUDGET_US
+#  define PLATFORM_POPULATE_BUDGET_US                    (Ps2TuningRuntime::profile().populateBudgetUs)
+#  undef PLATFORM_POPULATE_STEPS_PER_TICK
+#  define PLATFORM_POPULATE_STEPS_PER_TICK               (Ps2TuningRuntime::profile().populateStepsPerTick)
+#  undef PLATFORM_POPULATE_CHUNKS_PER_TICK
+#  define PLATFORM_POPULATE_CHUNKS_PER_TICK              (Ps2TuningRuntime::profile().populateChunksPerTick)
+#  undef PLATFORM_LIGHTING_BUDGET_US
+#  define PLATFORM_LIGHTING_BUDGET_US                    (Ps2TuningRuntime::profile().lightingBudgetUs)
+#  undef PLATFORM_LIGHTING_INTERACTIVE_BUDGET_US
+#  define PLATFORM_LIGHTING_INTERACTIVE_BUDGET_US        (Ps2TuningRuntime::profile().lightingInteractiveBudgetUs)
+#  undef PLATFORM_LIGHTING_UPDATES_PER_FRAME
+#  define PLATFORM_LIGHTING_UPDATES_PER_FRAME            (Ps2TuningRuntime::profile().lightingUpdatesPerFrame)
+#  undef PLATFORM_STREAMING_FRAME_BUDGET_US
+#  define PLATFORM_STREAMING_FRAME_BUDGET_US             (Ps2TuningRuntime::profile().streamingFrameBudgetUs)
+#  undef PLATFORM_MAX_PARTICLES_PER_LAYER
+#  define PLATFORM_MAX_PARTICLES_PER_LAYER               (Ps2TuningRuntime::profile().maxParticlesPerLayer)
+#  undef PLATFORM_RANDOM_DISPLAY_PROBES
+#  define PLATFORM_RANDOM_DISPLAY_PROBES                 (Ps2TuningRuntime::profile().randomDisplayProbes)
+#  undef PLATFORM_DYNAMIC_TEXTURE_INTERVAL_TICKS
+#  define PLATFORM_DYNAMIC_TEXTURE_INTERVAL_TICKS        (Ps2TuningRuntime::profile().dynamicTextureIntervalTicks)
+#  undef PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS
+#  define PLATFORM_ENTITY_RENDER_RADIUS_BLOCKS           (Ps2TuningRuntime::profile().entityRenderRadius)
+#  undef PLATFORM_PLAYER_RENDER_RADIUS_BLOCKS
+#  define PLATFORM_PLAYER_RENDER_RADIUS_BLOCKS           (Ps2TuningRuntime::profile().playerRenderRadius)
+#  undef PLATFORM_MAX_LIVE_MOBS
+#  define PLATFORM_MAX_LIVE_MOBS                         (Ps2TuningRuntime::profile().maxLiveMobs)
+#  undef PLATFORM_MOB_SPAWN_INTERVAL_TICKS
+#  define PLATFORM_MOB_SPAWN_INTERVAL_TICKS              (Ps2TuningRuntime::profile().mobSpawnIntervalTicks)
+#  undef PLATFORM_MOB_SPAWN_Y_BAND
+#  define PLATFORM_MOB_SPAWN_Y_BAND                      (Ps2TuningRuntime::profile().mobSpawnYBand)
+#  undef PLATFORM_WORLDGEN_ANIMAL_GROUP_MAX
+#  define PLATFORM_WORLDGEN_ANIMAL_GROUP_MAX             (Ps2TuningRuntime::profile().worldgenAnimalGroupMax)
+#  undef PLATFORM_WORLDGEN_ANIMAL_LIVE_MAX
+#  define PLATFORM_WORLDGEN_ANIMAL_LIVE_MAX              (Ps2TuningRuntime::profile().worldgenAnimalLiveMax)
+#  undef PLATFORM_PATHFIND_BUDGET_PER_TICK
+#  define PLATFORM_PATHFIND_BUDGET_PER_TICK              (Ps2TuningRuntime::profile().pathfindBudgetPerTick)
+#  undef PLATFORM_PATHFIND_MAX_NODES
+#  define PLATFORM_PATHFIND_MAX_NODES                    (Ps2TuningRuntime::profile().pathfindMaxNodes)
+#  undef PLATFORM_ENTITY_AI_NEAR_RADIUS_BLOCKS
+#  define PLATFORM_ENTITY_AI_NEAR_RADIUS_BLOCKS          (Ps2TuningRuntime::profile().entityAiNearRadius)
+#  undef PLATFORM_ENTITY_AI_FAR_RADIUS_BLOCKS
+#  define PLATFORM_ENTITY_AI_FAR_RADIUS_BLOCKS           (Ps2TuningRuntime::profile().entityAiFarRadius)
+#  undef PLATFORM_ENTITY_AI_MID_TICK_DIVISOR
+#  define PLATFORM_ENTITY_AI_MID_TICK_DIVISOR            (Ps2TuningRuntime::profile().entityAiMidDivisor)
+#  undef PLATFORM_ENTITY_AI_FAR_TICK_DIVISOR
+#  define PLATFORM_ENTITY_AI_FAR_TICK_DIVISOR            (Ps2TuningRuntime::profile().entityAiFarDivisor)
+#  undef PLATFORM_RANDOM_BLOCK_TICKS_PER_CHUNK
+#  define PLATFORM_RANDOM_BLOCK_TICKS_PER_CHUNK          (Ps2TuningRuntime::profile().randomBlockTicksPerChunk)
+#  undef PLATFORM_RANDOM_TICK_CHUNKS_PER_TICK
+#  define PLATFORM_RANDOM_TICK_CHUNKS_PER_TICK           (Ps2TuningRuntime::profile().randomTickChunksPerTick)
+#  undef PLATFORM_NEAR_PLANE
+#  define PLATFORM_NEAR_PLANE                            (Ps2TuningRuntime::profile().nearPlane)
+#  undef PLATFORM_RENDERER_AABB_MARGIN
+#  define PLATFORM_RENDERER_AABB_MARGIN                  (Ps2TuningRuntime::profile().rendererAabbMargin)
+#  undef PLATFORM_FACE_CULL_EYE_MARGIN
+#  define PLATFORM_FACE_CULL_EYE_MARGIN                  (Ps2TuningRuntime::profile().faceCullEyeMargin)
+#  undef PLATFORM_CURSOR_SIZE
+#  define PLATFORM_CURSOR_SIZE                           (Ps2TuningRuntime::profile().cursorSize)
+#  undef PLATFORM_MAX_CHUNK_UNLOADS_PER_TICK
+#  define PLATFORM_MAX_CHUNK_UNLOADS_PER_TICK            (Ps2TuningRuntime::profile().maxChunkUnloadsPerTick)
+#  undef PLATFORM_MIN_UNUSED_TICKS_BEFORE_UNLOAD
+#  define PLATFORM_MIN_UNUSED_TICKS_BEFORE_UNLOAD        (Ps2TuningRuntime::profile().minUnusedTicksBeforeUnload)
+#  undef PLATFORM_MP_CHUNK_PROMOTIONS_PER_TICK
+#  define PLATFORM_MP_CHUNK_PROMOTIONS_PER_TICK          (Ps2TuningRuntime::profile().mpChunkPromotionsPerTick)
+#  undef PLATFORM_ENABLE_GREEDY_MESH
+#  define PLATFORM_ENABLE_GREEDY_MESH                    (Ps2TuningRuntime::profile().greedyMeshEnabled)
+#  undef PLATFORM_POPULATE_WATER_SPRINGS
+#  define PLATFORM_POPULATE_WATER_SPRINGS                (Ps2TuningRuntime::profile().popWaterSprings)
+#  undef PLATFORM_POPULATE_LAVA_SPRINGS
+#  define PLATFORM_POPULATE_LAVA_SPRINGS                 (Ps2TuningRuntime::profile().popLavaSprings)
+#  undef PLATFORM_POPULATE_DUNGEONS
+#  define PLATFORM_POPULATE_DUNGEONS                     (Ps2TuningRuntime::profile().popDungeons)
+#  undef PLATFORM_POPULATE_LAKES
+#  define PLATFORM_POPULATE_LAKES                        (Ps2TuningRuntime::profile().popLakes)
+#  undef PLATFORM_POPULATE_TREES_PER_CHUNK_MAX
+#  define PLATFORM_POPULATE_TREES_PER_CHUNK_MAX          (Ps2TuningRuntime::profile().popTreesMax)
+#  undef PLATFORM_POPULATE_GRASS_PER_CHUNK_MAX
+#  define PLATFORM_POPULATE_GRASS_PER_CHUNK_MAX          (Ps2TuningRuntime::profile().popGrassMax)
+#  undef PLATFORM_POPULATE_JUNGLE_HUGE_TREES
+#  define PLATFORM_POPULATE_JUNGLE_HUGE_TREES            (Ps2TuningRuntime::profile().popJungleHugeTrees)
+#  undef PLATFORM_POPULATE_JUNGLE_VINES
+#  define PLATFORM_POPULATE_JUNGLE_VINES                 (Ps2TuningRuntime::profile().popJungleVines)
+#  undef PLATFORM_POPULATE_DIRT_VEINS
+#  define PLATFORM_POPULATE_DIRT_VEINS                   (Ps2TuningRuntime::profile().popDirtVeins)
+#  undef PLATFORM_POPULATE_GRAVEL_VEINS
+#  define PLATFORM_POPULATE_GRAVEL_VEINS                 (Ps2TuningRuntime::profile().popGravelVeins)
+#  undef PLATFORM_POPULATE_SNOW_PASS
+#  define PLATFORM_POPULATE_SNOW_PASS                    (Ps2TuningRuntime::profile().popSnowPass)
+#  undef PLATFORM_FLOWER_PLACEMENT_ATTEMPTS
+#  define PLATFORM_FLOWER_PLACEMENT_ATTEMPTS             (Ps2TuningRuntime::profile().flowerAttempts)
+#  undef PLATFORM_TALL_GRASS_PLACEMENT_ATTEMPTS
+#  define PLATFORM_TALL_GRASS_PLACEMENT_ATTEMPTS         (Ps2TuningRuntime::profile().tallGrassAttempts)
+#  undef PLATFORM_HEIGHTMAP_AMPLITUDE
+#  define PLATFORM_HEIGHTMAP_AMPLITUDE                   (Ps2TuningRuntime::profile().heightmapAmplitude)
+#  undef PLATFORM_HEIGHTMAP_BASE_HEIGHT
+#  define PLATFORM_HEIGHTMAP_BASE_HEIGHT                 (Ps2TuningRuntime::profile().heightmapBaseHeight)
+#  undef PLATFORM_HEIGHTMAP_SEA_LEVEL
+#  define PLATFORM_HEIGHTMAP_SEA_LEVEL                   (Ps2TuningRuntime::profile().heightmapSeaLevel)
+#  undef PLATFORM_HEIGHTMAP_FREEZE_TEMP
+#  define PLATFORM_HEIGHTMAP_FREEZE_TEMP                 (Ps2TuningRuntime::profile().heightmapFreezeTemp)
 #else
 #  define PLATFORM_DEFAULT_RENDER_DISTANCE              (PLATFORM_PC_LEGACY ? PC_LEGACY_DEFAULT_RENDER_DISTANCE : (PLATFORM_PSP ? 2 : 0))
 #  define PLATFORM_DEFAULT_MIPMAP_LEVEL                 0
