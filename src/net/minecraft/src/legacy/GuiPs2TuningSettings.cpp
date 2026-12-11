@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "EnumOptions.h"
+#include "FontRenderer.h"
 #include "GameSettings.h"
 #include "GuiButton.h"
 #include "LegacyGuiButton.h"
@@ -35,7 +36,7 @@ constexpr int_t BUTTON_DONE = 703;
 // preset-owned state now, not a row; see applyPreset.)
 constexpr int_t FIRST_KNOB_CONTROL = 3;
 constexpr int_t KNOB_ID_BASE = 1000;
-constexpr int_t VISIBLE_KNOB_ROWS = 6;
+constexpr int_t VISIBLE_KNOB_ROWS = 4;
 constexpr long long REPEAT_DELAY_US = 400000;
 constexpr long long REPEAT_INTERVAL_US = 90000;
 constexpr long long SAVE_THROTTLE_US = 800000;
@@ -296,20 +297,23 @@ void setTuningFieldValue(Ps2TuningProfile &p, TuningField f, double v)
     }
 }
 
+// Fixed row under the preset selector: the FPS cap must never scroll away.
+const KnobDef kTargetFpsDef = {TuningField::TargetFps, "Target FPS", 0, 60, 15, "", false};
+constexpr int_t BUTTON_TARGET_FPS = 706;
+
 const KnobDef kFrameKnobs[] = {
-    {TuningField::TargetFps, "Target FPS", 0, 60, 15, "", false},
     {TuningField::ChunkBuildBudgetMs, "Chunk Build Budget", 0, 16, 1, " ms", false},
     {TuningField::GenerationBudgetUs, "Generation Budget/Tick", 0, 16000, 500, " us", false},
     {TuningField::GenerationFrameBudgetUs, "Generation Budget/Frame", 0, 16000, 500, " us", false},
     {TuningField::PopulateBudgetUs, "Populate Budget", 0, 16000, 500, " us", false},
     {TuningField::LightingBudgetUs, "Lighting Budget", 0, 16000, 500, " us", false},
-    {TuningField::LightingInteractiveBudgetUs, "Lighting Interactive Budget", 0, 16000, 500, " us", false},
+    {TuningField::LightingInteractiveBudgetUs, "Lighting Burst Budget", 0, 16000, 500, " us", false},
     {TuningField::LightingUpdatesPerFrame, "Lighting Updates/Frame", 16, 1024, 32, "", false},
     {TuningField::StreamingFrameBudgetUs, "Streaming Frame Budget", 0, 24000, 1000, " us", false},
     {TuningField::GenerationStepsPerTick, "Generation Steps/Tick", 1, 64, 1, "", false},
     {TuningField::GenerationStepsPerFrame, "Generation Steps/Frame", 0, 32, 1, "", false},
-    {TuningField::GenerationSourceColumns, "Generation Source Columns/Step", 1, 289, 8, "", false},
-    {TuningField::StructureSourceColumns, "Structure Source Columns/Step", 1, 289, 16, "", false},
+    {TuningField::GenerationSourceColumns, "Gen Source Columns/Step", 1, 289, 8, "", false},
+    {TuningField::StructureSourceColumns, "Struct Source Columns/Step", 1, 289, 16, "", false},
     {TuningField::PopulateStepsPerTick, "Populate Steps/Tick", 1, 32, 1, "", false},
     {TuningField::PopulateChunksPerTick, "Populate Chunks/Tick", 0, 4, 1, "", false},
 };
@@ -342,8 +346,8 @@ const KnobDef kWorldGenKnobs[] = {
     {TuningField::PopLavaSprings, "Lava Springs/Chunk", 0, 20, 1, "", false},
     {TuningField::PopDungeons, "Dungeons/Chunk", 0, 8, 1, "", false},
     {TuningField::PopLakes, "Lakes", 0, 1, 1, "", false},
-    {TuningField::PopTreesMax, "Trees/Chunk Max (-1 = vanilla)", -1, 50, 1, "", false},
-    {TuningField::PopGrassMax, "Grass Calls/Chunk Max (-1 = v.)", -1, 50, 1, "", false},
+    {TuningField::PopTreesMax, "Trees/Chunk Max", -1, 50, 1, "", false},
+    {TuningField::PopGrassMax, "Grass Calls/Chunk Max", -1, 50, 1, "", false},
     {TuningField::PopJungleHugeTrees, "Jungle Huge Trees", 0, 1, 1, "", false},
     {TuningField::PopJungleVines, "Jungle Vines/Chunk", 0, 50, 1, "", false},
     {TuningField::PopDirtVeins, "Dirt Veins/Chunk", 0, 40, 1, "", false},
@@ -365,7 +369,7 @@ const KnobDef kEntityKnobs[] = {
     {TuningField::PlayerRenderRadius, "Player Render Radius", 16, 96, 2, " blk", true},
     {TuningField::MaxLiveMobs, "Live Mobs Max", 0, 32, 1, "", false},
     {TuningField::MobSpawnIntervalTicks, "Mob Spawn Interval", 1, 32, 1, " ticks", false},
-    {TuningField::MobSpawnYBand, "Mob Spawn Y Band (0 = vanilla)", 0, 64, 1, " blk", false},
+    {TuningField::MobSpawnYBand, "Mob Spawn Y Band", 0, 64, 1, " blk", false},
     {TuningField::PathfindBudgetPerTick, "Pathfind Budget/Tick", 0, 8, 1, "", false},
     {TuningField::PathfindMaxNodes, "Pathfind Max Nodes", 16, 1024, 16, "", false},
     {TuningField::WorldgenAnimalGroupMax, "Worldgen Animal Group Max", 0, 8, 1, "", false},
@@ -375,7 +379,7 @@ const KnobDef kEntityKnobs[] = {
     {TuningField::EntityAiMidDivisor, "Entity AI Mid Tick Divisor", 1, 8, 1, "", false},
     {TuningField::EntityAiFarDivisor, "Entity AI Far Tick Divisor", 1, 8, 1, "", false},
     {TuningField::RandomBlockTicksPerChunk, "Random Block Ticks/Chunk", 0, 32, 1, "", false},
-    {TuningField::RandomTickChunksPerTick, "Random Tick Chunks/Tick (0 = all)", 0, 25, 1, "", false},
+    {TuningField::RandomTickChunksPerTick, "Random Tick Chunks/Tick", 0, 25, 1, "", false},
 };
 
 const KnobDef kPresentationKnobs[] = {
@@ -404,9 +408,9 @@ const CategoryDef kCategories[] = {
     {"World Generation", "World", "New chunks only — saved chunks and level.dat are never rewritten",
         "Rebuild only: full 3D generator and vanilla biome field are compile-time in this build",
         kWorldGenKnobs, static_cast<int_t>(sizeof(kWorldGenKnobs) / sizeof(kWorldGenKnobs[0]))},
-    {"Entities & Particles", "Entities", "Live — caps and radii apply immediately", nullptr,
+    {"Entities & Particles", "Ent.", "Live — caps and radii apply immediately", nullptr,
         kEntityKnobs, static_cast<int_t>(sizeof(kEntityKnobs) / sizeof(kEntityKnobs[0]))},
-    {"Presentation", "Display", "Live — projection/depth apply next frame",
+    {"Presentation", "Disp.", "Live — projection/depth apply next frame",
         "Rebuild only: resolution, sine table, linear depth, lagometer, buffer sizes",
         kPresentationKnobs, static_cast<int_t>(sizeof(kPresentationKnobs) / sizeof(kPresentationKnobs[0]))},
 };
@@ -537,7 +541,13 @@ protected:
 
     std::string buildLabel() const override
     {
-        return formatKnobValue(*def, tuningFieldValue(Ps2TuningRuntime::profile(), def->field));
+        std::string label = formatKnobValue(*def, tuningFieldValue(Ps2TuningRuntime::profile(), def->field));
+        // Long labels used to spill past both panel edges (the slider draws
+        // centered). Trim to the actual row width, measured with the font.
+        Minecraft *mcNow = Minecraft::getMinecraft();
+        if (mcNow != nullptr && mcNow->fontRenderer != nullptr)
+            label = mcNow->fontRenderer->trimStringToWidth(label, std::max(1, width - 12));
+        return label;
     }
 
     float_t keyboardStep() const override
@@ -591,10 +601,16 @@ protected:
         if (matching == static_cast<int>(Ps2TuningProfilePolicy::Ps2TuningPreset::Default) &&
             settings != nullptr && settings->performanceMode)
             matching = static_cast<int>(Ps2TuningProfilePolicy::Ps2TuningPreset::Performance);
+        std::string label;
         if (matching < 0 || (owner != nullptr && matching != owner->presetIndex))
-            return "Preset: Custom";
-        return std::string("Preset: ") +
-            Ps2TuningProfilePolicy::presetName(static_cast<Ps2TuningProfilePolicy::Ps2TuningPreset>(matching));
+            label = "Preset: Custom";
+        else
+            label = std::string("Preset: ") +
+                Ps2TuningProfilePolicy::presetName(static_cast<Ps2TuningProfilePolicy::Ps2TuningPreset>(matching));
+        Minecraft *mcNow = Minecraft::getMinecraft();
+        if (mcNow != nullptr && mcNow->fontRenderer != nullptr)
+            label = mcNow->fontRenderer->trimStringToWidth(label, std::max(1, width - 12));
+        return label;
     }
 
     float_t keyboardStep() const override { return 0.2f; }
@@ -638,10 +654,12 @@ int_t GuiPs2TuningSettings::derivePresetIndex() const
 
 void GuiPs2TuningSettings::initGui()
 {
-    // Rows: tab strip (drawn only), Restore, Preset, VISIBLE_KNOB_ROWS
-    // knobs, Done.
+    // Rows: Restore, Preset, Target FPS, VISIBLE_KNOB_ROWS knobs, status
+    // (drawn only), Done. Tabs are drawn above the panel. Nine rows total:
+    // that is what fits the Compact panel at 640x448 without overflowing
+    // into the hint row (hardware screenshot showed row 10 spilling out).
     entryLatch = true;
-    configureLegacyLayout(3 + VISIBLE_KNOB_ROWS + 1, true, LegacyOptionsLayoutPreset::Compact);
+    configureLegacyLayout(3 + VISIBLE_KNOB_ROWS + 2, true, LegacyOptionsLayoutPreset::Compact);
     const int_t derived = derivePresetIndex();
     if (derived >= 0)
         presetIndex = derived;
@@ -664,10 +682,12 @@ void GuiPs2TuningSettings::rebuildCategory()
     const int_t w = legacyLayout.contentWidth;
     const int_t h = legacyLayout.rowHeight;
 
-    controlList.push_back(new LegacyGuiButton(BUTTON_RESTORE_DEFAULTS, x, legacyLayout.rowY(1), w, h,
+    controlList.push_back(new LegacyGuiButton(BUTTON_RESTORE_DEFAULTS, x, legacyLayout.rowY(0), w, h,
         uiText("Restore Defaults")));
-    controlList.push_back(new Ps2TuningPresetSlider(BUTTON_PRESET, x, legacyLayout.rowY(2), w, h,
+    controlList.push_back(new Ps2TuningPresetSlider(BUTTON_PRESET, x, legacyLayout.rowY(1), w, h,
         settings, this));
+    controlList.push_back(new Ps2TuningKnobSlider(BUTTON_TARGET_FPS, x, legacyLayout.rowY(2), w, h,
+        settings, &kTargetFpsDef, this));
 
     const CategoryDef &cat = kCategories[categoryIndex];
     const bool worldLoaded = mc != nullptr && mc->theWorld != nullptr;
@@ -682,7 +702,7 @@ void GuiPs2TuningSettings::rebuildCategory()
     }
 
     controlList.push_back(new LegacyGuiButton(BUTTON_DONE,
-        x, legacyLayout.rowY(3 + VISIBLE_KNOB_ROWS), w, h, uiText("Done")));
+        x, legacyLayout.rowY(3 + VISIBLE_KNOB_ROWS + 1), w, h, uiText("Done")));
 
     selectedControlIndex = FIRST_KNOB_CONTROL;
     positionKnobRows();
@@ -880,12 +900,12 @@ void GuiPs2TuningSettings::drawScreen(int_t mouseX, int_t mouseY, float_t partia
     drawLegacyBackground(partialTick);
     const CategoryDef &cat = kCategories[categoryIndex];
 
-    // Tab strip (drawn-only row 0): L1/R1 switch categories; the active tab
-    // is filled, the rest are dimmed. Short names keep each tab legible at
-    // GUI scale 2 inside the ~188px compact panel.
+    // Tab strip above the panel: L1/R1 switch categories; the active tab is
+    // filled and underlined, the rest are dimmed with separators. Names are
+    // trimmed to their slot so neighbouring tabs can never run together.
     {
-        const int_t tabY = legacyLayout.rowY(0);
         const int_t tabH = legacyLayout.rowHeight;
+        const int_t tabY = legacyLayout.panelY - tabH - 2;
         const int_t tabW = legacyLayout.contentWidth / CATEGORY_COUNT;
         for (int_t i = 0; i < CATEGORY_COUNT; ++i)
         {
@@ -896,39 +916,45 @@ void GuiPs2TuningSettings::drawScreen(int_t mouseX, int_t mouseY, float_t partia
             const bool active = i == categoryIndex;
             if (active)
                 drawRect(tabX, tabY, tabRight, tabY + tabH - 1, static_cast<int_t>(0x70406090u));
-            drawCenteredString(fontRenderer, kCategories[i].shortName, tabX + tabW / 2,
+            if (i > 0)
+                drawRect(tabX - 1, tabY + 2, tabX - 1, tabY + tabH - 3, static_cast<int_t>(0x80ffffffu));
+            const std::string label = fontRenderer != nullptr
+                ? fontRenderer->trimStringToWidth(kCategories[i].shortName, std::max(1, tabW - 4))
+                : kCategories[i].shortName;
+            drawCenteredString(fontRenderer, label, tabX + tabW / 2,
                 legacyOptionTextY(tabY, tabH), active ? 0xffffff : 0xa0a0a0);
         }
-        drawRect(legacyLayout.contentX, tabY + tabH - 1,
-            legacyLayout.contentX + legacyLayout.contentWidth, tabY + tabH - 1,
-            static_cast<int_t>(0x90ffffffu));
     }
 
-    const bool worldLoaded = mc != nullptr && mc->theWorld != nullptr;
-    std::string line = statusText;
-    if (line.empty())
+    // Status row inside the panel (drawn only): transient status wins, then
+    // the category apply-note, the scroll counter, and the rebuild note if
+    // it still fits. Everything is trimmed to the panel width — nothing is
+    // ever drawn over the hint row below the panel.
     {
-        line = (categoryIndex == WORLDGEN_CATEGORY && worldLoaded)
-            ? "Locked while a world is loaded: generation changes would mix terrain"
-            : cat.applyNote;
-        line += " | L1/R1 tabs";
-    }
-    drawCenteredString(fontRenderer, line, width / 2,
-        legacyLayout.panelY + legacyLayout.panelHeight + 4, 0xffffff);
-
-    std::string footer = cat.rebuildNote != nullptr ? cat.rebuildNote : "";
-    if (cat.knobCount > VISIBLE_KNOB_ROWS)
-    {
-        char scrollBuf[32];
-        std::snprintf(scrollBuf, sizeof(scrollBuf), "%d-%d/%d", static_cast<int>(scrollOffset) + 1,
-            static_cast<int>(std::min(scrollOffset + VISIBLE_KNOB_ROWS, cat.knobCount)),
-            static_cast<int>(cat.knobCount));
-        footer += footer.empty() ? scrollBuf : std::string(" | ") + scrollBuf;
-    }
-    if (!footer.empty())
-    {
-        drawCenteredString(fontRenderer, footer, width / 2,
-            legacyLayout.panelY + legacyLayout.panelHeight + 16, 0xb0b0b0);
+        const bool worldLoaded = mc != nullptr && mc->theWorld != nullptr;
+        std::string line = statusText;
+        if (line.empty())
+        {
+            line = (categoryIndex == WORLDGEN_CATEGORY && worldLoaded)
+                ? "Locked: world loaded (mixed terrain)"
+                : cat.applyNote;
+        }
+        if (cat.knobCount > VISIBLE_KNOB_ROWS)
+        {
+            char scrollBuf[32];
+            std::snprintf(scrollBuf, sizeof(scrollBuf), "%d-%d/%d", static_cast<int>(scrollOffset) + 1,
+                static_cast<int>(std::min(scrollOffset + VISIBLE_KNOB_ROWS, cat.knobCount)),
+                static_cast<int>(cat.knobCount));
+            line += "  ";
+            line += scrollBuf;
+        }
+        if (cat.rebuildNote != nullptr)
+            line += std::string("  |  ") + cat.rebuildNote;
+        if (fontRenderer != nullptr)
+            line = fontRenderer->trimStringToWidth(line, std::max(1, legacyLayout.contentWidth - 4));
+        const int_t statusY = legacyLayout.rowY(3 + VISIBLE_KNOB_ROWS);
+        drawCenteredString(fontRenderer, line, width / 2,
+            legacyOptionTextY(statusY, legacyLayout.rowHeight), 0xd8d8d8);
     }
 
     updateLegacyPointerHover(mouseX, mouseY);
