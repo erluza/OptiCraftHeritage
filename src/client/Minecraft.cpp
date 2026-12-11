@@ -1,6 +1,8 @@
 #include "net/minecraft/src/WorldSettings.h"
 #include "net/minecraft/src/WorldType.h"
 #include "net/minecraft/src/WorldInfo.h"
+#include "net/minecraft/src/PlayerControllerCreative.h"
+#include "net/minecraft/src/PlayerControllerSP.h"
 #include "net/minecraft/src/NBTTagCompound.h"
 #include "client/Minecraft.h"
 #include "platform/Log.h"
@@ -2230,12 +2232,13 @@ void Minecraft::runTick()
             }
             if (eventKey == lwjgl::Keyboard::KEY_F1)
                 gameSettings->hideGUI = !gameSettings->hideGUI;
-            // Hidden layout toggle (mirrors vanilla's F3+1 charts key): while
-            // F3 is held, "1" flips the debug overlay between the simple
-            // block and the extended PC-like boxes. The PS2 pad equivalent is
-            // SELECT+TRIANGLE, synthesized by Ps2InputMapper as this combo.
-            if (eventKey == lwjgl::Keyboard::KEY_1 && lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_F3))
-                gameSettings->debugInfoExtended = !gameSettings->debugInfoExtended;
+            // Hidden game-mode toggle (mirrors 26.3's F3+F4 mode switcher):
+            // while the F3 overlay toggle is on, F4 flips Survival <->
+            // Creative directly. Pad equivalents SELECT+TRIANGLE and L1+R1
+            // are synthesized by Ps2InputMapper as this same combo.
+            if (eventKey == lwjgl::Keyboard::KEY_F4 && lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_F3) &&
+                gameSettings->showDebugInfo)
+                setCreativeMode(!(playerController != nullptr && playerController->isInCreativeMode()));
             if (eventKey == lwjgl::Keyboard::KEY_F3)
             {
                 if (gameSettings->legacyUI)
@@ -2257,10 +2260,7 @@ void Minecraft::runTick()
 
             for (int_t slot = 0; slot < 9; ++slot)
             {
-                // Slot 1 doubles as the F3+1 layout toggle above; while F3 is
-                // held it must not also switch the hotbar.
-                if (eventKey == lwjgl::Keyboard::KEY_1 + slot &&
-                    !(slot == 0 && lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_F3)))
+                if (eventKey == lwjgl::Keyboard::KEY_1 + slot)
                     thePlayer->inventory->currentItem = slot;
             }
 
@@ -3449,6 +3449,29 @@ bool Minecraft::isAmbientOcclusionEnabled()
 bool Minecraft::isDebugInfoEnabled()
 {
     return theMinecraft != nullptr && theMinecraft->gameSettings->showDebugInfo;
+}
+
+void Minecraft::setCreativeMode(bool creative)
+{
+    if (isMultiplayerWorld() || theWorld == nullptr || thePlayer == nullptr)
+        return;
+
+    const bool alreadyCreative = playerController != nullptr && playerController->isInCreativeMode();
+    if (alreadyCreative == creative)
+        return;
+
+    PlayerController *oldController = playerController;
+    playerController = creative
+    ? static_cast<PlayerController *>(new PlayerControllerCreative(this))
+    : static_cast<PlayerController *>(new PlayerControllerSP(this));
+    delete oldController;
+
+    playerController->onWorldChanged(theWorld);
+    playerController->initializePlayer(thePlayer);
+
+    WorldInfo *worldInfo = theWorld->getWorldInfo();
+    if (worldInfo != nullptr)
+        worldInfo->setGameType(creative ? 1 : 0);
 }
 
 bool Minecraft::lineIsCommand(const std::string &s)

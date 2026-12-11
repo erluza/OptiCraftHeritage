@@ -610,44 +610,7 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 	if (Minecraft::hasPaidCheckTime > 0LL)
 		renderTranslate(0.0f, 32.0f, 0.0f);
 
-	#ifdef PS2_PLATFORM
-	// Simple layout (default on PS2): the compact 6-line block. The hidden
-	// F3+1 / SELECT+TRIANGLE combo flips debugInfoExtended for the PC-like
-	// boxed layout below.
-	if (!mc->gameSettings->debugInfoExtended)
-	{
-	(void)screenWidth;
-	const int_t color = 0xe0e0e0;
-	fontRenderer->beginTextBatch();
-	fontRenderer->drawString("OptiCraft (" + mc->debug + ")", 2, 2, color);
-	fontRenderer->drawString(mc->getDebugLine1(), 2, 12, color);
-	fontRenderer->drawString(mc->getDebugLine2(), 2, 22, color);
-	fontRenderer->drawString(mc->getDebugLine3(), 2, 32, color);
-
-	Runtime &runtime = Runtime::getRuntime();
-	const long_t maxMemory = runtime.maxMemory();
-	const long_t usedMemory = runtime.totalMemory() - runtime.freeMemory();
-	char performanceLine[80];
-	std::snprintf(performanceLine, sizeof(performanceLine),
-				  "CPU:%d%% GPU:%d%% MEM:%lld/%lldMB",
-			   (int_t)(mc->cpuUsagePercent + 0.5f),
-				  (int_t)(mc->gpuUsagePercent + 0.5f),
-				  (long long)(usedMemory / 1024LL / 1024LL),
-				  (long long)(maxMemory / 1024LL / 1024LL));
-	fontRenderer->drawString(performanceLine, 2, 42, color);
-
-	char positionLine[80];
-	std::snprintf(positionLine, sizeof(positionLine), "XYZ: %d %d %d",
-				  MathHelper::floor_double(mc->thePlayer->posX),
-				  MathHelper::floor_double(mc->thePlayer->posY),
-				  MathHelper::floor_double(mc->thePlayer->posZ));
-	fontRenderer->drawString(positionLine, 2, 52, color);
-	fontRenderer->endTextBatch();
-		renderPopMatrix();
-		return;
-	}
-	#endif
-	// [FIX WII / ISSUE #9] Margen de seguridad contra Overscan en el menú F3 para Nintendo Wii.
+		// [FIX WII / ISSUE #9] Margen de seguridad contra Overscan en el menú F3 para Nintendo Wii.
 	// Se desplaza la columna izquierda a 12px y el margen derecho a 12px para evitar recortes en la TV.
 	#if defined(WII_PLATFORM)
 	constexpr int_t safeLeft = 12;

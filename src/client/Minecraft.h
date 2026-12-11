@@ -118,6 +118,7 @@ public:
     static bool isFancyGraphicsEnabled();
     static bool isAmbientOcclusionEnabled();
     static bool isDebugInfoEnabled();
+    void setCreativeMode(bool creative);
 
     bool lineIsCommand(const std::string &s);
 

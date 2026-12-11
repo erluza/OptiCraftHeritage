@@ -16,6 +16,8 @@
 #include "net/minecraft/src/World.h"
 #include "net/minecraft/src/WorldInfo.h"
 #include "pc/lwjgl/Keyboard.h"
+#include "platform/Input.h"
+#include "platform/PlatformConfig.h"
 
 namespace
 {
@@ -40,7 +42,7 @@ LegacyDebugOptions::LegacyDebugOptions(GuiScreen *parent, GameSettings *settings
                                        LegacyOptionsBackgroundMode backgroundModeValue)
 : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue),
 showFpsCheckbox(nullptr), showCoordinatesCheckbox(nullptr), extendedInfoCheckbox(nullptr), autoJumpCheckbox(nullptr), keepInventoryCheckbox(nullptr),
-setDayButton(nullptr), gameModeButton(nullptr), killEntitiesButton(nullptr), multiplayer(false)
+setDayButton(nullptr), gameModeButton(nullptr), killEntitiesButton(nullptr), multiplayer(false), shouldersBothHeld(false)
 {
 }
 
@@ -139,25 +141,8 @@ void LegacyDebugOptions::killEntities()
 
 void LegacyDebugOptions::setCreativeMode(bool creative)
 {
-    if (multiplayer || mc == nullptr || mc->theWorld == nullptr || mc->thePlayer == nullptr)
-        return;
-
-    const bool alreadyCreative = mc->playerController != nullptr && mc->playerController->isInCreativeMode();
-    if (alreadyCreative == creative)
-        return;
-
-    PlayerController *oldController = mc->playerController;
-    mc->playerController = creative
-    ? static_cast<PlayerController *>(new PlayerControllerCreative(mc))
-    : static_cast<PlayerController *>(new PlayerControllerSP(mc));
-    delete oldController;
-
-    mc->playerController->onWorldChanged(mc->theWorld);
-    mc->playerController->initializePlayer(mc->thePlayer);
-
-    WorldInfo *worldInfo = mc->theWorld->getWorldInfo();
-    if (worldInfo != nullptr)
-        worldInfo->setGameType(creative ? 1 : 0);
+    if (mc != nullptr)
+        mc->setCreativeMode(creative);
 }
 
 void LegacyDebugOptions::actionPerformed(GuiButton *button)
@@ -210,12 +195,18 @@ void LegacyDebugOptions::actionPerformed(GuiButton *button)
 
 void LegacyDebugOptions::keyTyped(char_t c, int_t key)
 {
-    // Hidden layout toggle (same combo as gameplay): F3+1 flips between the
-    // simple debug block and the extended PC-like boxes. The pad equivalent
-    // (SELECT+TRIANGLE) works during gameplay, where the overlay is visible.
-    if (key == lwjgl::Keyboard::KEY_1 && lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_F3))
+    // Hidden game-mode toggle (same combo as gameplay; mirrors 26.3's
+    // F3+F4): flips Survival <-> Creative, but only while the "F3 Extended
+    // Info" toggle above is on. USB keyboard reaches this path; pad users
+    // use SELECT+TRIANGLE in gameplay or L1+R1 here (updateScreen).
+    if (key == lwjgl::Keyboard::KEY_F4 && lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_F3) &&
+        settings->showDebugInfo)
     {
-        settings->debugInfoExtended = !settings->debugInfoExtended;
+        const bool creative = mc != nullptr && mc->playerController != nullptr &&
+            mc->playerController->isInCreativeMode();
+        if (mc != nullptr)
+            mc->setCreativeMode(!creative);
+        syncControls();
         return;
     }
     if (key == lwjgl::Keyboard::KEY_F3)
@@ -224,6 +215,32 @@ void LegacyDebugOptions::keyTyped(char_t c, int_t key)
         return;
     }
     LegacyOptionsScreen::keyTyped(c, key);
+}
+
+void LegacyDebugOptions::updateScreen()
+{
+    LegacyOptionsScreen::updateScreen();
+
+    // Pad equivalent of the hidden combo inside this screen: L1+R1 together
+    // flips Survival <-> Creative, but only while the "F3 Extended Info"
+    // toggle is on. Level-based (held bits survive the base screen's own
+    // snapshot poll), edge-triggered on the both-held transition.
+    if (platformTextInputExclusive())
+        return;
+#if PLATFORM_PS2 || PLATFORM_WII || PLATFORM_PSP
+    const PlatformTextInputSnapshot pad = platformTextInputSnapshot(platformMenuPad());
+    const bool bothHeld = pad.connected &&
+        (pad.held & PLATFORM_TEXT_PREV_PAGE) != 0 && (pad.held & PLATFORM_TEXT_NEXT_PAGE) != 0;
+    if (bothHeld && !shouldersBothHeld && settings->showDebugInfo)
+    {
+        const bool creative = mc != nullptr && mc->playerController != nullptr &&
+            mc->playerController->isInCreativeMode();
+        if (mc != nullptr)
+            mc->setCreativeMode(!creative);
+        syncControls();
+    }
+    shouldersBothHeld = bothHeld;
+#endif
 }
 
 void LegacyDebugOptions::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)

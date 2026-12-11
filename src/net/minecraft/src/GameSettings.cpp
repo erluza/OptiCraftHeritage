@@ -147,7 +147,6 @@ void GameSettings::setDefaults()
     hideGUI = false;
     thirdPersonView = 0;
     showDebugInfo = false;
-    debugInfoExtended = false;
     showFps = false;
     showCoordinates = false;
     debugKeepInventory = false;

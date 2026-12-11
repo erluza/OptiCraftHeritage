@@ -168,6 +168,7 @@ const struct { unsigned mask; int code; } kRemappableButtons[] = {
 static bool s_selectArmed = false;
 static bool s_selectComboUsed = false;
 static bool s_selectDebugComboUsed = false;
+static bool s_shouldersBothHeld = false;
 static bool s_startSuppressed = false;
 static bool s_chatRequested = false;
 
@@ -369,13 +370,26 @@ void updateGameplay(const Ps2PadSnapshot& p) {
         if (s_startSuppressed) s_startSuppressed = false;
         else lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_ESCAPE, false);
     }
-    // SELECT+TRIANGLE: hidden debug-layout toggle. Synthesized on SELECT
-    // release as the F3+1 combo Minecraft::runTick (and the USB keyboard)
+    // SELECT+TRIANGLE: hidden game-mode toggle. Synthesized on SELECT
+    // release as the F3+F4 combo Minecraft::runTick (and the USB keyboard)
     // already handle; the plain SELECT tap keeps its F3 pulse.
     if (selectHeld && (p.pressed & PAD_TRIANGLE))
     {
         s_selectDebugComboUsed = true;
         s_selectComboUsed = true;
+    }
+    // L1+R1 together: same hidden game-mode toggle, works the moment both are
+    // held (the X-Ray four-shoulder chord still wins by excluding triggers).
+    {
+        const bool shouldersBoth = !xrayChord && (p.held & PAD_L1) != 0 && (p.held & PAD_R1) != 0;
+        if (shouldersBoth && !s_shouldersBothHeld)
+        {
+            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F3, true);
+            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F4, true);
+            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F4, false);
+            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F3, false);
+        }
+        s_shouldersBothHeld = shouldersBoth;
     }
     if (p.pressed & (PAD_SQUARE | PAD_TRIANGLE)) ps2SetMenuPad(0);
     if (!xrayChord && (p.pressed & PAD_R1)) lwjgl::Mouse::detail::pushWheel(-1, 0, 0);
@@ -384,10 +398,10 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     if (p.released & PAD_R3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, false);
     if (p.released & PAD_SELECT) {
         if (s_selectArmed && s_selectDebugComboUsed) {
-            // F3+1 as one synthesized combo, consumed in order by runTick.
+            // F3+F4 as one synthesized combo, consumed in order by runTick.
             lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F3, true);
-            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_1, true);
-            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_1, false);
+            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F4, true);
+            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F4, false);
             lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F3, false);
         } else if (s_selectArmed && !s_selectComboUsed) {
             // F3 only when SELECT did not take part in a combo; the tap

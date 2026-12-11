@@ -14,6 +14,7 @@ public:
 
     void initGui() override;
     void drawScreen(int_t mouseX, int_t mouseY, float_t partialTick) override;
+    void updateScreen() override;
 
 protected:
     void actionPerformed(GuiButton *button) override;
@@ -34,4 +35,5 @@ private:
     LegacyGuiButton *gameModeButton;
     LegacyGuiButton *killEntitiesButton;
     bool multiplayer;
+    bool shouldersBothHeld;
 };

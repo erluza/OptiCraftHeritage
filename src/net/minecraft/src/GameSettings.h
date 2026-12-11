@@ -115,9 +115,6 @@ public:
 	bool hideGUI;
 	int_t thirdPersonView;
 	bool showDebugInfo;
-	// F3 overlay layout: false = simple PS2 block, true = PC-like boxes.
-	// Toggled by the hidden F3+1 / SELECT+TRIANGLE combo; runtime only.
-	bool debugInfoExtended;
 	bool showFps;
 	bool showCoordinates;
 	bool debugKeepInventory;
