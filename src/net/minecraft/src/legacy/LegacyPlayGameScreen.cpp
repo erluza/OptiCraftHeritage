@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "GuiImportWorldList.h"
+#include "GuiReadOnlyWorldBrowser.h"
 #include "LegacyCreateWorldScreen.h"
 #include "LegacyGuiButton.h"
 #include "LegacyMainMenuLayout.h"
@@ -38,6 +39,7 @@ enum LegacyPlayButtonId
     BUTTON_CREATE_WORLD = 100,
     BUTTON_TUTORIAL = 101,
     BUTTON_IMPORT_WORLD = 102,
+    BUTTON_USB_WORLDS = 103,
     BUTTON_WORLD_BASE = 200,
     // World-action rows. Kept far above BUTTON_WORLD_BASE, which grows with
     // the save count (BUTTON_WORLD_BASE + saveIndex), so no reachable save
@@ -49,6 +51,17 @@ enum LegacyPlayButtonId
 };
 
 constexpr int_t WORLD_ACTION_ROW_COUNT = 4;
+
+// Create New World, then the shared tutorial/import row (plus the PS2 USB
+// entry). World rows begin right after these fixed controls.
+int_t firstWorldControlIndex()
+{
+#if PLATFORM_PS2
+    return 4;
+#else
+    return 3;
+#endif
+}
 
 constexpr int_t PLAY_PANEL_TARGET_HEIGHT = 274;
 constexpr int_t PLAY_CONTENT_INSET = 10;
@@ -275,8 +288,24 @@ void LegacyPlayGameScreen::rebuildButtons()
 
         // Share the second fixed row between the tutorial and the world
         // importer. Keeping both on one row preserves the number of visible
-        // saves that the Legacy panel had before the importer existed.
+        // saves that the Legacy panel had before the importer existed. On the
+        // PS2 the row also offers opening a world from USB in place, which is
+        // the only practical way to play a large Java save without copying it
+        // onto the memory card.
         const int_t fixedGap = 4;
+#if PLATFORM_PS2
+        const int_t fixedWidth = std::max<int_t>(1, (layout.contentWidth - fixedGap * 2) / 3);
+        const int_t lastWidth = std::max<int_t>(1,
+            layout.contentWidth - fixedWidth * 2 - fixedGap * 2);
+        controlList.push_back(new LegacyGuiButton(BUTTON_TUTORIAL, layout.contentX, layout.rowY(row),
+            fixedWidth, layout.rowHeight, uiText("Tutorial")));
+        controlList.push_back(new LegacyGuiButton(BUTTON_IMPORT_WORLD,
+            layout.contentX + fixedWidth + fixedGap, layout.rowY(row),
+            fixedWidth, layout.rowHeight, uiText("Import")));
+        controlList.push_back(new LegacyGuiButton(BUTTON_USB_WORLDS,
+            layout.contentX + (fixedWidth + fixedGap) * 2, layout.rowY(row),
+            lastWidth, layout.rowHeight, uiText("USB Worlds")));
+#else
         const int_t tutorialWidth = std::max<int_t>(1, (layout.contentWidth - fixedGap) / 2);
         const int_t importWidth = std::max<int_t>(1, layout.contentWidth - tutorialWidth - fixedGap);
         controlList.push_back(new LegacyGuiButton(BUTTON_TUTORIAL, layout.contentX, layout.rowY(row),
@@ -284,6 +313,7 @@ void LegacyPlayGameScreen::rebuildButtons()
         controlList.push_back(new LegacyGuiButton(BUTTON_IMPORT_WORLD,
             layout.contentX + tutorialWidth + fixedGap, layout.rowY(row),
             importWidth, layout.rowHeight, uiText("Import World")));
+#endif
         ++row;
 
         for (int_t i = 0; i < visibleWorldCount; ++i)
@@ -324,7 +354,7 @@ void LegacyPlayGameScreen::closeWorldActions()
         page = saveIndex / std::max<int_t>(1, maxVisibleWorlds());
     rebuildButtons();
     // Put the cursor back on the world row the actions belonged to.
-    const int_t controlIndex = 3 + (saveIndex - firstWorldIndex);
+    const int_t controlIndex = firstWorldControlIndex() + (saveIndex - firstWorldIndex);
     if (saveIndex >= firstWorldIndex && saveIndex < firstWorldIndex + visibleWorldCount &&
         controlIndex >= 0 && controlIndex < static_cast<int_t>(controlList.size()) &&
         controlList[controlIndex] != nullptr && controlList[controlIndex]->id == BUTTON_WORLD_BASE + saveIndex)
@@ -412,7 +442,8 @@ void LegacyPlayGameScreen::moveSelection(int_t direction)
     {
         ++page;
         rebuildButtons();
-        selectControl(std::min<int_t>(3, static_cast<int_t>(controlList.size()) - 1));
+        selectControl(std::min<int_t>(firstWorldControlIndex(),
+                                      static_cast<int_t>(controlList.size()) - 1));
         mc->sndManager->playSoundFX("random.scroll", 1.0f, 1.0f);
     }
 }
@@ -482,6 +513,11 @@ void LegacyPlayGameScreen::actionPerformed(GuiButton *button)
     if (button->id == BUTTON_IMPORT_WORLD)
     {
         mc->displayGuiScreen(new GuiImportWorldList(this));
+        return;
+    }
+    if (button->id == BUTTON_USB_WORLDS)
+    {
+        mc->displayGuiScreen(new GuiReadOnlyWorldBrowser(this));
         return;
     }
     if (button->id == BUTTON_WORLD_ACTION_PLAY)

@@ -22,6 +22,10 @@
 #include "platform/Input.h"
 #endif
 
+#if PLATFORM_PS2
+#include "ps2/storage/Ps2Storage.h"
+#endif
+
 #include <algorithm>
 #include <cstdio>
 #include <memory>
@@ -45,6 +49,16 @@ const std::string SECTION = "\xc2\xa7";
 void worldBrowserSelection(void *userData, const std::string &path)
 {
     static_cast<GuiImportWorldList *>(userData)->acceptBrowserFile(path);
+}
+
+std::string initialImportRoot()
+{
+#if PLATFORM_PS2
+    // The PS2 importer exists for worlds on the USB drive; start there.
+    return Ps2Storage::massRoot();
+#else
+    return std::string();
+#endif
 }
 
 #if PLATFORM_PC
@@ -187,7 +201,7 @@ GuiImportWorldList::GuiImportWorldList(GuiScreen *parent)
 {
     screenTitle = "Import World";
     emptyMessage1 = "No world packages found.";
-    emptyMessage2 = "Place .ochworld files in the 'impworlds' folder next to mods and texturepacks.";
+    emptyMessage2 = "Place packages/world folders in 'impworlds', mass:/worlds or mass:/saves, or use Browse Files.";
 }
 
 GuiImportWorldList::~GuiImportWorldList()
@@ -274,7 +288,8 @@ void GuiImportWorldList::actionPerformed(GuiButton *button)
     if (button->id == 4)
     {
         mc->displayGuiScreen(new GuiFileBrowser(this, worldBrowserSelection, this,
-            {".ochworld", ".zip"}, "Import World"));
+            {".ochworld", ".zip"}, "Import World",
+            FileBrowserMode::WorldsAndPackages, initialImportRoot()));
         return;
     }
 
@@ -336,9 +351,15 @@ void GuiImportWorldList::acceptBrowserFile(const std::string &path)
         return;
 
     WorldPackInfo world;
-    if (!WorldPackReader::readInfo(path, world))
+    const bool isDirectory = PlatformStorage::pathIsDirectory(path);
+    const bool read = isDirectory ? WorldPackReader::readDirectoryInfo(path, world)
+                                  : WorldPackReader::readInfo(path, world);
+    if (!read)
     {
-        fileDialogMessage = world.error.empty() ? "Selected file is not a valid world package." : world.error;
+        fileDialogMessage = world.error.empty()
+            ? (isDirectory ? "Selected folder is not a Minecraft world."
+                           : "Selected file is not a valid world package.")
+            : world.error;
         return;
     }
 

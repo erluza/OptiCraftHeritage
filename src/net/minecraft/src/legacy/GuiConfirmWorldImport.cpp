@@ -1,6 +1,7 @@
 #include "GuiConfirmWorldImport.h"
 
 #include "GuiImportWorldList.h"
+#include "LegacyReadOnlyWorld.h"
 #include "java/File.h"
 #include "net/minecraft/src/FontRenderer.h"
 #include "net/minecraft/src/GuiButton.h"
@@ -90,8 +91,23 @@ void GuiConfirmWorldImport::initGui()
     }
 #endif
 
-    controlList.push_back(new GuiButton(1, width / 2 - 155, height - 35, 150, 20, "Import World"));
-    controlList.push_back(new GuiButton(2, width / 2 + 5, height - 35, 150, 20, "Cancel"));
+    const bool canPlayInPlace = worldInfo.directory && worldInfo.saveVersion == 19133;
+    if (canPlayInPlace)
+    {
+        // A world folder can be opened where it is. Import still copies it for
+        // players who want it in the active save storage.
+        controlList.push_back(new GuiButton(4, width / 2 - 155, height - 35, 100, 20,
+                                            "Play Read-Only"));
+        controlList.push_back(new GuiButton(1, width / 2 - 50, height - 35, 100, 20,
+                                            "Import (Copy)"));
+        controlList.push_back(new GuiButton(2, width / 2 + 55, height - 35, 100, 20, "Cancel"));
+    }
+    else
+    {
+        controlList.push_back(new GuiButton(1, width / 2 - 155, height - 35, 150, 20,
+                                            "Import World"));
+        controlList.push_back(new GuiButton(2, width / 2 + 5, height - 35, 150, 20, "Cancel"));
+    }
 }
 
 void GuiConfirmWorldImport::actionPerformed(GuiButton *button)
@@ -102,6 +118,17 @@ void GuiConfirmWorldImport::actionPerformed(GuiButton *button)
     if (button->id == 2)
     {
         mc->displayGuiScreen(parentScreen);
+        return;
+    }
+
+    if (button->id == 4)
+    {
+        std::string error;
+        if (!LegacyReadOnlyWorld::play(mc, worldInfo.filePath, error))
+        {
+            isError = true;
+            statusMessage = error.empty() ? "This world could not be opened." : error;
+        }
         return;
     }
 
@@ -147,7 +174,10 @@ void GuiConfirmWorldImport::actionPerformed(GuiButton *button)
 
     std::string worldDir;
     std::string error;
-    if (!WorldPackReader::importTo(worldInfo, savesDir, desiredName, worldDir, error))
+    const bool imported = worldInfo.directory
+        ? WorldPackReader::importDirectoryTo(worldInfo, savesDir, desiredName, worldDir, error)
+        : WorldPackReader::importTo(worldInfo, savesDir, desiredName, worldDir, error);
+    if (!imported)
     {
         isError = true;
         statusMessage = error.empty() ? "Could not import the world." : error;
@@ -221,9 +251,12 @@ void GuiConfirmWorldImport::drawScreen(int_t mouseX, int_t mouseY, float_t parti
 
     const std::string archiveStr = formatWorldSize(worldInfo.archiveSize);
     const std::string neededStr = formatWorldSize(worldInfo.worldBytes);
+    const std::string sourceLabel = worldInfo.directory ? "Folder: " : "Package: ";
+    const std::string sizeLabel = worldInfo.directory
+        ? "  " + SECTION + "7(" + neededStr + ")"
+        : "  " + SECTION + "7(" + archiveStr + " -> " + neededStr + ")";
     drawCenteredString(fontRenderer,
-        SECTION + "fPackage: " + SECTION + "a" + worldInfo.fileName +
-        "  " + SECTION + "7(" + archiveStr + " -> " + neededStr + ")",
+        SECTION + "f" + sourceLabel + SECTION + "a" + worldInfo.fileName + sizeLabel,
         width / 2, 50, 0xFFFFFF);
 
     bool isMemoryCard = false;

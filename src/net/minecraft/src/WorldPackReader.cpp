@@ -364,6 +364,108 @@ bool isWorldPayloadFile(const std::string& path, int saveVersion)
     return false;
 }
 
+void accumulateDirectoryWorldBytes(const std::string& directory, const std::string& relative,
+                                   int saveVersion, std::int64_t& total)
+{
+    std::vector<std::string> entries;
+    if (!PlatformStorage::listPathEntries(directory, entries))
+        return;
+
+    for (const std::string& entry : entries)
+    {
+        if (entry.empty() || entry == "." || entry == "..")
+            continue;
+
+        const std::string child = PlatformStorage::join(directory, entry);
+        const std::string childRelative = relative.empty() ? entry : relative + "/" + entry;
+
+        if (PlatformStorage::pathIsDirectory(child))
+        {
+            accumulateDirectoryWorldBytes(child, childRelative, saveVersion, total);
+            continue;
+        }
+
+        if (!isWorldPayloadFile(childRelative, saveVersion))
+            continue;
+
+        const std::int64_t size = PlatformStorage::getFileSize(child);
+        if (size > 0 && total <= std::numeric_limits<std::int64_t>::max() - size)
+            total += size;
+    }
+}
+
+bool copyFileChunked(const std::string& source, const std::string& destination,
+                     std::string& outError)
+{
+    FILE* input = std::fopen(source.c_str(), "rb");
+    if (input == nullptr)
+    {
+        outError = "Could not open a source file.";
+        return false;
+    }
+
+    const bool written = PlatformStorage::writeStreaming(destination,
+        [input](void* buffer, std::size_t maxLength) -> int
+        {
+            const std::size_t read = std::fread(buffer, 1, maxLength, input);
+            if (read == 0 && std::ferror(input) != 0)
+                return -1;
+            return static_cast<int>(read);
+        });
+    std::fclose(input);
+
+    if (!written)
+        outError = "Write failed (storage or card full).";
+    return written;
+}
+
+bool copyWorldDirectoryContents(const std::string& sourceDir, const std::string& destinationDir,
+                                const std::string& relative, int saveVersion,
+                                bool& wroteLevel, std::string& outError)
+{
+    std::vector<std::string> entries;
+    if (!PlatformStorage::listPathEntries(sourceDir, entries))
+    {
+        outError = "Could not read the world folder.";
+        return false;
+    }
+
+    for (const std::string& entry : entries)
+    {
+        if (entry.empty() || entry == "." || entry == "..")
+            continue;
+
+        const std::string source = PlatformStorage::join(sourceDir, entry);
+        const std::string destination = PlatformStorage::join(destinationDir, entry);
+        const std::string childRelative = relative.empty() ? entry : relative + "/" + entry;
+
+        if (PlatformStorage::pathIsDirectory(source))
+        {
+            if (!copyWorldDirectoryContents(source, destination, childRelative, saveVersion,
+                                            wroteLevel, outError))
+                return false;
+            continue;
+        }
+
+        if (!isWorldPayloadFile(childRelative, saveVersion))
+            continue;
+
+        const std::string parent = PlatformStorage::parent(destination);
+        if (!parent.empty() && !PlatformStorage::mkdirs(parent))
+        {
+            outError = "Could not create a world subdirectory.";
+            return false;
+        }
+
+        if (!copyFileChunked(source, destination, outError))
+            return false;
+
+        if (equalsIgnoreCase(childRelative, "level.dat"))
+            wroteLevel = true;
+    }
+    return true;
+}
+
 bool stripRootPrefix(const std::string& path, const std::string& prefix, std::string& outRelative)
 {
     if (prefix.empty())
@@ -521,6 +623,14 @@ std::vector<std::string> importDirectories(const std::string& dataDir)
     addUnique(directories, "mass:/OptiCraftHeritage/IMPWORLDS");
     addUnique(directories, "mass:/impworlds");
     addUnique(directories, "mass:/IMPWORLDS");
+    // The same two well-known USB folders the skin picker scans. A world
+    // copied there is found by the importer without any browsing.
+    addUnique(directories, "mass:/worlds");
+    addUnique(directories, "mass:/saves");
+    addUnique(directories, "mass:/OptiCraftHeritage/worlds");
+    addUnique(directories, "mass:/OptiCraftHeritage/saves");
+    addUnique(directories, "mass0:/worlds");
+    addUnique(directories, "mass0:/saves");
 #endif
 
     addUnique(directories, "./impworlds");
@@ -551,6 +661,60 @@ std::string savesDirectory(const std::string& dataDir)
     if (ClientPlatformPolicy::saveConverterUsesSavesSubdirectory())
         return PlatformStorage::join(dataDir, "saves");
     return dataDir;
+}
+
+bool readDirectoryInfo(const std::string& directoryPath, WorldPackInfo& outInfo)
+{
+    outInfo = WorldPackInfo();
+
+    std::string normalized = PlatformStorage::normalizeSlashes(directoryPath);
+    while (normalized.size() > 1 && normalized.back() == '/')
+        normalized.pop_back();
+
+    outInfo.filePath = normalized;
+    outInfo.fileName = baseName(normalized);
+    outInfo.name = outInfo.fileName;
+    outInfo.version = "1.0";
+    outInfo.author = "Unknown";
+    outInfo.description = "Minecraft world folder";
+    outInfo.directory = true;
+
+    if (normalized.empty() || !PlatformStorage::pathIsDirectory(normalized))
+    {
+        outInfo.error = "This is not a folder.";
+        return false;
+    }
+
+    const std::string levelDat = PlatformStorage::join(normalized, "level.dat");
+    if (!PlatformStorage::exists(levelDat))
+    {
+        outInfo.error = "level.dat not found: this is not a world.";
+        return false;
+    }
+
+    std::vector<unsigned char> levelBytes;
+    if (!PlatformStorage::readFile(levelDat, levelBytes) ||
+        !readLevelInfo(levelBytes, outInfo))
+    {
+        outInfo.error = "level.dat could not be read.";
+        return false;
+    }
+
+    if (outInfo.saveVersion != 19132 && outInfo.saveVersion != 19133)
+    {
+        outInfo.error = "Unsupported world version.";
+        return false;
+    }
+
+    if (!outInfo.levelName.empty())
+        outInfo.name = outInfo.levelName;
+
+    std::int64_t bytes = 0;
+    accumulateDirectoryWorldBytes(normalized, std::string(), outInfo.saveVersion, bytes);
+    outInfo.worldBytes = bytes;
+    outInfo.archiveSize = bytes;
+    outInfo.valid = true;
+    return true;
 }
 
 bool readInfo(const std::string& filePath, WorldPackInfo& outInfo)
@@ -767,13 +931,24 @@ std::vector<WorldPackInfo> scan(const std::string& dataDir, std::vector<std::str
 
         for (const std::string& fileName : entries)
         {
-            if (!hasSuffixIgnoreCase(fileName, ".ochworld") &&
-                !hasSuffixIgnoreCase(fileName, ".zip"))
-                continue;
-
             const std::string fullPath = PlatformStorage::join(directory, fileName);
+
             WorldPackInfo info;
-            readInfo(fullPath, info);
+            const bool isDirectory = PlatformStorage::pathIsDirectory(fullPath);
+            if (isDirectory)
+            {
+                // An unpacked save can sit beside the packages; list it so it
+                // can be imported (copied) or opened in place on consoles.
+                if (!readDirectoryInfo(fullPath, info))
+                    continue;
+            }
+            else
+            {
+                if (!hasSuffixIgnoreCase(fileName, ".ochworld") &&
+                    !hasSuffixIgnoreCase(fileName, ".zip"))
+                    continue;
+                readInfo(fullPath, info);
+            }
 
             bool duplicate = false;
             for (WorldPackInfo& existing : results)
@@ -913,6 +1088,55 @@ bool importTo(const WorldPackInfo& info, const std::string& savesDir,
     outWorldDir = worldDir;
     MC_LOG_INFO("worldimport", "Imported '%s' -> '%s'\n",
                 info.fileName.c_str(), worldDir.c_str());
+    return true;
+}
+
+bool importDirectoryTo(const WorldPackInfo& info, const std::string& savesDir,
+                       const std::string& desiredName, std::string& outWorldDir,
+                       std::string& outError)
+{
+    outWorldDir.clear();
+    outError.clear();
+
+    if (!info.valid || !info.directory)
+    {
+        outError = info.error.empty() ? "Folder is not a valid world." : info.error;
+        return false;
+    }
+    if (savesDir.empty() || PlatformStorage::hasPrefix(savesDir, "nosave:"))
+    {
+        outError = "Save storage is not available.";
+        return false;
+    }
+    if (!PlatformStorage::mkdirs(savesDir))
+    {
+        outError = "Could not create the save directory.";
+        return false;
+    }
+
+    const std::string folder = uniqueWorldFolder(savesDir,
+        desiredName.empty() ? "ImportedWorld" : desiredName);
+    const std::string worldDir = PlatformStorage::join(savesDir, folder);
+    if (!PlatformStorage::mkdirs(worldDir))
+    {
+        outError = "Could not create the world directory.";
+        return false;
+    }
+
+    bool wroteLevel = false;
+    if (!copyWorldDirectoryContents(info.filePath, worldDir, std::string(), info.saveVersion,
+                                    wroteLevel, outError) ||
+        !wroteLevel)
+    {
+        if (outError.empty())
+            outError = "World folder did not contain level.dat.";
+        removeRecursively(worldDir);
+        return false;
+    }
+
+    outWorldDir = worldDir;
+    MC_LOG_INFO("worldimport", "Imported folder '%s' -> '%s'\n",
+                info.filePath.c_str(), worldDir.c_str());
     return true;
 }
 }

@@ -172,16 +172,24 @@ Chunk *AnvilChunkLoader::loadChunk(World *world, int_t x, int_t z, ChunkLoadStat
     }
     catch (const std::exception &e)
     {
-        MC_LOG_ERROR("chunk", "Invalid Anvil chunk %d,%d: %s\n", x, z, e.what());
+        // Terrain the read-only source never generated is expected to be
+        // absent; it is generated in memory rather than treated as a corrupt
+        // save. A writable world keeps the old error-level report.
+        if (readOnly)
+            MC_LOG_DEBUG("chunk", "Read-only chunk %d,%d has no stored region: %s\n",
+                         x, z, e.what());
+        else
+            MC_LOG_ERROR("chunk", "Invalid Anvil chunk %d,%d: %s\n", x, z, e.what());
         if (status != nullptr)
-            *status = ChunkLoadStatus::ReadError;
+            *status = readOnly ? ChunkLoadStatus::Missing : ChunkLoadStatus::ReadError;
         return nullptr;
     }
     catch (...)
     {
-        MC_LOG_ERROR("chunk", "Invalid Anvil chunk %d,%d\n", x, z);
+        if (!readOnly)
+            MC_LOG_ERROR("chunk", "Invalid Anvil chunk %d,%d\n", x, z);
         if (status != nullptr)
-            *status = ChunkLoadStatus::ReadError;
+            *status = readOnly ? ChunkLoadStatus::Missing : ChunkLoadStatus::ReadError;
         return nullptr;
     }
 }
@@ -198,9 +206,24 @@ bool AnvilChunkLoader::isChunkSaved(int_t x, int_t z)
 
     // Same acquisition as loadChunk(), so this reads the header of the
     // RegionFile the writer updates rather than a second, stale instance.
-    std::shared_ptr<RegionFile> region = RegionFileCache::acquireRegionFile(
-        worldDir, x, z, RegionFileCache::Format::Anvil, readOnly);
-    return region != nullptr && region->hasChunk(x & 31, z & 31);
+    // A read-only world has no region file for terrain it never generated:
+    // RegionFile reports that by throwing, and the answer here is simply
+    // "not saved" so the provider generates the column in memory.
+    try
+    {
+        std::shared_ptr<RegionFile> region = RegionFileCache::acquireRegionFile(
+            worldDir, x, z, RegionFileCache::Format::Anvil, readOnly);
+        return region != nullptr && region->hasChunk(x & 31, z & 31);
+    }
+    catch (const std::exception &e)
+    {
+        MC_LOG_DEBUG("chunk", "No read-only region for chunk %d,%d: %s\n", x, z, e.what());
+        return false;
+    }
+    catch (...)
+    {
+        return false;
+    }
 }
 
 bool AnvilChunkLoader::readChunkData(int_t x, int_t z, std::vector<byte_t> &data,
@@ -226,19 +249,40 @@ bool AnvilChunkLoader::readChunkData(int_t x, int_t z, std::vector<byte_t> &data
     if (storageDisabled)
         return false;
 
-    std::shared_ptr<RegionFile> region = RegionFileCache::acquireRegionFile(
-        worldDir, x, z, RegionFileCache::Format::Anvil, readOnly);
-    RegionFile::ReadStatus readStatus = RegionFile::ReadStatus::Missing;
-    if (!region->getChunkData(x & 31, z & 31, data, &readStatus))
+    try
     {
-        if (status != nullptr && readStatus != RegionFile::ReadStatus::Missing)
-            *status = ChunkLoadStatus::ReadError;
+        std::shared_ptr<RegionFile> region = RegionFileCache::acquireRegionFile(
+            worldDir, x, z, RegionFileCache::Format::Anvil, readOnly);
+        RegionFile::ReadStatus readStatus = RegionFile::ReadStatus::Missing;
+        if (!region->getChunkData(x & 31, z & 31, data, &readStatus))
+        {
+            if (status != nullptr && readStatus != RegionFile::ReadStatus::Missing)
+                *status = ChunkLoadStatus::ReadError;
+            return false;
+        }
+
+        if (status != nullptr)
+            *status = ChunkLoadStatus::Loaded;
+        return true;
+    }
+    catch (const std::exception &e)
+    {
+        // Same rule as isChunkSaved(): an ungenerated read-only region is
+        // missing data, not a fatal error. The worker must be able to fall
+        // back to generating the column.
+        MC_LOG_DEBUG("chunk", "No read-only region data for chunk %d,%d: %s\n", x, z, e.what());
+        data.clear();
+        if (status != nullptr)
+            *status = ChunkLoadStatus::Missing;
         return false;
     }
-
-    if (status != nullptr)
-        *status = ChunkLoadStatus::Loaded;
-    return true;
+    catch (...)
+    {
+        data.clear();
+        if (status != nullptr)
+            *status = ChunkLoadStatus::Missing;
+        return false;
+    }
 }
 
 Chunk *AnvilChunkLoader::decodeChunkBlocksFromData(World *world, int_t x, int_t z,

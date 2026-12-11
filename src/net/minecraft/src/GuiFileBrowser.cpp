@@ -51,6 +51,7 @@ struct NamedEntry
 {
     std::string name;
     bool directory = false;
+    bool world = false;
 };
 
 std::string lowerCase(const std::string &text)
@@ -75,12 +76,15 @@ bool entryLess(const NamedEntry &a, const NamedEntry &b)
 } // namespace
 
 GuiFileBrowser::GuiFileBrowser(GuiScreen *parent, SelectionHandler handler, void *userData,
-    const std::vector<std::string> &extensions, const std::string &title)
+    const std::vector<std::string> &extensions, const std::string &title,
+    FileBrowserMode modeValue, const std::string &initialPathValue)
     : parentScreen(parent)
     , handler(handler)
     , userData(userData)
     , extensions(extensions)
     , screenTitle(title)
+    , mode(modeValue)
+    , initialPath(initialPathValue)
 {
     // The extension list is compared in lower case, so the caller may spell
     // it however it likes.
@@ -103,7 +107,18 @@ void GuiFileBrowser::initGui()
         width - BROWSER_MARGIN * 2, BROWSER_FIELD_HEIGHT, jstring(""));
     pathField->setMaxStringLength(200);
 
-    listLocations();
+    // A caller that already knows where the interesting saves are (the PS2
+    // read-only browser starts on the USB drive) skips the location list.
+    if (!initialPath.empty() && PlatformStorage::pathIsDirectory(initialPath))
+    {
+        locationRoot = initialPath;
+        listFolder(initialPath);
+        initialPath.clear();
+    }
+    else
+    {
+        listLocations();
+    }
 }
 
 void GuiFileBrowser::listLocations()
@@ -181,11 +196,20 @@ void GuiFileBrowser::listFolder(const std::string &path)
             continue;
         NamedEntry named;
         named.name = entry;
-        named.directory = PlatformStorage::pathIsDirectory(PlatformStorage::join(path, entry));
+        const std::string fullPath = PlatformStorage::join(path, entry);
+        named.directory = PlatformStorage::pathIsDirectory(fullPath);
         if (named.directory)
+        {
+            // A save is a folder with level.dat; the world modes make those
+            // selectable so they can be opened where they are.
+            named.world = mode != FileBrowserMode::Files &&
+                PlatformStorage::exists(PlatformStorage::join(fullPath, "level.dat"));
             folders.push_back(named);
+        }
         else if (isAcceptedFile(entry))
+        {
             files.push_back(named);
+        }
     }
 
     std::sort(folders.begin(), folders.end(), entryLess);
@@ -197,6 +221,7 @@ void GuiFileBrowser::listFolder(const std::string &path)
         row.kind = FileBrowserRowKind::Folder;
         row.label = folder.name;
         row.fullPath = PlatformStorage::join(path, folder.name);
+        row.isWorld = folder.world;
         rows.push_back(row);
     }
     for (const NamedEntry &file : files)
@@ -275,6 +300,17 @@ void GuiFileBrowser::applyTypedPath()
     const std::string normalized = PlatformStorage::normalizeSlashes(typed);
     if (PlatformStorage::pathIsDirectory(normalized))
     {
+        // In the world modes a typed path can name the world directly; the
+        // same folder stays a place to go when it has no level.dat.
+        if (mode != FileBrowserMode::Files &&
+            PlatformStorage::exists(PlatformStorage::join(normalized, "level.dat")))
+        {
+            pathField->setText(jstring(""));
+            if (onWorldFolderChosen(normalized))
+                return;
+            finish(normalized);
+            return;
+        }
         // A folder is a place to go, not a file to pick.
         pathField->setText(jstring(""));
         enterFolder(normalized);
@@ -318,6 +354,18 @@ void GuiFileBrowser::finish(const std::string &path)
         handler(userData, path);
     if (mc != nullptr)
         mc->displayGuiScreen(parentScreen);
+}
+
+bool GuiFileBrowser::onWorldFolderChosen(const std::string &path)
+{
+    (void)path;
+    return false;
+}
+
+void GuiFileBrowser::setStatusMessage(const std::string &message, bool isError)
+{
+    statusMessage = message;
+    statusIsError = isError;
 }
 
 bool GuiFileBrowser::isAcceptedFile(const std::string &name) const
@@ -467,6 +515,16 @@ void GuiFileBrowser::activateSelection()
         goUp();
         break;
     case FileBrowserRowKind::Folder:
+        if (row.isWorld)
+        {
+            // The subclass may open the world in place; otherwise hand the
+            // folder to the caller's selection handler (the importer uses this
+            // to copy a world folder the player picked).
+            if (onWorldFolderChosen(row.fullPath))
+                break;
+            finish(row.fullPath);
+            break;
+        }
         enterFolder(row.fullPath);
         break;
     case FileBrowserRowKind::File:
@@ -705,7 +763,7 @@ void GuiFileBrowser::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
         : width - BROWSER_MARGIN;
     const int_t rowWidth = std::max<int_t>(40, rowRight - rowX);
     const auto drawListRow = [&](int_t displayRow, int_t selectionRow, const std::string &label,
-        bool directory, bool file)
+        bool directory, bool file, bool world)
     {
         const int_t rowY = BROWSER_LIST_TOP + displayRow * BROWSER_ROW_HEIGHT;
         const bool selected = selectedRow == selectionRow;
@@ -717,7 +775,9 @@ void GuiFileBrowser::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
             selected ? 0xC0A0B8E8 : 0x60404040);
 
         std::string prefix;
-        if (directory)
+        if (world)
+            prefix = "[WORLD] ";
+        else if (directory)
             prefix = "[DIR]  ";
         else if (file)
             prefix = "[FILE] ";
@@ -728,8 +788,8 @@ void GuiFileBrowser::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
             selected ? 0xFFFFFF : (directory ? 0xE0E0A0 : 0xD0D0D0));
     };
 
-    drawListRow(0, 0, uiText("Type path"), false, false);
-    drawListRow(1, 1, uiText("Cancel"), false, false);
+    drawListRow(0, 0, uiText("Type path"), false, false, false);
+    drawListRow(1, 1, uiText("Cancel"), false, false, false);
     const int_t first = page * visibleRowCount();
     const int_t count = std::min<int_t>(visibleRowCount(),
         std::max<int_t>(0, static_cast<int_t>(rows.size()) - first));
@@ -739,7 +799,7 @@ void GuiFileBrowser::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
         drawListRow(FIXED_ROW_COUNT + i, FIXED_ROW_COUNT + first + i, row.label,
             row.kind == FileBrowserRowKind::Location || row.kind == FileBrowserRowKind::Folder ||
             row.kind == FileBrowserRowKind::Parent,
-            row.kind == FileBrowserRowKind::File);
+            row.kind == FileBrowserRowKind::File, row.isWorld);
     }
 
 #if PLATFORM_PC

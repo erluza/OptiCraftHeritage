@@ -23,6 +23,10 @@ struct WorldPackInfo
     std::int64_t archiveSize = 0;
     std::int64_t worldBytes = 0;
     bool valid = false;
+    // True when filePath names an unpacked world directory instead of a ZIP
+    // package. Such a world can be imported by copying it, or played in place
+    // through LegacyReadOnlyWorld.
+    bool directory = false;
 };
 
 namespace WorldPackReader
@@ -41,6 +45,10 @@ namespace WorldPackReader
     // Reads metadata and validates the package without extracting it.
     bool readInfo(const std::string& filePath, WorldPackInfo& outInfo);
 
+    // Reads an unpacked world directory (the shape a Java save has on a USB
+    // drive). level.dat is the marker, exactly as it is for a package.
+    bool readDirectoryInfo(const std::string& directoryPath, WorldPackInfo& outInfo);
+
     // Scans every candidate impworlds directory and removes duplicates by file
     // name. Invalid .ochworld packages are returned so the menu can explain why
     // they were rejected.
@@ -52,4 +60,11 @@ namespace WorldPackReader
     bool importTo(const WorldPackInfo& info, const std::string& savesDir,
                   const std::string& desiredName, std::string& outWorldDir,
                   std::string& outError);
+
+    // Copies one validated unpacked world directory into a new save
+    // directory. Files are streamed in chunks so a multi-megabyte region file
+    // does not have to sit in RAM beside the running game.
+    bool importDirectoryTo(const WorldPackInfo& info, const std::string& savesDir,
+                           const std::string& desiredName, std::string& outWorldDir,
+                           std::string& outError);
 }
