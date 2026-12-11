@@ -161,6 +161,41 @@ The pins: `GLFW` at `3.5.1`, `openal-soft` at `1.25.2`, `SDL3` at `release-3.4.1
 
 Game code uses bare includes such as `#include "Minecraft.h"`, resolved against `src/net/minecraft/src`. Console toolchain files add that include path themselves.
 
+### Asset packs (`build_assets_gui.py`)
+
+`build_assets_gui.py` (repo root) rebuilds `assets.pak`, `newfeatures.pak` and `proto.pak` from scratch: it downloads the official Minecraft 1.2.5 client jar and the pre-1.6 asset index from Mojang's public API (SHA-1 verified against the manifest), converts sounds to the console formats (`.adp` SPU2-ADPCM effects, `.pcm` music/streaming), layers the OptiCraft `diff/` overlay on top, and packs MCPK. No Mojang file is distributed in this repo — downloads land in `cache/` next to the script and are reused on later runs. If a local `diff/` is missing or incomplete, the missing files are fetched from the public assets repo with SHA-256 verification against its `MANIFEST.txt`; local files are never overwritten (disable with `--no-download-diff`).
+
+**Requirements:** Python 3.9+ and `ffmpeg` (on PATH, or pass `--ffmpeg <path>`; `pip install imageio-ffmpeg` works as a fallback). Internet is needed on the first run.
+
+#### Linux
+
+```sh
+sudo apt install python3 ffmpeg        # Debian/Ubuntu
+# Arch:   sudo pacman -S python ffmpeg
+# Fedora: sudo dnf install python3 ffmpeg
+
+python3 build_assets_gui.py --cli --out ./salida
+```
+
+Optional GUI (needs `tkinter`: `sudo apt install python3-tk`, or the `tk` package on Arch/Fedora):
+
+```sh
+python3 build_assets_gui.py
+```
+
+#### Windows
+
+```powershell
+winget install Python.Python.3.12   # or download from python.org; tick "Add python.exe to PATH"
+winget install Gyan.FFmpeg          # or download ffmpeg from ffmpeg.org and add its bin\ folder to PATH
+
+py -3 build_assets_gui.py --cli --out .\salida
+```
+
+Optional GUI: double-click `build_assets.bat` (tkinter ships with the official Python installer).
+
+The packs land in `./salida` (Linux) / `.\salida` (Windows) — copy them next to the executable (see the runtime layout under each target above). Useful flags: `--only assets.pak,newfeatures.pak,proto.pak`, `--ffmpeg <path>`, `--refresh`, `--no-download-diff`, `--diff <folder>`, `--cache <folder>`.
+
 ## Microsoft account login
 
 The game can sign in with a Microsoft account through the standard device-code flow (the same chain every Java launcher speaks today: Microsoft OAuth -> Xbox Live -> XSTS -> Minecraft services), storing the tokens in `accounts.nbt` next to `servers.dat`. A signed-in account -- through the flow, or imported offline from a launcher file (below) -- overrides the offline `playerName` and registers the join with Mojang's session servers when connecting to online-mode servers. The **Player Settings** entry sits in the main menu (legacy column and Java-style menu alike) and in the corner of the multiplayer screen; it holds both halves of the identity: the offline name (used while no account is linked) and the Microsoft account (sign in, import, unlink).

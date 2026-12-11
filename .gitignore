@@ -404,6 +404,9 @@ ninja.exe
 extracted_assets/
 extracted_assets_vanilla/
 *.pak
+# build_assets_gui.py working dirs (Mojang download cache + pack output)
+/cache/
+/salida/
 EBOOT.PBP
 bin/psp/
 
