@@ -210,6 +210,14 @@ void LegacyDebugOptions::actionPerformed(GuiButton *button)
 
 void LegacyDebugOptions::keyTyped(char_t c, int_t key)
 {
+    // Hidden layout toggle (same combo as gameplay): F3+1 flips between the
+    // simple debug block and the extended PC-like boxes. The pad equivalent
+    // (SELECT+TRIANGLE) works during gameplay, where the overlay is visible.
+    if (key == lwjgl::Keyboard::KEY_1 && lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_F3))
+    {
+        settings->debugInfoExtended = !settings->debugInfoExtended;
+        return;
+    }
     if (key == lwjgl::Keyboard::KEY_F3)
     {
         mc->displayGuiScreen(nullptr);

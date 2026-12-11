@@ -28,4 +28,10 @@ enum Ps2PopulatePhase
 
 extern "C" void ps2_perf_add_populate_phase(int phase, long long ns);
 
+// Averages (ms) since the last periodic [PS2][FRAME] reset, for the F3
+// extended overlay. Returns 1 when samples exist, 0 otherwise. Values
+// are left untouched when a counter has no samples yet.
+extern "C" int ps2_perf_snapshot(float *tickMs, float *renderMs,
+                                  float *displayMs, float *lightMs);
+
 #endif // PS2_PLATFORM

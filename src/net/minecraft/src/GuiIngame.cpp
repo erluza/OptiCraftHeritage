@@ -56,6 +56,7 @@
 #endif
 #if defined(PS2_PLATFORM)
 #include "ps2/render/Ps2Draw2D.h"
+#include "ps2/system/Ps2Perf.h"
 #endif
 #if PLATFORM_PC_LEGACY
 #include "GLAllocation.h"
@@ -610,6 +611,11 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 		renderTranslate(0.0f, 32.0f, 0.0f);
 
 	#ifdef PS2_PLATFORM
+	// Simple layout (default on PS2): the compact 6-line block. The hidden
+	// F3+1 / SELECT+TRIANGLE combo flips debugInfoExtended for the PC-like
+	// boxed layout below.
+	if (!mc->gameSettings->debugInfoExtended)
+	{
 	(void)screenWidth;
 	const int_t color = 0xe0e0e0;
 	fontRenderer->beginTextBatch();
@@ -637,7 +643,10 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 				  MathHelper::floor_double(mc->thePlayer->posZ));
 	fontRenderer->drawString(positionLine, 2, 52, color);
 	fontRenderer->endTextBatch();
-	#else
+		renderPopMatrix();
+		return;
+	}
+	#endif
 	// [FIX WII / ISSUE #9] Margen de seguridad contra Overscan en el menú F3 para Nintendo Wii.
 	// Se desplaza la columna izquierda a 12px y el margen derecho a 12px para evitar recortes en la TV.
 	#if defined(WII_PLATFORM)
@@ -751,6 +760,19 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 		performance.lines.push_back("Chunk updates: " + std::to_string(chunkUpdates));
 		#if defined(WII_PLATFORM) || defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
 		performance.lines.push_back(platformInputDebugLine());
+#if defined(PS2_PLATFORM)
+		{
+			float tickMs = 0.0f, renderMs = 0.0f, displayMs = 0.0f, lightMs = 0.0f;
+			if (ps2_perf_snapshot(&tickMs, &renderMs, &displayMs, &lightMs))
+			{
+				char perfLine[128];
+				std::snprintf(perfLine, sizeof(perfLine),
+							  "Tick:%.1fms Render:%.1fms Light:%.1fms Display:%.1fms",
+							  tickMs, renderMs, lightMs, displayMs);
+				performance.lines.push_back(perfLine);
+			}
+		}
+#endif
 		// The NET/TCP readout is the 3DS multiplayer's first diagnostic: rd/wr
 		// must both stay 1 (a 0 is a dead network thread -- see NetworkManager's
 		// entry points), and q growing while tx stalls means the writer is being
@@ -805,8 +827,14 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 	{
 		DebugBox systemSpecs;
 		systemSpecs.title = "System Specs";
+#if defined(PS2_PLATFORM)
+		systemSpecs.lines.push_back("EE: Emotion Engine (R5900) @ 294 MHz");
+		systemSpecs.lines.push_back("GS: Graphics Synthesizer @ 147 MHz");
+		systemSpecs.lines.push_back("RAM: 32 MB RDRAM, VRAM: 4 MB");
+#else
 		systemSpecs.lines.push_back(uiText("CPU: ") + debugCpuName());
 		systemSpecs.lines.push_back("GPU: " + debugGpuName());
+#endif
 		char resolutionLine[64];
 		std::snprintf(resolutionLine, sizeof(resolutionLine), "%d x %d", mc->displayWidth, mc->displayHeight);
 		systemSpecs.lines.push_back(std::string(uiText("Resolution: ")) + resolutionLine);
@@ -815,8 +843,13 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 	{
 		DebugBox usage;
 		usage.title = "Usage";
+#if defined(PS2_PLATFORM)
+		usage.lines.push_back("EE: " + std::to_string((int_t)(mc->cpuUsagePercent + 0.5f)) + "%");
+		usage.lines.push_back("GS: " + std::to_string((int_t)(mc->gpuUsagePercent + 0.5f)) + "%");
+#else
 		usage.lines.push_back(uiText("CPU: ") + std::to_string((int_t)(mc->cpuUsagePercent + 0.5f)) + "%");
 		usage.lines.push_back("GPU: " + std::to_string((int_t)(mc->gpuUsagePercent + 0.5f)) + "%");
+#endif
 		rightColumn.push_back(usage);
 	}
 
@@ -884,7 +917,6 @@ void GuiIngame::renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth
 	for (std::size_t i = 0; i < placed.size(); ++i)
 		drawDebugBoxText(fontRenderer, placed[i]);
 	fontRenderer->endTextBatch();
-	#endif
 	renderPopMatrix();
 }
 

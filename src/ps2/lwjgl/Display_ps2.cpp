@@ -271,6 +271,35 @@ extern "C" void ps2_perf_add_display_update_ns(long long ns)
     ps2_perf_add_sample(ns, s_perf.displayUpdateSumNs, s_perf.displayUpdateMaxNs, s_perf.displayUpdateCount);
 }
 
+// Read-only averages for the F3 extended overlay; unlike
+// ps2_perf_format_and_reset this never resets the accumulators, so the
+// values are the running window since the last periodic [PS2][FRAME] line.
+extern "C" int ps2_perf_snapshot(float *tickMs, float *renderMs, float *displayMs, float *lightMs)
+{
+    int samples = 0;
+    if (tickMs != nullptr && s_perf.tickFrameCount > 0)
+    {
+        *tickMs = ps2_perf_avg_ms(s_perf.tickSumNs, s_perf.tickFrameCount);
+        ++samples;
+    }
+    if (renderMs != nullptr && s_perf.renderCount > 0)
+    {
+        *renderMs = ps2_perf_avg_ms(s_perf.renderSumNs, s_perf.renderCount);
+        ++samples;
+    }
+    if (displayMs != nullptr && s_perf.displayUpdateCount > 0)
+    {
+        *displayMs = ps2_perf_avg_ms(s_perf.displayUpdateSumNs, s_perf.displayUpdateCount);
+        ++samples;
+    }
+    if (lightMs != nullptr && s_perf.lightingCount > 0)
+    {
+        *lightMs = ps2_perf_avg_ms(s_perf.lightingSumNs, s_perf.lightingCount);
+        ++samples;
+    }
+    return samples > 0 ? 1 : 0;
+}
+
 extern "C" void ps2_perf_add_lighting_ns(long long ns)
 {
     ps2_perf_add_sample(ns, s_perf.lightingSumNs, s_perf.lightingMaxNs, s_perf.lightingCount);

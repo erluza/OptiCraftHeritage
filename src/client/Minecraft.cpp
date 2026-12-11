@@ -2230,6 +2230,12 @@ void Minecraft::runTick()
             }
             if (eventKey == lwjgl::Keyboard::KEY_F1)
                 gameSettings->hideGUI = !gameSettings->hideGUI;
+            // Hidden layout toggle (mirrors vanilla's F3+1 charts key): while
+            // F3 is held, "1" flips the debug overlay between the simple
+            // block and the extended PC-like boxes. The PS2 pad equivalent is
+            // SELECT+TRIANGLE, synthesized by Ps2InputMapper as this combo.
+            if (eventKey == lwjgl::Keyboard::KEY_1 && lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_F3))
+                gameSettings->debugInfoExtended = !gameSettings->debugInfoExtended;
             if (eventKey == lwjgl::Keyboard::KEY_F3)
             {
                 if (gameSettings->legacyUI)
@@ -2251,7 +2257,10 @@ void Minecraft::runTick()
 
             for (int_t slot = 0; slot < 9; ++slot)
             {
-                if (eventKey == lwjgl::Keyboard::KEY_1 + slot)
+                // Slot 1 doubles as the F3+1 layout toggle above; while F3 is
+                // held it must not also switch the hotbar.
+                if (eventKey == lwjgl::Keyboard::KEY_1 + slot &&
+                    !(slot == 0 && lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_F3)))
                     thePlayer->inventory->currentItem = slot;
             }
 
