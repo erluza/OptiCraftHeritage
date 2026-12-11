@@ -1,62 +1,63 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-OptiCraft Heritage (Minecraft 1.2.5) - Constructor legal de los .pak.
+OptiCraft Heritage (Minecraft 1.2.5) - Legal builder for the .pak files.
 
-Este script NO distribuye ningun asset de Mojang/Microsoft. Lo que hace,
-cuando el usuario lo ejecuta, es exactamente lo que hace el launcher
-oficial de Minecraft:
+This script distributes NO Mojang/Microsoft asset. When you run it, it does
+exactly what the official Minecraft launcher does:
 
-  1. Consulta la API publica de Mojang
+  1. Queries Mojang's public API
        https://piston-meta.mojang.com/mc/game/version_manifest_v2.json
-     busca la version 1.2.5 y baja su JSON. De ahi sale, con su SHA-1:
-       * el client.jar oficial (de donde salen las texturas/idiomas/sonidos
-         de texto que en 1.2.5 vivian dentro del jar), y
-       * el indice de assets "pre-1.6" (de donde salen los .ogg de
-         sonido/musica, que en 1.2.5 se descargaban aparte).
-  2. Verifica el SHA-1 de cada descarga contra el que declara Mojang.
-  3. Convierte esos archivos al formato que usa la build PS2 105.0 USB:
-       * texturas y textos del jar  -> assets/... tal cual vienen en el jar
+     finds version 1.2.5 and downloads its JSON. From there, with SHA-1:
+       * the official client.jar (textures/lang/text sounds in 1.2.5 lived
+         inside the jar), and
+       * the "pre-1.6" asset index (the .ogg sound/music files, which in
+         1.2.5 were downloaded separately).
+  2. Verifies the SHA-1 of every download against Mojang's manifest.
+  3. Converts those files to the format used by the PS2 105.0 USB build:
+       * jar textures/texts          -> assets/... exactly as in the jar
        * newsound/*.ogg, sound/*.ogg -> resources/.../*.adp
-           (SPU2-ADPCM mono 22050 Hz, encoder propio en este archivo;
-            es el formato APCM que escribe adpenc de PS2SDK)
-       * music/*.ogg, newmusic/*.ogg y streaming/*.mus -> *.pcm
-           (PCM s16 mono 22050 Hz, tal cual los lee Ps2MusicStream)
-         Los .mus vienen "cifrados" con el XOR rodante historico de
-         Minecraft (MusInputStream): aca se descifran igual que en el
-         juego original antes de decodificarlos con ffmpeg.
-  4. Le suma la diferencia propia de OptiCraft Heritage que viene en la
-     carpeta diff/ de este repositorio (skins, menu nuevo, mundo tutorial,
-     irx/, sonidos legacy, arte de botones de gui/gui.png, panoramas,
-     newfeatures.pak y proto.pak). diff/ no contiene ningun archivo de
-     Mojang: son solo las entradas que no se pueden reproducir desde la
-     API de Mojang (ver diff/MANIFEST.txt). Si diff/ no esta junto al
-     script (p. ej. se compartio solo este .py), el script baja los
-     archivos que falten desde el repo publico de GitHub, verificando
-     el SHA-256 de cada uno contra diff/MANIFEST.txt del repo; nunca
-     pisa archivos locales existentes. Se puede desactivar con
-     --no-download-diff / el checkbox de la ventana.
-  5. Empaqueta todo en formato MCPK (el mismo de make_pak.py):
-     assets.pak (obligatorio), newfeatures.pak y proto.pak.
+           (SPU2-ADPCM mono 22050 Hz, own encoder in this file;
+            the APCM format written by PS2SDK's adpenc)
+       * music/*.ogg, newmusic/*.ogg and streaming/*.mus -> *.pcm
+           (raw s16 PCM mono 22050 Hz, as Ps2MusicStream reads it)
+     The .mus files are "encrypted" with Minecraft's historical rolling
+     XOR (MusInputStream); they are decrypted the same way as in the
+     original game before decoding with ffmpeg.
+  4. Adds the OptiCraft Heritage difference from this repo's diff/ folder
+     (skins, new menu, tutorial world, irx/, legacy sounds, gui/gui.png
+     button art, panoramas, newfeatures.pak and proto.pak). diff/ contains
+     no Mojang file: only entries that cannot be reproduced from Mojang's
+     API (see diff/MANIFEST.txt). If diff/ is not next to the script (e.g.
+     only this .py was shared), the missing files are downloaded from the
+     public GitHub repo, verifying each SHA-256 against its
+     diff/MANIFEST.txt; existing local files are never overwritten. This
+     can be disabled with --no-download-diff / the window checkbox.
+  5. Packs everything in MCPK format (same as make_pak.py):
+     assets.pak (required), newfeatures.pak and proto.pak.
 
-Uso:
-  * Con GUI estilo Windows clasico (tkinter):
+Before building, the script asks you to confirm that you own a legitimately
+licensed copy of Minecraft. That license is required to continue and to use
+the generated .pak files.
+
+Usage:
+  * Classic Windows-style GUI (tkinter):
         python build_assets_gui.py
         python build_assets_gui.py --gui
-    En Windows tambien esta build_assets.bat (doble clic).
-  * Por consola:
+    On Windows there is also build_assets.bat (double-click).
+  * Console:
         python build_assets_gui.py --cli --out ./salida
         python build_assets_gui.py --cli --out ./salida --only assets.pak
-        python build_assets_gui.py --cli --ffmpeg C:\\ffmpeg\\bin\\ffmpeg.exe
+        python build_assets_gui.py --cli --ffmpeg C:fmpeginfmpeg.exe
 
-Requisitos: Python 3.9+ y ffmpeg (en PATH, con imageio-ffmpeg como
-fallback, o indicando la ruta a mano en la GUI / con --ffmpeg).
-Las descargas de Mojang se guardan en cache/ junto a este script y se
-reutilizan si el SHA-1 coincide; nada de Mojang queda en el repositorio.
+Requirements: Python 3.9+ and ffmpeg (on PATH, with imageio-ffmpeg as a
+fallback, or pass the path in the GUI / with --ffmpeg).
+Mojang downloads are cached in cache/ next to this script and reused when
+the SHA-1 matches; no Mojang file stays in the repository.
 
-Licencia del codigo: MIT (ver LICENSE). Los assets originales de
-Minecraft pertenecen a Mojang/Microsoft y se rigen por su EULA; para
-usar los .pak generados hace falta una copia legitima de Minecraft.
+Code license: MIT (see LICENSE). The original Minecraft assets belong to
+Mojang/Microsoft and are governed by their EULA; using the generated .pak
+files requires a legitimate copy of Minecraft.
 """
 
 import argparse
@@ -166,7 +167,7 @@ def http_get_bytes(url, timeout=60):
 
 
 def download_verified(url, dest, expected_sha1=None, expected_size=None, refresh=False, log=None):
-    """Baja `url` a `dest` (con .part y verificacion SHA-1). True si descargo."""
+    """Download `url` to `dest` (via .part, SHA-1 verified). True if downloaded."""
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
     if not refresh and os.path.isfile(dest):
         if expected_sha1 is None or sha1_file(dest) == expected_sha1:
@@ -179,13 +180,13 @@ def download_verified(url, dest, expected_sha1=None, expected_size=None, refresh
     except (urllib.error.URLError, OSError) as e:
         if os.path.exists(part):
             os.remove(part)
-        raise RuntimeError("no se pudo descargar %s\n%s" % (url, e))
+        raise RuntimeError("could not download %s\n%s" % (url, e))
     if expected_size is not None and os.path.getsize(part) != expected_size:
         os.remove(part)
-        raise RuntimeError("tamano inesperado al descargar %s" % url)
+        raise RuntimeError("unexpected size downloading %s" % url)
     if expected_sha1 is not None and sha1_file(part) != expected_sha1:
         os.remove(part)
-        raise RuntimeError("SHA-1 no coincide al descargar %s (descarga corrupta)" % url)
+        raise RuntimeError("SHA-1 mismatch downloading %s (corrupt download)" % url)
     os.replace(part, dest)
     return True
 
@@ -199,7 +200,7 @@ def sha256_file(path):
 
 
 def download_diff_file(url, dest, expected_size, expected_sha256):
-    """Baja un archivo de diff/ verificando tamano y SHA-256 del MANIFEST."""
+    """Download one diff/ file verifying size and MANIFEST SHA-256."""
     os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
     part = dest + ".part"
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -209,14 +210,14 @@ def download_diff_file(url, dest, expected_size, expected_sha256):
     except (urllib.error.URLError, OSError) as e:
         if os.path.exists(part):
             os.remove(part)
-        raise RuntimeError("no se pudo descargar la diferencia desde %s\n%s" % (url, e))
+        raise RuntimeError("could not download the diff from %s\n%s" % (url, e))
     if expected_size is not None and os.path.getsize(part) != expected_size:
         os.remove(part)
-        raise RuntimeError("tamano inesperado al descargar %s" % url)
+        raise RuntimeError("unexpected size downloading %s" % url)
     if expected_sha256 is not None and sha256_file(part) != expected_sha256:
         os.remove(part)
-        raise RuntimeError("SHA-256 no coincide al descargar %s "
-                           "(el MANIFEST del repo no coincide)" % url)
+        raise RuntimeError("SHA-256 mismatch downloading %s "
+                           "(the repo MANIFEST does not match)" % url)
     os.replace(part, dest)
 
 
@@ -280,7 +281,7 @@ def encode_adp(samples, sample_rate=SAMPLE_RATE, channels=1):
         raise ValueError("encode_adp solo implementa mono (los efectos van mono)")
     n = len(samples)
     if n == 0:
-        raise ValueError("muestra vacia: no se puede codificar un .adp")
+        raise ValueError("empty sample: cannot encode an .adp")
     pitch = int(sample_rate * 4096 / 48000)
     out = bytearray(struct.pack("<4sBBBBII", b"APCM", 1, channels, 0, 0, pitch, n))
     blocks = (n + _ADP_SAMPLES_PER_BLOCK - 1) // _ADP_SAMPLES_PER_BLOCK
@@ -356,8 +357,8 @@ def find_ffmpeg(explicit=None):
         found = shutil.which(explicit)
         if found:
             return found
-        raise RuntimeError("no se encontro ffmpeg en: %s\n"
-                           "Indica la ruta a ffmpeg.exe (GUI) o instala ffmpeg." % explicit)
+        raise RuntimeError("ffmpeg not found at: %s\n"
+                           "Point to ffmpeg.exe (GUI) or install ffmpeg." % explicit)
     found = shutil.which("ffmpeg")
     if found:
         return found
@@ -372,7 +373,7 @@ def _run_ffmpeg(cmd, what):
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
         tail = (r.stderr or "").strip().splitlines()[-5:]
-        raise RuntimeError("ffmpeg fallo convirtiendo %s:\n%s" % (what, "\n".join(tail)))
+        raise RuntimeError("ffmpeg failed converting %s:\n%s" % (what, "\n".join(tail)))
 
 
 def decode_ogg_to_samples(ffmpeg, src, tmp_wav):
@@ -416,7 +417,7 @@ def _align(value, alignment):
 
 
 def collect_pak_files(root):
-    """(clave, ruta, tamano) de cada archivo regular bajo `root`, ordenado."""
+    """(key, path, size) of every regular file under `root`, sorted."""
     entries = []
     seen = {}
     for directory, _, names in os.walk(root):
@@ -436,10 +437,10 @@ def collect_pak_files(root):
 
 
 def build_pak(root, output, data_align=64):
-    """Empaqueta el arbol `root` en `output` (.pak MCPK). Devuelve (entradas, bytes)."""
+    """Pack the `root` tree into `output` (MCPK .pak). Returns (entries, bytes)."""
     files = collect_pak_files(root)
     if not files:
-        raise RuntimeError("no hay archivos para empaquetar en %s" % root)
+        raise RuntimeError("no files to pack in %s" % root)
     names = bytearray()
     records = []
     for key, full, size in files:
@@ -473,7 +474,7 @@ def build_pak(root, output, data_align=64):
                     out.write(chunk)
                     copied += len(chunk)
             if copied != size:
-                raise RuntimeError("%s cambio de tamano mientras se empaquetaba" % key)
+                raise RuntimeError("%s changed size while packing" % key)
         out.write(b"\x00" * (_align(out.tell(), data_align) - out.tell()))
         total = out.tell()
     return len(records), total
@@ -501,16 +502,16 @@ class Mojang125(object):
                 entry = v
                 break
         if entry is None:
-            raise RuntimeError("la version %s no aparece en el manifiesto de Mojang" % MC_VERSION)
+            raise RuntimeError("version %s is not in Mojang's manifest" % MC_VERSION)
         raw = http_get_bytes(entry["url"])
         if sha1_bytes(raw) != entry.get("sha1"):
-            raise RuntimeError("SHA-1 del JSON de la %s no coincide con el manifiesto" % MC_VERSION)
+            raise RuntimeError("SHA-1 of the %s JSON does not match the manifest" % MC_VERSION)
         doc = json.loads(raw.decode("utf-8"))
         client = doc["downloads"]["client"]
         aidx = doc["assetIndex"]
         raw_idx = http_get_bytes(aidx["url"])
         if sha1_bytes(raw_idx) != aidx.get("sha1"):
-            raise RuntimeError("SHA-1 del indice de assets %s no coincide" % aidx.get("id"))
+            raise RuntimeError("SHA-1 of the asset index %s does not match" % aidx.get("id"))
         index = json.loads(raw_idx.decode("utf-8"))
         return client, index
 
@@ -518,9 +519,9 @@ class Mojang125(object):
         dest = os.path.join(self.cache, "client-%s.jar" % MC_VERSION)
         if download_verified(client["url"], dest, client.get("sha1"),
                              client.get("size"), self.refresh, self.log):
-            self.log("client.jar %s descargado y verificado (SHA-1 ok)" % MC_VERSION)
+            self.log("client.jar %s downloaded and verified (SHA-1 ok)" % MC_VERSION)
         else:
-            self.log("client.jar %s ya estaba en cache (SHA-1 ok)" % MC_VERSION)
+            self.log("client.jar %s already cached (SHA-1 ok)" % MC_VERSION)
         return dest
 
     def object_path(self, hash_):
@@ -538,9 +539,9 @@ class Mojang125(object):
             if self.refresh or not (os.path.isfile(dest) and sha1_file(dest) == h):
                 todo.append((h, size, dest))
         if not todo:
-            self.log("recursos: los %d objetos ya estan en cache" % len(hashes))
+            self.log("resources: all %d objects already cached" % len(hashes))
             return
-        self.log("recursos: descargando %d de %d objetos desde Mojang..."
+        self.log("resources: downloading %d of %d objects from Mojang..."
                  % (len(todo), len(hashes)))
         done = [0]
         lock = threading.Lock()
@@ -556,13 +557,13 @@ class Mojang125(object):
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
             for n in pool.map(job, todo):
                 if progress:
-                    progress(n, len(todo), "descargando recursos")
+                    progress(n, len(todo), "downloading resources")
                 if n % 50 == 0 or n == len(todo):
-                    self.log("  recursos: %d/%d objetos" % (n, len(todo)))
+                    self.log("  resources: %d/%d objects" % (n, len(todo)))
 
 
 def extract_jar_assets(jar_path, dest_assets, log):
-    """Vuelca los archivos de datos del client.jar a dest_assets (= assets/)."""
+    """Extract the client.jar data files into dest_assets (= assets/)."""
     count = 0
     try:
         zf = zipfile.ZipFile(jar_path)
@@ -571,8 +572,8 @@ def extract_jar_assets(jar_path, dest_assets, log):
     names = set(zf.namelist())
     missing = [n for n in JAR_REQUIRED if n not in names]
     if missing:
-        raise RuntimeError("el jar no parece el cliente %s de Minecraft "
-                           "(faltan %s)" % (MC_VERSION, ", ".join(missing)))
+        raise RuntimeError("the jar does not look like the Minecraft %s client "
+                           "(missing %s)" % (MC_VERSION, ", ".join(missing)))
     for info in zf.infolist():
         name = info.filename
         if info.is_dir() or name.endswith(".class") or name.startswith(JAR_SKIP_PREFIXES):
@@ -582,7 +583,7 @@ def extract_jar_assets(jar_path, dest_assets, log):
         with zf.open(info) as src, open(target, "wb") as out:
             shutil.copyfileobj(src, out)
         count += 1
-    log("client.jar: %d archivos de assets extraidos" % count)
+    log("client.jar: %d asset files extracted" % count)
     return count
 
 
@@ -596,7 +597,7 @@ def copy_tree_over(src_root, dst_root, log, what):
             os.makedirs(os.path.dirname(d), exist_ok=True)
             shutil.copy2(s, d)
             count += 1
-    log("%s: %d archivos" % (what, count))
+    log("%s: %d files" % (what, count))
     return count
 
 
@@ -662,20 +663,20 @@ def ensure_diff_from_repo(diff_dir, cache_dir, paks, enabled, raw_base, log, pro
         return diff_dir
 
     raw_base = (raw_base or DIFF_REPO_RAW_BASE).rstrip("/")
-    log("La diferencia OptiCraft no esta completa en %s" % diff_dir)
-    log("Buscandola en el repo: %s/diff/MANIFEST.txt ..." % raw_base)
+    log("The OptiCraft diff is incomplete in %s" % diff_dir)
+    log("Looking it up in the repo: %s/diff/MANIFEST.txt ..." % raw_base)
     try:
         raw_manifest = http_get_bytes(raw_base + "/diff/MANIFEST.txt", timeout=60)
     except Exception as e:
         raise RuntimeError(
-            "No se encontro diff/ local y tampoco se pudo bajar el "
-            "MANIFEST.txt del repo (%s).\n%s\n"
-            "Clona https://github.com/erluza/ocheritage-125-assets o "
-            "pone la carpeta diff/ junto al script." % (raw_base, e))
+            "No local diff/ was found and the repo MANIFEST.txt could not be downloaded "
+            "(%s).\n%s\n"
+            "Clone https://github.com/erluza/ocheritage-125-assets or "
+            "put the diff/ folder next to the script." % (raw_base, e))
     entries = parse_diff_manifest(raw_manifest)
     wanted = [e for e in entries if e["pak"] in paks]
     if not wanted:
-        raise RuntimeError("el MANIFEST del repo no lista archivos para: %s"
+        raise RuntimeError("the repo MANIFEST lists no files for: %s"
                            % ", ".join(paks))
 
     # Carpeta efectiva escribible (si diff/ esta en una ruta de solo
@@ -690,17 +691,17 @@ def ensure_diff_from_repo(diff_dir, cache_dir, paks, enabled, raw_base, log, pro
     except OSError:
         effective = os.path.join(cache_dir, "diff")
         os.makedirs(effective, exist_ok=True)
-        log("AVISO: %s no es escribible; la diferencia se baja en %s"
+        log("WARNING: %s is not writable; the diff will be downloaded into %s"
             % (diff_dir, effective))
         for pak in paks:
             src = os.path.join(diff_dir, pak)
             if os.path.isdir(src):
                 copy_tree_over(src, os.path.join(effective, pak), log,
-                               "diferencia local existente (%s)" % pak)
+                               "existing local diff (%s)" % pak)
 
     todo = [e for e in wanted if not os.path.isfile(entry_path(effective, e))]
     if todo:
-        log("descargando %d archivos de diff/ desde el repo..." % len(todo))
+        log("downloading %d diff/ files from the repo..." % len(todo))
         done = [0]
         lock = threading.Lock()
 
@@ -716,16 +717,16 @@ def ensure_diff_from_repo(diff_dir, cache_dir, paks, enabled, raw_base, log, pro
         with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
             for n in pool.map(job, todo):
                 if progress:
-                    progress(0.02 * (n / float(len(todo))), "bajando diff/ del repo")
+                    progress(0.02 * (n / float(len(todo))), "downloading diff/ from the repo")
                 if n % 50 == 0 or n == len(todo):
-                    log("  diff/: %d/%d archivos" % (n, len(todo)))
+                    log("  diff/: %d/%d files" % (n, len(todo)))
     # Guardar el MANIFEST solo si no habia uno local (si habia, se respeta).
     local_mp = os.path.join(effective, "MANIFEST.txt")
     if not os.path.isfile(local_mp):
         with open(local_mp, "wb") as f:
             f.write(raw_manifest)
     present = sum(1 for e in wanted if os.path.isfile(entry_path(effective, e)))
-    log("diferencia lista en %s (%d/%d archivos)" % (effective, present, len(wanted)))
+    log("diff ready in %s (%d/%d files)" % (effective, present, len(wanted)))
     return effective
 
 
@@ -761,12 +762,12 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
         ffmpeg = find_ffmpeg(ffmpeg_explicit)
         if not ffmpeg:
             raise RuntimeError(
-                "No se encontro ffmpeg.\n"
-                "Instala ffmpeg (https://ffmpeg.org/download.html), ponelo en el PATH,\n"
-                "o indicalo a mano con --ffmpeg / el campo ffmpeg de la ventana.")
+                "ffmpeg was not found.\n"
+                "Install ffmpeg (https://ffmpeg.org/download.html), put it on PATH,\n"
+                "or point to it with --ffmpeg / the ffmpeg field in the window.")
         log("ffmpeg: %s" % ffmpeg)
         mojang = Mojang125(cache_dir, log, refresh)
-        progress(0.02, "consultando Mojang")
+        progress(0.02, "contacting Mojang")
         client, index = mojang.resolve()
         jar_path = mojang.client_jar(client)
 
@@ -776,7 +777,7 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
             data_root = os.path.join(tmp, "assets-data")
             assets_root = os.path.join(data_root, "assets")
             os.makedirs(assets_root)
-            progress(0.06, "extrayendo client.jar")
+            progress(0.06, "extracting client.jar")
             extract_jar_assets(jar_path, assets_root, log)
             objects = index["objects"]
 
@@ -821,7 +822,7 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
             # --- descargar objetos (cache tipo launcher, por hash) ---
             def dl_progress(done, total, _msg):
                 progress(0.08 + 0.22 * (done / float(total)) if total else 0.30,
-                         "descargando recursos de Mojang")
+                         "downloading Mojang resources")
             mojang.ensure_objects(objects, [k for k, _ in adp_jobs] +
                                   [k for k, _, _ in pcm_jobs], dl_progress)
 
@@ -832,10 +833,10 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
 
             def job_progress():
                 progress(0.30 + 0.55 * (done_jobs / float(total_jobs)) if total_jobs else 0.85,
-                         "convirtiendo sonidos")
+                         "converting sounds")
 
             # --- efectos: .ogg -> .adp ---
-            log("convirtiendo efectos a .adp (SPU2-ADPCM mono 22050)...")
+            log("converting effects to .adp (SPU2-ADPCM mono 22050)...")
             for key, rel in adp_jobs:
                 src = mojang.object_path(objects[key]["hash"])
                 samples = decode_ogg_to_samples(ffmpeg, src, tmp_wav)
@@ -849,7 +850,7 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
                     log("  .adp: %d/%d" % (done_jobs, len(adp_jobs)))
                 job_progress()
             # --- musica/discos: .ogg/.mus -> .pcm mono; pe/*.png copia ---
-            log("convirtiendo musica y discos a .pcm mono 22050...")
+            log("converting music and discs to .pcm mono 22050...")
             for key, rel, is_mus in pcm_jobs:
                 src = mojang.object_path(objects[key]["hash"])
                 dst = os.path.join(data_root, *rel.split("/"))
@@ -866,26 +867,26 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
                     decode_ogg_to_pcm_file(ffmpeg, src, dst)
                 done_jobs += 1
                 job_progress()
-            log("  .pcm: listos")
+            log("  .pcm: done")
 
             # --- diferencia OptiCraft (diff/assets.pak/**) ---
             diff_assets = os.path.join(diff_dir, "assets.pak") if diff_dir else None
             if diff_assets and os.path.isdir(diff_assets):
                 copy_tree_over(diff_assets, data_root, log,
-                               "diferencia OptiCraft (diff/assets.pak)")
+                               "OptiCraft diff (diff/assets.pak)")
             else:
-                log("AVISO: no se encontro diff/assets.pak; assets.pak "
-                    "queda solo con lo de Mojang (sin skins/menu/tutorial).")
+                log("WARNING: diff/assets.pak was not found; assets.pak "
+                    "will contain only Mojang files (no skins/menu/tutorial).")
 
-            progress(0.88, "empaquetando assets.pak")
+            progress(0.88, "packing assets.pak")
             out_path = os.path.join(out_dir, "assets.pak")
             n, size = build_pak(data_root, out_path, PAK_ALIGN["assets.pak"])
             results.append(("assets.pak", n, size, out_path))
-            log("assets.pak: %d entradas, %.1f MB -> %s" % (n, size / 1048576.0, out_path))
+            log("assets.pak: %d entries, %.1f MB -> %s" % (n, size / 1048576.0, out_path))
             exp = PAK_EXPECTED_ENTRIES["assets.pak"]
             if n != exp:
-                log("AVISO: assets.pak tiene %d entradas y la build "
-                    "105.0 USB tiene %d (revisar diff/ y exclusiones)." % (n, exp))
+                log("WARNING: assets.pak has %d entries and the 105.0 USB "
+                    "build has %d (check diff/ and exclusions)." % (n, exp))
 
         # ---------------- newfeatures.pak / proto.pak ----------------
         for pak in ("newfeatures.pak", "proto.pak"):
@@ -894,23 +895,22 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
             src_root = os.path.join(diff_dir, pak) if diff_dir else None
             if not src_root or not os.path.isdir(src_root):
                 raise RuntimeError(
-                    "Falta %s para construir %s.\n"
-                    "Ese .pak es 100%% diferencia OptiCraft: clona este "
-                    "repositorio completo (script + diff/), indica otra "
-                    "carpeta diff con --diff / el campo Diferencia, o "
-                    "activa la descarga de diff/ desde el repo "
-                    "(--no-download-diff esta desactivandola)." % (src_root, pak))
-            progress(0.95, "empaquetando " + pak)
+                    "%s is missing to build %s.\n"
+                    "That .pak is 100%% OptiCraft diff: clone this full "
+                    "repository (script + diff/), point --diff / the Diff "
+                    "field at another diff folder, or enable downloading "
+                    "diff/ from the repo (--no-download-diff disables it)." % (src_root, pak))
+            progress(0.95, "packing " + pak)
             out_path = os.path.join(out_dir, pak)
             n, size = build_pak(src_root, out_path, PAK_ALIGN[pak])
             results.append((pak, n, size, out_path))
-            log("%s: %d entradas, %.1f MB -> %s" % (pak, n, size / 1048576.0, out_path))
+            log("%s: %d entries, %.1f MB -> %s" % (pak, n, size / 1048576.0, out_path))
             exp = PAK_EXPECTED_ENTRIES[pak]
             if n != exp:
-                log("AVISO: %s tiene %d entradas y la build 105.0 USB "
-                    "tiene %d (revisar diff/)." % (pak, n, exp))
+                log("WARNING: %s has %d entries and the 105.0 USB build "
+                    "has %d (check diff/)." % (pak, n, exp))
 
-    progress(1.0, "listo")
+    progress(1.0, "done")
     return results
 
 
@@ -920,26 +920,26 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
 
 def cli_main(argv):
     p = argparse.ArgumentParser(
-        description="Constructor OptiCraft Heritage 1.2.5 de assets.pak "
-                    "(desde la API de Mojang + diff/ de este repo).")
-    p.add_argument("--cli", action="store_true", help="modo consola (sin ventana)")
-    p.add_argument("--gui", action="store_true", help="abrir la ventana clasica")
+        description="OptiCraft Heritage 1.2.5 builder for assets.pak "
+                    "(from the Mojang API + this repo's diff/).")
+    p.add_argument("--cli", action="store_true", help="console mode (no window)")
+    p.add_argument("--gui", action="store_true", help="open the classic window")
     p.add_argument("--out", default=None,
-                   help="carpeta de salida de los .pak (default: ./salida junto al script)")
+                   help="output folder for the .paks (default: ./salida next to the script)")
     p.add_argument("--diff", default=None,
-                   help="carpeta diff/ del repositorio (default: ./diff junto al script)")
+                   help="repo diff/ folder (default: ./diff next to the script)")
     p.add_argument("--cache", default=None,
-                   help="cache de descargas de Mojang (default: ./cache junto al script)")
-    p.add_argument("--ffmpeg", default=None, help="ruta a ffmpeg/ffmpeg.exe")
+                   help="Mojang download cache (default: ./cache next to the script)")
+    p.add_argument("--ffmpeg", default=None, help="path to ffmpeg/ffmpeg.exe")
     p.add_argument("--only", default=None,
-                   help="lista separada por comas: assets.pak,newfeatures.pak,proto.pak")
+                   help="comma-separated list: assets.pak,newfeatures.pak,proto.pak")
     p.add_argument("--refresh", action="store_true",
-                   help="descargar de nuevo aunque este en cache")
+                   help="download again even if cached")
     p.add_argument("--no-download-diff", action="store_true",
-                   help="no bajar diff/ desde el repo si falta localmente "
-                        "(por defecto se baja solo lo que falta, con SHA-256)")
+                   help="do not download diff/ from the repo if missing locally "
+                        "(by default only what is missing is fetched, SHA-256 verified)")
     p.add_argument("--diff-url", default=None,
-                   help="base raw del repo de diff/ "
+                   help="raw base URL of the diff repo "
                         "(default: %s)" % DIFF_REPO_RAW_BASE)
     args = p.parse_args(argv[1:])
     if args.gui:
@@ -952,11 +952,28 @@ def cli_main(argv):
         only = [s.strip() for s in args.only.split(",") if s.strip()]
         bad = [s for s in only if s not in PAK_ALIGN]
         if bad:
-            p.error("pak desconocido(s): %s (validos: %s)" % (", ".join(bad), ", ".join(PAK_ALIGN)))
+            p.error("unknown pak(s): %s (valid: %s)" % (", ".join(bad), ", ".join(PAK_ALIGN)))
     else:
         only = list(PAK_ALIGN)
     if "assets.pak" not in only:
-        print("AVISO: assets.pak es el unico obligatorio y no se va a construir.")
+        print("WARNING: assets.pak is the only required pack and it will not be built.")
+
+    # License gate: a legitimate Mojang copy is required to use the packs.
+    # Enter (empty answer) means yes, like the classic [Y/n] prompt.
+    while True:
+        try:
+            answer = input(
+                "Do you own a legitimately licensed copy of Minecraft?\n"
+                "A legitimate copy is required to continue and to use the "
+                "generated .pak files. [Y/n] ").strip().lower()
+        except EOFError:
+            answer = "n"
+        if answer in ("", "y", "yes"):
+            break
+        if answer in ("n", "no"):
+            print("Aborted: a legitimate Minecraft license is required.")
+            return 1
+        print("Please answer Y or n.")
 
     def log(msg):
         print(msg, flush=True)
@@ -978,7 +995,7 @@ def cli_main(argv):
         return 1
     print("")
     for pak, n, size, path in results:
-        print("%s: %d entradas, %.1f MB  (%s)" % (pak, n, size / 1048576.0, path))
+        print("%s: %d entries, %.1f MB  (%s)" % (pak, n, size / 1048576.0, path))
     return 0
 
 
@@ -991,14 +1008,14 @@ def run_gui():
         import tkinter as tk
         from tkinter import filedialog, messagebox, ttk
     except Exception as e:
-        print("No se pudo cargar tkinter (%s).\n"
-              "En Windows viene con el instalador oficial de Python; "
-              "en Linux instala python3-tk. Modo consola: --cli" % e, file=sys.stderr)
+        print("Could not load tkinter (%s).\n"
+              "Windows: it ships with the official Python installer; "
+              "Linux: install python3-tk. Console mode: --cli" % e, file=sys.stderr)
         return 1
     try:
         root = tk.Tk()
     except Exception as e:
-        print("No se pudo abrir la ventana (%s).\nProba el modo consola: --cli" % e,
+        print("Could not open the window (%s).\nTry console mode: --cli" % e,
               file=sys.stderr)
         return 1
 
@@ -1006,7 +1023,7 @@ def run_gui():
     BG = "#ece9d8"       # clasico de Windows (2000/XP clasico)
     PANEL = "#f5f4ec"
 
-    root.title("OptiCraft Heritage 1.2.5 - Constructor de assets.pak")
+    root.title("OptiCraft Heritage 1.2.5 - assets.pak builder")
     root.configure(bg=BG)
     root.resizable(True, True)
     root.minsize(640, 520)
@@ -1038,7 +1055,7 @@ def run_gui():
                 log_text.configure(state="disabled")
             elif kind == "progress" and value is not None:
                 bar["value"] = int(value * 100)
-                status_var.set("Construyendo... %d%%" % int(value * 100))
+                status_var.set("Building... %d%%" % int(value * 100))
             elif kind == "done":
                 worker_state["running"] = False
                 for w in set_busy_widgets:
@@ -1046,19 +1063,19 @@ def run_gui():
                 build_btn.configure(state="normal")
                 bar["value"] = 100 if value[0] else 0
                 if value[0]:
-                    names = "\n".join("%s: %d entradas, %.1f MB" % (p, n, s / 1048576.0)
+                    names = "\n".join("%s: %d entries, %.1f MB" % (p, n, s / 1048576.0)
                                       for p, n, s, _ in value[1])
-                    status_var.set("Listo.")
-                    append_log("=== Terminado ===")
+                    status_var.set("Done.")
+                    append_log("=== Finished ===")
                     messagebox.showinfo(
                         "OptiCraft Heritage 1.2.5",
-                        "Assets reconstruidos desde Mojang + diff/:\n\n%s\n\nCarpeta:\n%s"
+                        "Assets rebuilt from Mojang + diff/:\n\n%s\n\nFolder:\n%s"
                         % (names, out_var.get()))
                 else:
-                    status_var.set("ERROR (ver el registro).")
+                    status_var.set("ERROR (see the log).")
                     append_log("=== ERROR ===")
                     messagebox.showerror("OptiCraft Heritage 1.2.5",
-                                         "No se pudo construir:\n\n%s" % value[1])
+                                         "Could not build:\n\n%s" % value[1])
         root.after(120, pump)
 
     def append_log(text):
@@ -1074,8 +1091,8 @@ def run_gui():
              text="OptiCraft Heritage 1.2.5 — assets.pak (PS2)",
              font=("Tahoma", 13, "bold")).pack(anchor="w", padx=12, pady=(8, 0))
     tk.Label(header, bg="#3b3b3b", fg="#cfcfcf",
-             text="Descarga los assets oficiales de Mojang (API), los convierte y les suma diff/. "
-                  "Ningun archivo de Mojang viene en este repositorio.",
+             text="Downloads the official Mojang assets (API), converts them and adds diff/. "
+                  "No Mojang file ships in this repository.",
              font=("Tahoma", 9)).pack(anchor="w", padx=12, pady=(0, 8))
 
     body = tk.Frame(root, bg=BG)
@@ -1099,66 +1116,66 @@ def run_gui():
     set_busy_widgets = []
 
     def pick_dir(var):
-        d = filedialog.askdirectory(title="Elegir carpeta", initialdir=var.get() or script_dir)
+        d = filedialog.askdirectory(title="Choose folder", initialdir=var.get() or script_dir)
         if d:
             var.set(d)
 
     def pick_ffmpeg():
-        f = filedialog.askopenfilename(title="Elegir ffmpeg",
+        f = filedialog.askopenfilename(title="Choose ffmpeg",
                                        filetypes=[("ffmpeg", "ffmpeg.exe;ffmpeg"), ("Todos", "*.*")])
         if f:
             ffmpeg_var.set(f)
 
     # ---- carpetas ----
-    f1 = panel(" Carpetas ")
+    f1 = panel(" Folders ")
     out_var = tk.StringVar(value=os.path.join(script_dir, "salida"))
-    r = row(f1, "Salida de .pak:", out_var)
-    b = tk.Button(r, text="Examinar...", font=("Tahoma", 9), width=12,
+    r = row(f1, "Pack output:", out_var)
+    b = tk.Button(r, text="Browse...", font=("Tahoma", 9), width=12,
                   command=lambda: pick_dir(out_var))
     b.pack(side="right"); set_busy_widgets.append(b)
 
     diff_var = tk.StringVar(value=os.path.join(script_dir, "diff"))
-    r = row(f1, "Diferencia (diff):", diff_var)
-    b = tk.Button(r, text="Examinar...", font=("Tahoma", 9), width=12,
+    r = row(f1, "Difference (diff):", diff_var)
+    b = tk.Button(r, text="Browse...", font=("Tahoma", 9), width=12,
                   command=lambda: pick_dir(diff_var))
     b.pack(side="right"); set_busy_widgets.append(b)
 
     cache_var = tk.StringVar(value=os.path.join(script_dir, "cache"))
-    r = row(f1, "Cache Mojang:", cache_var)
-    b = tk.Button(r, text="Examinar...", font=("Tahoma", 9), width=12,
+    r = row(f1, "Mojang cache:", cache_var)
+    b = tk.Button(r, text="Browse...", font=("Tahoma", 9), width=12,
                   command=lambda: pick_dir(cache_var))
     b.pack(side="right"); set_busy_widgets.append(b)
 
     # ---- que construir ----
-    f2 = panel(" Que construir ")
+    f2 = panel(" What to build ")
     assets_var = tk.BooleanVar(value=True)
-    c = tk.Checkbutton(f2, text="assets.pak  (obligatorio — texturas/sonidos/musica 1.2.5 + diff)",
+    c = tk.Checkbutton(f2, text="assets.pak  (required — 1.2.5 textures/sounds/music + diff)",
                        variable=assets_var, bg=PANEL, font=("Tahoma", 9), state="disabled")
     c.pack(anchor="w")
     nf_var = tk.BooleanVar(value=True)
-    c = tk.Checkbutton(f2, text="newfeatures.pak  (bloques/items nuevos Heritage, 100% diff/)",
+    c = tk.Checkbutton(f2, text="newfeatures.pak  (new Heritage blocks/items, 100% diff/)",
                        variable=nf_var, bg=PANEL, font=("Tahoma", 9))
     c.pack(anchor="w"); set_busy_widgets.append(c)
     proto_var = tk.BooleanVar(value=True)
-    c = tk.Checkbutton(f2, text="proto.pak  (formatos de mundo .ocproto, 100% diff/)",
+    c = tk.Checkbutton(f2, text="proto.pak  (world formats .ocproto, 100% diff/)",
                        variable=proto_var, bg=PANEL, font=("Tahoma", 9))
     c.pack(anchor="w"); set_busy_widgets.append(c)
 
     # ---- ffmpeg / opciones ----
-    f3 = panel(" ffmpeg y opciones ")
+    f3 = panel(" ffmpeg and options ")
     ffmpeg_var = tk.StringVar(value=find_ffmpeg() or "")
     r = row(f3, "ffmpeg.exe:", ffmpeg_var)
-    b = tk.Button(r, text="Examinar...", font=("Tahoma", 9), width=12, command=pick_ffmpeg)
+    b = tk.Button(r, text="Browse...", font=("Tahoma", 9), width=12, command=pick_ffmpeg)
     b.pack(side="right"); set_busy_widgets.append(b)
     tk.Label(f3, bg=PANEL, font=("Tahoma", 8), fg="#555555",
-             text="Necesario para convertir .ogg/.mus. Si esta en el PATH no hace falta tocarlo "
+             text="Needed to convert .ogg/.mus. Leave it alone if ffmpeg is on PATH "
                   "(Windows: winget install Gyan.FFmpeg).").pack(anchor="w")
     use_cache_var = tk.BooleanVar(value=True)
-    c = tk.Checkbutton(f3, text="Reutilizar la cache de descargas de Mojang (recomendado)",
+    c = tk.Checkbutton(f3, text="Reuse the Mojang download cache (recommended)",
                        variable=use_cache_var, bg=PANEL, font=("Tahoma", 9))
     c.pack(anchor="w"); set_busy_widgets.append(c)
     download_diff_var = tk.BooleanVar(value=True)
-    c = tk.Checkbutton(f3, text="Si diff/ falta o esta incompleto, bajarlo del repo de GitHub "
+    c = tk.Checkbutton(f3, text="If diff/ is missing or incomplete, download it from the GitHub repo "
                                 "(erluza/ocheritage-125-assets, SHA-256)",
                        variable=download_diff_var, bg=PANEL, font=("Tahoma", 9))
     c.pack(anchor="w"); set_busy_widgets.append(c)
@@ -1180,6 +1197,13 @@ def run_gui():
     def start_build():
         if worker_state["running"]:
             return
+        if not messagebox.askyesno(
+                "OptiCraft Heritage 1.2.5",
+                "Do you own a legitimately licensed copy of Minecraft?\n\n"
+                "A legitimate copy is required to continue and to use the "
+                "generated .pak files."):
+            append_log("=== Aborted: a legitimate Minecraft license is required. ===")
+            return
         only = ["assets.pak"]
         if nf_var.get():
             only.append("newfeatures.pak")
@@ -1191,15 +1215,15 @@ def run_gui():
         ff = ffmpeg_var.get().strip() or None
         refresh = not use_cache_var.get()
         if not out_dir:
-            messagebox.showerror("OptiCraft", "Falta la carpeta de salida.")
+            messagebox.showerror("OptiCraft", "The output folder is missing.")
             return
         worker_state["running"] = True
         build_btn.configure(state="disabled")
         for w in set_busy_widgets:
             w.configure(state="disabled")
         bar["value"] = 0
-        status_var.set("Construyendo...")
-        append_log("=== Construccion iniciada: %s ===" % ", ".join(only))
+        status_var.set("Building...")
+        append_log("=== Build started: %s ===" % ", ".join(only))
         append_log("Salida: %s" % out_dir)
 
         def run():
@@ -1212,22 +1236,22 @@ def run_gui():
                 qput("done", (False, str(e)))
         threading.Thread(target=run, daemon=True).start()
 
-    build_btn = tk.Button(btns, text="Construir los .pak", font=("Tahoma", 10, "bold"),
+    build_btn = tk.Button(btns, text="Build the .paks", font=("Tahoma", 10, "bold"),
                           width=22, command=start_build)
     build_btn.pack(side="left", padx=(0, 6))
-    tk.Button(btns, text="Abrir carpeta de salida", font=("Tahoma", 9), width=24,
+    tk.Button(btns, text="Open output folder", font=("Tahoma", 9), width=24,
               command=open_out).pack(side="left", padx=6)
-    tk.Button(btns, text="Salir", font=("Tahoma", 9), width=10,
+    tk.Button(btns, text="Exit", font=("Tahoma", 9), width=10,
               command=root.destroy).pack(side="right")
 
     # ---- progreso y registro ----
     bar = ttk.Progressbar(body, orient="horizontal", mode="determinate", maximum=100)
     bar.pack(fill="x", pady=(4, 2))
-    status_var = tk.StringVar(value="Listo. assets.pak es obligatorio; newfeatures/proto "
-                                    "vienen 100% de diff/.")
+    status_var = tk.StringVar(value="Ready. assets.pak is required; newfeatures/proto "
+                                    "come 100% from diff/.")
     tk.Label(body, textvariable=status_var, bg=BG, font=("Tahoma", 9),
              anchor="w").pack(fill="x")
-    log_frame = tk.LabelFrame(body, text=" Registro ", bg=PANEL, font=("Tahoma", 9, "bold"))
+    log_frame = tk.LabelFrame(body, text=" Log ", bg=PANEL, font=("Tahoma", 9, "bold"))
     log_frame.pack(fill="both", expand=True, pady=4)
     log_text = tk.Text(log_frame, font=("Consolas", 9), bg="white", fg="#111111",
                        state="disabled", wrap="word")
@@ -1244,15 +1268,15 @@ def run_gui():
     root.geometry("+%d+%d" % (max(x, 0), max(y, 0)))
 
     append_log("OptiCraft Heritage 1.2.5 - Constructor de assets.pak")
-    append_log("1) baja client.jar 1.2.5 + recursos pre-1.6 desde la API de Mojang (SHA-1 ok)")
-    append_log("2) convierte sonidos a .adp y musica/discos a .pcm (ffmpeg + XOR de .mus)")
-    append_log("3) suma diff/ (lo propio de OptiCraft) y empaqueta MCPK")
-    append_log("Si diff/ no esta junto al script, lo baja solo desde el repo de GitHub "
-               "(SHA-256 del MANIFEST; sin pisar archivos locales).")
+    append_log("1) downloads client.jar 1.2.5 + pre-1.6 resources from Mojang's API (SHA-1 ok)")
+    append_log("2) converts sounds to .adp and music/discs to .pcm (ffmpeg + .mus XOR)")
+    append_log("3) adds diff/ (the OptiCraft part) and packs MCPK")
+    append_log("If diff/ is not next to the script, downloads it from the GitHub repo "
+               "(SHA-256 from the MANIFEST; local files are never overwritten).")
     if ffmpeg_var.get():
-        append_log("ffmpeg detectado: %s" % ffmpeg_var.get())
+        append_log("ffmpeg detected: %s" % ffmpeg_var.get())
     else:
-        append_log("AVISO: no se detecto ffmpeg; indicalo en el campo ffmpeg.")
+        append_log("WARNING: ffmpeg was not detected; point to it in the ffmpeg field.")
 
     pump()
     root.mainloop()
