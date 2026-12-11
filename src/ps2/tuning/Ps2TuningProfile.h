@@ -18,7 +18,7 @@
 //   - meshTrimHard >= meshTrimSoft
 //   - entityAiFarRadius > entityAiNearRadius
 //   - heightmapSeaLevel <= heightmapBaseHeight + 8
-//   - targetFps snapped to {0,15,20,30,60} (0 = uncapped, fieldsPerFrame cap)
+//   - targetFps snapped to {15,20,30,60,Uncapped} (schedule pacing averages exact)
 //   - caveSourceRadius within the vanilla sweep bound 0..8
 // The view-distance invariants (performanceMode pins rung 2, multiplayer
 // cap PS2_MP_MAX_VIEW_DISTANCE_RADIUS=3) stay owned by ViewDistancePolicy /

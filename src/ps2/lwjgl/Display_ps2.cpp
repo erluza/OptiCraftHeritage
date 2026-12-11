@@ -787,11 +787,24 @@ void swapBuffers()
     // see GameSettingsPersistence.)
     const int targetFps = Ps2TuningProfilePolicy::snapTargetFps(
         Ps2TuningRuntime::profile().targetFps);
-    const int fieldHz = (gsGlobal->Mode == GS_MODE_PAL) ? 50 : 60;
-    const int fieldsPerFrame = Ps2FramePacingPolicy::fieldsPerFrame(fieldHz, targetFps);
 
     static std::uint64_t s_lastPresentUs = 0;
+    // Accumulator schedule: ideal next-present time. Whole-field quantization
+    // (the old fieldsPerFrame cap) turned PAL "30" into a steady 25; waiting
+    // until the ideal time instead averages the exact requested rate.
+    static std::uint64_t s_nextPresentUs = 0;
+    static std::uint64_t s_schedulePeriodUs = 0;
     const std::uint64_t periodUs = Ps2FramePacingPolicy::targetPeriodUs(targetFps);
+    if (periodUs == 0)
+    {
+        s_nextPresentUs = 0;
+        s_schedulePeriodUs = 0;
+    }
+    else if (s_schedulePeriodUs != periodUs)
+    {
+        s_nextPresentUs = Ps2FramePacingPolicy::initialSchedule(s_lastPresentUs, periodUs);
+        s_schedulePeriodUs = periodUs;
+    }
 
     // The first field is not optional. DISPFB2 is not latched at vblank, so the
     // flip below lands on whatever raster line the CRTC is scanning: presenting
@@ -811,20 +824,26 @@ void swapBuffers()
     long long pacingWaitNs = 0;
     int extraFieldsWaited = 0;
 #endif
-    for (int field = 1; field < fieldsPerFrame; ++field)
+    if (periodUs > 0)
     {
-        const std::uint64_t nowUs = PlatformCompat::getMonotonicMicros();
-        if (!Ps2FramePacingPolicy::shouldWaitForTarget(s_lastPresentUs, nowUs, periodUs))
-            break;
+        // Guard bounds the waits if the monotonic clock ever misbehaves; the
+        // schedule itself needs at most periodUs/fieldUs waits (<= 4 at the
+        // 15 FPS stop), so 8 is generous headroom, never the normal path.
+        for (int guard = 0; guard < 8; ++guard)
+        {
+            const std::uint64_t nowUs = PlatformCompat::getMonotonicMicros();
+            if (!Ps2FramePacingPolicy::shouldWaitForSchedule(nowUs, s_nextPresentUs))
+                break;
 #if MC_LOG_LEVEL >= 2
-        const std::uint64_t pacingVsyncStartUs = PlatformCompat::getMonotonicMicros();
+            const std::uint64_t pacingVsyncStartUs = PlatformCompat::getMonotonicMicros();
 #endif
-        gsKit_vsync_wait();
+            gsKit_vsync_wait();
 #if MC_LOG_LEVEL >= 2
-        const std::uint64_t pacingVsyncEndUs = PlatformCompat::getMonotonicMicros();
-        pacingWaitNs += static_cast<long long>(pacingVsyncEndUs - pacingVsyncStartUs) * 1000LL;
-        ++extraFieldsWaited;
+            const std::uint64_t pacingVsyncEndUs = PlatformCompat::getMonotonicMicros();
+            pacingWaitNs += static_cast<long long>(pacingVsyncEndUs - pacingVsyncStartUs) * 1000LL;
+            ++extraFieldsWaited;
 #endif
+        }
     }
 #if MC_LOG_LEVEL >= 2
     ps2_perf_add_sample(pacingWaitNs,
@@ -858,6 +877,8 @@ void swapBuffers()
     }
     gsKit_setactive(gsGlobal);
     s_lastPresentUs = PlatformCompat::getMonotonicMicros();
+    if (periodUs > 0)
+        s_nextPresentUs = Ps2FramePacingPolicy::advanceSchedule(s_nextPresentUs, periodUs, s_lastPresentUs);
 #else
     gsKit_sync_flip(gsGlobal);
 #endif
