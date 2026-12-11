@@ -485,7 +485,7 @@ protected:
             // Discrete stops only: continuous interpolation let sanitize()
             // snap 45 back to 30, so right-arrow from the 30 default looked
             // dead. Position is the stop index, not the raw value.
-            static const int kFpsStops[] = {15, 20, 30, 60, 0}; // 0 = Uncapped, last stop after 60
+            static const int kFpsStops[] = {15, 20, 35, 60, 0}; // 0 = Uncapped, last stop after 60
             int index = 0;
             for (int i = 0; i < 5; ++i)
             {
@@ -506,7 +506,7 @@ protected:
         double v;
         if (def->field == TuningField::TargetFps)
         {
-            static const int kFpsStops[] = {15, 20, 30, 60, 0}; // 0 = Uncapped, last stop after 60
+            static const int kFpsStops[] = {15, 20, 35, 60, 0}; // 0 = Uncapped, last stop after 60
             int index = static_cast<int>(std::round(static_cast<double>(value) * 4.0));
             index = index < 0 ? 0 : (index > 4 ? 4 : index);
             v = kFpsStops[index];

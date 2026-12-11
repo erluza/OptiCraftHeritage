@@ -139,12 +139,13 @@ int main()
         CHECK(snapTargetFps(0) == 0);   // Uncapped is a state, not the bottom
         CHECK(snapTargetFps(10) == 15);
         CHECK(snapTargetFps(15) == 15);
-        CHECK(snapTargetFps(45) == 30); // tie keeps the lower stop
+        CHECK(snapTargetFps(30) == 35); // old stop value migrates to the nearest new stop
+        CHECK(snapTargetFps(45) == 35);
         CHECK(snapTargetFps(50) == 60);
         CHECK(snapTargetFps(999) == 60);
         Ps2TuningProfile p = d;
-        p.targetFps = 30;
-        CHECK(effectiveTargetFps(p, false) == 30);
+        p.targetFps = 35;
+        CHECK(effectiveTargetFps(p, false) == 35);
         CHECK(effectiveTargetFps(p, true) == 0); // legacy migration compose
         p.targetFps = 60;
         CHECK(effectiveTargetFps(p, true) == 0);

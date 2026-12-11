@@ -202,11 +202,13 @@
 // Presentation rate cap, in frames per second. 0 = uncapped (present on every
 // vblank, so the rate floats between 60 and whatever the EE manages).
 //
-// 30 is the right target for this port: a steady 30 reads far smoother than a
-// rate swinging between 40 and 60, and holding the frame frees EE time for the
-// world tick instead of spending it on frames nobody perceives. The pacing loop
-// in Display_ps2.cpp waits in whole fields, so a frame the EE cannot finish in
-// budget still presents at its own rate rather than dropping to 15.
+// 35 is the right target for this port: a steady rate reads far smoother than
+// one swinging between 40 and 60, and holding the frame frees EE time for the
+// world tick instead of spending it on frames nobody perceives. The pacing
+// loop in Display_ps2.cpp now uses an accumulator schedule (ideal present
+// times, waited in whole fields), so 35 averages exact on both PAL and NTSC
+// by oscillating field counts instead of quantizing to a steady 25 on PAL.
+// A frame the EE cannot finish in budget still presents at its own rate.
 //
 // Enabled 2026-08-30 as the first measured change from the render-pipeline
 // audit (see PS2 terrain renderer audit, bottleneck #1): this is a pure
@@ -214,10 +216,10 @@
 // unused. Rollback is this line alone -- set back to 0 to restore the exact
 // uncapped behavior; nothing else in Display_ps2.cpp changes.
 #ifdef PS2_PERF_HARNESS
-// The harness needs the raw frame rate, not the 30 FPS presentation cap.
+// The harness needs the raw frame rate, not the presentation cap.
 #define PS2_TARGET_FPS 0
 #else
-#define PS2_TARGET_FPS 30
+#define PS2_TARGET_FPS 35
 #endif
 
 // Tessellator backend facts. The GS path consumes native quads and the console

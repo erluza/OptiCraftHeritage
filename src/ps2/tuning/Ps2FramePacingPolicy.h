@@ -38,7 +38,7 @@ inline bool shouldWaitForTarget(std::uint64_t lastPresentUs,
 // request into a steady 25 (2 fields x 20 ms). The schedule instead keeps an
 // ideal next-present time and waits whole fields until the hardware clock
 // reaches it: presents land on field boundaries at-or-after each ideal time,
-// so intervals alternate (e.g. PAL 30: 40/40/20 ms) and the *average* rate
+// so intervals alternate (e.g. PAL 35: 40/20 ms) and the *average* rate
 // is the requested one, at the cost of mild cadence judder. That is the
 // trade the Tuning menu's Target FPS stops now make deliberately.
 inline bool shouldWaitForSchedule(std::uint64_t nowUs, std::uint64_t nextPresentUs)

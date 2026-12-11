@@ -18,7 +18,7 @@
 //   - meshTrimHard >= meshTrimSoft
 //   - entityAiFarRadius > entityAiNearRadius
 //   - heightmapSeaLevel <= heightmapBaseHeight + 8
-//   - targetFps snapped to {15,20,30,60,Uncapped} (schedule pacing averages exact)
+//   - targetFps snapped to {15,20,35,60,Uncapped} (schedule pacing averages exact)
 //   - caveSourceRadius within the vanilla sweep bound 0..8
 // The view-distance invariants (performanceMode pins rung 2, multiplayer
 // cap PS2_MP_MAX_VIEW_DISTANCE_RADIUS=3) stay owned by ViewDistancePolicy /
@@ -190,13 +190,13 @@ inline std::uint32_t clampU32(std::uint32_t v, std::uint32_t lo, std::uint32_t h
 
 inline int snapTargetFps(int fps)
 {
-    // Stop ladder: 15, 20, 30, 60, then Uncapped (0) LAST. 0 is a distinct
+    // Stop ladder: 15, 20, 35, 60, then Uncapped (0) LAST. 0 is a distinct
     // state ("present every field"), not the bottom of the scale: it only
     // ever means exactly what was stored, anything else snaps to the nearest
     // positive stop.
     if (fps == 0)
         return 0;
-    static const int kStops[] = {15, 20, 30, 60};
+    static const int kStops[] = {15, 20, 35, 60};
     int best = kStops[0];
     int bestDist = fps < kStops[0] ? kStops[0] - fps : fps - kStops[0];
     for (int s : kStops)

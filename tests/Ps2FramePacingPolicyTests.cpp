@@ -69,12 +69,13 @@ int main()
     CHECK(fieldsPerFrame(60, 30) == 2);
     CHECK(fieldsPerFrame(50, 0) == 1);
 
-    // PAL 50 Hz, target 30: intervals alternate 40/40/20 ms but the average
-    // over time is the requested 33.33 ms — not the old steady 40 ms (25 fps).
+    // PAL 50 Hz, target 35 (the menu's middle stop): intervals alternate
+    // 40/20 ms but the average over time is the requested 28.57 ms — not the
+    // old steady 40 ms (25 fps) whole-field quantization produced for 30.
     {
-        const auto p = simulate(20000, 30, 5000, 90);
+        const auto p = simulate(20000, 35, 5000, 90);
         const double avg = averageIntervalUs(p, 10);
-        CHECK(std::fabs(avg - 33333.0) < 1500.0);
+        CHECK(std::fabs(avg - 28571.0) < 1500.0);
         // Every present is on a field boundary and intervals are 1 or 2 fields.
         for (std::size_t i = 1; i < p.size(); ++i)
         {
@@ -84,11 +85,11 @@ int main()
         }
     }
 
-    // NTSC 60 Hz, target 30: steady 2-field presents, exact average.
+    // NTSC 60 Hz, target 35: alternating 2/1-field presents, exact average.
     {
-        const auto p = simulate(16667, 30, 5000, 90);
+        const auto p = simulate(16667, 35, 5000, 90);
         const double avg = averageIntervalUs(p, 10);
-        CHECK(std::fabs(avg - 33333.0) < 1500.0);
+        CHECK(std::fabs(avg - 28571.0) < 1500.0);
     }
 
     // PAL target 15: average 66.67 ms (pattern over 3/4-field intervals).
