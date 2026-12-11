@@ -171,11 +171,13 @@ static bool s_selectDebugComboUsed = false;
 static bool s_shouldersBothHeld = false;
 static bool s_startSuppressed = false;
 static bool s_chatRequested = false;
+static bool s_debugModeToggleRequested = false;
 
 void resetChatCombo() {
     s_selectArmed = false;
     s_selectComboUsed = false;
     s_selectDebugComboUsed = false;
+    s_debugModeToggleRequested = false;
     s_startSuppressed = false;
 }
 
@@ -370,25 +372,21 @@ void updateGameplay(const Ps2PadSnapshot& p) {
         if (s_startSuppressed) s_startSuppressed = false;
         else lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_ESCAPE, false);
     }
-    // SELECT+TRIANGLE: hidden game-mode toggle. Synthesized on SELECT
-    // release as the F3+F4 combo Minecraft::runTick (and the USB keyboard)
-    // already handle; the plain SELECT tap keeps its F3 pulse.
+    // SELECT+TRIANGLE: hidden game-mode toggle, requested on SELECT release
+    // (no synthesized F3 edge: that would open the debug screen in Legacy).
+    // The plain SELECT tap keeps its F3 pulse.
     if (selectHeld && (p.pressed & PAD_TRIANGLE))
     {
         s_selectDebugComboUsed = true;
         s_selectComboUsed = true;
     }
-    // L1+R1 together: same hidden game-mode toggle, works the moment both are
-    // held (the X-Ray four-shoulder chord still wins by excluding triggers).
+    // L1+R1 together: same hidden game-mode toggle request, on the moment
+    // both are held (the X-Ray four-shoulder chord still wins by excluding
+    // triggers).
     {
         const bool shouldersBoth = !xrayChord && (p.held & PAD_L1) != 0 && (p.held & PAD_R1) != 0;
         if (shouldersBoth && !s_shouldersBothHeld)
-        {
-            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F3, true);
-            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F4, true);
-            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F4, false);
-            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F3, false);
-        }
+            s_debugModeToggleRequested = true;
         s_shouldersBothHeld = shouldersBoth;
     }
     if (p.pressed & (PAD_SQUARE | PAD_TRIANGLE)) ps2SetMenuPad(0);
@@ -398,11 +396,7 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     if (p.released & PAD_R3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, false);
     if (p.released & PAD_SELECT) {
         if (s_selectArmed && s_selectDebugComboUsed) {
-            // F3+F4 as one synthesized combo, consumed in order by runTick.
-            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F3, true);
-            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F4, true);
-            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F4, false);
-            lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F3, false);
+            s_debugModeToggleRequested = true;
         } else if (s_selectArmed && !s_selectComboUsed) {
             // F3 only when SELECT did not take part in a combo; the tap
             // (down+up in one frame) is exactly what toggles the overlay.
@@ -425,6 +419,14 @@ void requestChat() { s_chatRequested = true; }
 bool consumeChatRequest() {
     const bool requested = s_chatRequested;
     s_chatRequested = false;
+    return requested;
+}
+
+void requestDebugModeToggle() { s_debugModeToggleRequested = true; }
+
+bool consumeDebugModeToggleRequest() {
+    const bool requested = s_debugModeToggleRequested;
+    s_debugModeToggleRequested = false;
     return requested;
 }
 

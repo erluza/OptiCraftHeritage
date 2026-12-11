@@ -2234,8 +2234,9 @@ void Minecraft::runTick()
                 gameSettings->hideGUI = !gameSettings->hideGUI;
             // Hidden game-mode toggle (mirrors 26.3's F3+F4 mode switcher):
             // while the F3 overlay toggle is on, F4 flips Survival <->
-            // Creative directly. Pad equivalents SELECT+TRIANGLE and L1+R1
-            // are synthesized by Ps2InputMapper as this same combo.
+            // Creative directly. The pad equivalents (SELECT+TRIANGLE,
+            // L1+R1) arrive through Ps2InputMapper's request flag instead,
+            // consumed in runTick below.
             if (eventKey == lwjgl::Keyboard::KEY_F4 && lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_F3) &&
                 gameSettings->showDebugInfo)
                 setCreativeMode(!(playerController != nullptr && playerController->isInCreativeMode()));
@@ -2331,6 +2332,12 @@ void Minecraft::runTick()
         if (Ps2InputMapper::consumeChatRequest() && isMultiplayerWorld() &&
             currentScreen == nullptr && !isPlayerScreenActive(0))
             displayGuiScreen(new GuiChat());
+        // Hidden pad combo (SELECT+TRIANGLE / L1+R1): flip Survival <->
+        // Creative, but only while the F3 overlay toggle is on. Always
+        // consumed so a press outside gameplay never lingers.
+        if (Ps2InputMapper::consumeDebugModeToggleRequest() && gameSettings->showDebugInfo &&
+            currentScreen == nullptr)
+            setCreativeMode(!(playerController != nullptr && playerController->isInCreativeMode()));
 #endif
 
         if (isMultiplayerWorld() && currentScreen == nullptr &&

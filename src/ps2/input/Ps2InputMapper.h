@@ -10,5 +10,12 @@ namespace Ps2InputMapper
     // while a screen is open does not linger).
     void requestChat();
     bool consumeChatRequest();
+
+    // Hidden game-mode toggle request: SELECT+TRIANGLE and L1+R1 set it,
+    // and Minecraft::runTick consumes it once a tick (always consumed).
+    // Deliberately NOT synthesized as F3 key events: a real F3 press edge
+    // would open the debug screen (Legacy) or toggle the overlay off.
+    void requestDebugModeToggle();
+    bool consumeDebugModeToggleRequest();
 }
 #endif
