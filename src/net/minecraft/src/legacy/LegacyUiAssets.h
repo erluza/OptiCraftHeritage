@@ -5,4 +5,4 @@
 class Minecraft;
 
 bool legacyDrawTitleTexture(Minecraft *mc, const LegacyMainMenuLayout &layout, int_t screenWidth,
-    float_t zLevel, LegacyUiRect *outRect);
+    float_t zLevel, LegacyUiRect *outRect, const char *resourcePath = nullptr);

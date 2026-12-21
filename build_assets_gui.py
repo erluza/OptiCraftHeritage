@@ -104,7 +104,7 @@ PAK_ENTRY_BYTES = 16
 # (assets/newfeatures usan 64, como make_pak.py; proto.pak usa 16).
 PAK_ALIGN = {"assets.pak": 64, "newfeatures.pak": 64, "proto.pak": 16}
 # Cantidad de entradas de cada .pak en la build 112.0 USB (verificacion).
-PAK_EXPECTED_ENTRIES = {"assets.pak": 812, "newfeatures.pak": 23, "proto.pak": 27}
+PAK_EXPECTED_ENTRIES = {"assets.pak": 813, "newfeatures.pak": 23, "proto.pak": 27}
 
 # Igual que el make_pak.py del proyecto: el tutorial se abre read-only
 # desde el pak, asi que su lock de sesion y backups quedan fuera.
@@ -888,6 +888,16 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
             else:
                 log("WARNING: diff/assets.pak was not found; assets.pak "
                     "will contain only Mojang files (no skins/menu/tutorial).")
+
+            # Repo-local asset overrides (tracked with the source): currently the
+            # Legacy class panorama migrated from SD-OptiCraft and the Minecraft
+            # PlayStation 2 Edition logo used by the Original Logo option.
+            override_assets = os.path.join(
+                os.path.dirname(os.path.abspath(__file__)),
+                "resources", "asset_overrides")
+            if os.path.isdir(override_assets):
+                copy_tree_over(override_assets, data_root, log,
+                               "OptiCraft asset overrides")
 
             progress(0.88, "packing assets.pak")
             out_path = os.path.join(out_dir, "assets.pak")

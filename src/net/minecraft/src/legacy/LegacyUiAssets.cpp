@@ -6,11 +6,14 @@
 #include "net/minecraft/src/Tessellator.h"
 #include "platform/RenderAPI.h"
 
+#include <string>
+
 namespace
 {
 struct LegacyTitleTextureCache
 {
     RenderEngine *engine = nullptr;
+    std::string path;
     int_t texture = -1;
     bool resourceChecked = false;
     bool resourceAvailable = false;
@@ -23,9 +26,10 @@ int_t resolveLegacyTitleTexture(RenderEngine *engine, const char *path)
     if (engine == nullptr || path == nullptr)
         return -1;
 
-    if (g_titleTextureCache.engine != engine)
+    if (g_titleTextureCache.engine != engine || g_titleTextureCache.path != path)
     {
         g_titleTextureCache.engine = engine;
+        g_titleTextureCache.path = path;
         g_titleTextureCache.texture = -1;
         g_titleTextureCache.resourceChecked = false;
         g_titleTextureCache.resourceAvailable = false;
@@ -52,14 +56,14 @@ int_t resolveLegacyTitleTexture(RenderEngine *engine, const char *path)
 }
 
 bool legacyDrawTitleTexture(Minecraft *mc, const LegacyMainMenuLayout &layout, int_t screenWidth,
-    float_t zLevel, LegacyUiRect *outRect)
+    float_t zLevel, LegacyUiRect *outRect, const char *resourcePath)
 {
     if (outRect != nullptr)
         *outRect = LegacyUiRect{};
     if (mc == nullptr || mc->renderEngine == nullptr)
         return false;
 
-    const char *path = legacyUiTitleResourcePath();
+    const char *path = resourcePath != nullptr ? resourcePath : legacyUiTitleResourcePath();
     const int_t texture = resolveLegacyTitleTexture(mc->renderEngine, path);
     if (texture < 0)
         return false;

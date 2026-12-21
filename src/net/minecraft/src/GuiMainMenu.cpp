@@ -37,6 +37,7 @@
 #include "Session.h"
 #include "MainMenuStyle.h"
 #include "net/minecraft/src/legacy/LegacyUiAssets.h"
+#include "net/minecraft/src/legacy/LegacyUiPolicy.h"
 #include "net/minecraft/src/legacy/LegacyPanorama.h"
 #include "net/minecraft/src/legacy/LegacySceneLayout.h"
 #include "net/minecraft/src/legacy/LegacySceneState.h"
@@ -790,7 +791,7 @@ void GuiMainMenu::drawTitleArt(int_t mouseX, int_t mouseY, float_t partialTick)
     LegacyUiRect legacyTitleRect{};
     bool legacyTitleDrawn = false;
     const bool showOriginalLogo = (mc != nullptr && mc->gameSettings != nullptr && mc->gameSettings->originalTitleLogo);
-    if (legacyUi && !showOriginalLogo)
+    if (legacyUi)
     {
         const LegacySceneLayout scene = legacySceneLayout(width, height);
         LegacyMainMenuLayout titleLayout{};
@@ -807,7 +808,9 @@ void GuiMainMenu::drawTitleArt(int_t mouseX, int_t mouseY, float_t partialTick)
         titleLayout.titleMaxWidth = titleLayout.titleMaxWidth * 11 / 10;
         titleLayout.titleMaxHeight = titleLayout.titleMaxHeight * 11 / 10;
 #endif
-        legacyTitleDrawn = legacyDrawTitleTexture(mc, titleLayout, width, zLevel, &legacyTitleRect);
+        const char *titlePath = showOriginalLogo ? legacyUiOriginalTitleResourcePath() : nullptr;
+        legacyTitleDrawn = legacyDrawTitleTexture(mc, titleLayout, width, zLevel,
+            &legacyTitleRect, titlePath);
     }
 
     Tessellator *tess = &Tessellator::instance;
