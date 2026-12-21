@@ -19,7 +19,6 @@ protected:
 
 private:
     LegacyOptionCheckbox *legacyUiCheckbox;
-    LegacyOptionCheckbox *newMainMenuCheckbox;
     LegacyOptionCheckbox *legacyLookCheckbox;
     LegacyOptionCheckbox *autoJumpCheckbox;
     LegacyOptionCheckbox *legacyCraftingCheckbox;

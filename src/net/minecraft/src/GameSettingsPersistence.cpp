@@ -194,7 +194,6 @@ namespace
 void GameSettings::loadOptions()
 {
 	bool loadedLegacyGuiScaleRestore = false;
-	bool sawNewMainMenuDefault101 = false;
 #if PLATFORM_PS2
 	// Collected verbatim and applied after the loop (order-independent, like
 	// the performanceMode/unlockFps invariant below); a future ps2TuningVersion
@@ -288,8 +287,9 @@ void GameSettings::loadOptions()
 				}
 				if (key == "legacyUI")
 					legacyUI = value == "true";
-				if (key == "newMainMenu")
-					newMainMenu = value == "true";
+				// OCH 112.0: the New Heritage title is retired. Any old
+				// "newMainMenu:true" is ignored here and overwritten with
+				// false on the next save.
 				if (key == "performanceMode")
 					performanceMode = value == "true";
 				if (key == "unlockFps")
@@ -298,8 +298,6 @@ void GameSettings::loadOptions()
 				if (key.compare(0, 9, "ps2Tuning") == 0)
 					ps2TuningPairs.emplace_back(key, value);
 #endif
-				if (key == "newMainMenuDefault101")
-					sawNewMainMenuDefault101 = value == "true";
 				if (key == "welcome101Seen")
 					welcome101Seen = value == "true";
 				if (key == "legacyLook")
@@ -502,13 +500,6 @@ void GameSettings::loadOptions()
 			}
 		}
 	}
-
-	// 101.0 introduces the New Main Menu. It was not a real option before this
-	// build, so users whose options.txt already says "newMainMenu:false" are
-	// still on the old default. Force it on once; the marker is written by the
-	// first save and from then on the toggle is respected normally.
-	if (!sawNewMainMenuDefault101)
-		newMainMenu = true;
 
 	legacyGuiScaleRestore = legacyUiRestoreScaleAfterLoad(
 		legacyUI, guiScale, loadedLegacyGuiScaleRestore, legacyGuiScaleRestore);
@@ -719,14 +710,13 @@ void GameSettings::saveOptions()
 	writeGenderConfigKeys(printwriter, "genderP1_", genderConfigP1);
 	writeGenderConfigKeys(printwriter, "genderP2_", genderConfigP2);
 	printwriter << "legacyUI:" << (legacyUI ? "true" : "false") << "\n";
-	printwriter << "newMainMenu:" << (newMainMenu ? "true" : "false") << "\n";
+	printwriter << "newMainMenu:false\n";
 	printwriter << "performanceMode:" << (performanceMode ? "true" : "false") << "\n";
 	printwriter << "unlockFps:" << (unlockFps && performanceMode ? "true" : "false") << "\n";
 #if PLATFORM_PS2
 	for (const auto &kv : ps2TuningToOptionPairs(Ps2TuningRuntime::profile()))
 		printwriter << kv.first << ":" << kv.second << "\n";
 #endif
-	printwriter << "newMainMenuDefault101:true\n";
 	printwriter << "welcome101Seen:" << (welcome101Seen ? "true" : "false") << "\n";
 	printwriter << "legacyLook:" << (legacyLook ? "true" : "false") << "\n";
 	printwriter << "autoJump:" << (autoJump ? "true" : "false") << "\n";

@@ -24,17 +24,14 @@ GuiButton::GuiButton(int_t id_, int_t x, int_t y, int_t w, int_t h, const std::s
 
 int_t GuiButton::getHoverState(bool hovered)
 {
-	// Heritage button art in /gui/gui.png: row 0 is the gray button, row 1 the
-	// green one, row 2 the gray again for disabled. Map the states onto that:
-	// idle -> gray, hovered/selected -> green, disabled -> gray.
-	int_t state = 0;
+	int_t state = 1;
 	if (!enabled)
 	{
-		state = 2;
+		state = 0;
 	}
 	else if (hovered)
 	{
-		state = 1;
+		state = 2;
 	}
 	return state;
 }
@@ -59,13 +56,11 @@ void GuiButton::drawButton(Minecraft *mc, int_t mouseX, int_t mouseY)
 	}
 	else if (hovered)
 	{
-		// Green Heritage button: white text.
-		drawCenteredString(fontrenderer, label, xPosition + width / 2, yPosition + (height - 8) / 2, 0xffffffff);
+		drawCenteredString(fontrenderer, label, xPosition + width / 2, yPosition + (height - 8) / 2, 0xffffa0);
 	}
 	else
 	{
-		// Gray Heritage button: slightly dark gray text.
-		drawCenteredString(fontrenderer, label, xPosition + width / 2, yPosition + (height - 8) / 2, 0xff303030);
+		drawCenteredString(fontrenderer, label, xPosition + width / 2, yPosition + (height - 8) / 2, 0xe0e0e0);
 	}
 }
 

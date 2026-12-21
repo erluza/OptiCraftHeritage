@@ -159,7 +159,6 @@ void GameSettings::setDefaults()
     genderConfigP1 = PlayerGenderConfig{};
     genderConfigP2 = PlayerGenderConfig{};
     legacyUI = legacyUiDefaultEnabled();
-    newMainMenu = true;
     performanceMode = false;
     unlockFps = false;
     welcome101Seen = false;

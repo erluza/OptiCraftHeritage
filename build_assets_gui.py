@@ -14,7 +14,7 @@ exactly what the official Minecraft launcher does:
        * the "pre-1.6" asset index (the .ogg sound/music files, which in
          1.2.5 were downloaded separately).
   2. Verifies the SHA-1 of every download against Mojang's manifest.
-  3. Converts those files to the format used by the PS2 105.0 USB build:
+  3. Converts those files to the format used by the PS2 112.0 USB build:
        * jar textures/texts          -> assets/... exactly as in the jar
        * newsound/*.ogg, sound/*.ogg -> resources/.../*.adp
            (SPU2-ADPCM mono 22050 Hz, own encoder in this file;
@@ -25,8 +25,10 @@ exactly what the official Minecraft launcher does:
      XOR (MusInputStream); they are decrypted the same way as in the
      original game before decoding with ffmpeg.
   4. Adds the OptiCraft Heritage difference from this repo's diff/ folder
-     (skins, new menu, tutorial world, irx/, legacy sounds, gui/gui.png
-     button art, panoramas, newfeatures.pak and proto.pak). diff/ contains
+     (skins, new menu, tutorial world, irx/, legacy sounds, panoramas,
+     newfeatures.pak and proto.pak). The /gui/gui.png button art always
+     comes from client.jar (classic 1.2.5 look); any diff override is
+     skipped. diff/ contains
      no Mojang file: only entries that cannot be reproduced from Mojang's
      API (see diff/MANIFEST.txt). If diff/ is not next to the script (e.g.
      only this .py was shared), the missing files are downloaded from the
@@ -98,10 +100,10 @@ PAK_VERSION = 1
 PAK_HEADER_BYTES = 32
 PAK_ENTRY_BYTES = 16
 
-# Alineacion de datos de cada .pak tal cual viene en la build 105.0 USB
+# Alineacion de datos de cada .pak tal cual viene en la build 112.0 USB
 # (assets/newfeatures usan 64, como make_pak.py; proto.pak usa 16).
 PAK_ALIGN = {"assets.pak": 64, "newfeatures.pak": 64, "proto.pak": 16}
-# Cantidad de entradas de cada .pak en la build 105.0 USB (verificacion).
+# Cantidad de entradas de cada .pak en la build 112.0 USB (verificacion).
 PAK_EXPECTED_ENTRIES = {"assets.pak": 812, "newfeatures.pak": 23, "proto.pak": 27}
 
 # Igual que el make_pak.py del proyecto: el tutorial se abre read-only
@@ -587,12 +589,16 @@ def extract_jar_assets(jar_path, dest_assets, log):
     return count
 
 
-def copy_tree_over(src_root, dst_root, log, what):
+def copy_tree_over(src_root, dst_root, log, what, skip=None):
     count = 0
+    skipped = 0
     for directory, _, names in os.walk(src_root):
         for name in names:
             s = os.path.join(directory, name)
-            rel = os.path.relpath(s, src_root)
+            rel = os.path.relpath(s, src_root).replace(os.sep, "/")
+            if skip and rel.lower() in skip:
+                skipped += 1
+                continue
             d = os.path.join(dst_root, rel)
             os.makedirs(os.path.dirname(d), exist_ok=True)
             shutil.copy2(s, d)
@@ -872,8 +878,13 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
             # --- diferencia OptiCraft (diff/assets.pak/**) ---
             diff_assets = os.path.join(diff_dir, "assets.pak") if diff_dir else None
             if diff_assets and os.path.isdir(diff_assets):
+                # OCH 112.0 restored the classic Minecraft 1.2.5 main-menu
+                # button art: assets/gui/gui.png always comes from client.jar,
+                # never from the diff overlay (which in 105.0 carried the
+                # green "bedrock" button style).
                 copy_tree_over(diff_assets, data_root, log,
-                               "OptiCraft diff (diff/assets.pak)")
+                               "OptiCraft diff (diff/assets.pak)",
+                               skip={"assets/gui/gui.png"})
             else:
                 log("WARNING: diff/assets.pak was not found; assets.pak "
                     "will contain only Mojang files (no skins/menu/tutorial).")
@@ -885,7 +896,7 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
             log("assets.pak: %d entries, %.1f MB -> %s" % (n, size / 1048576.0, out_path))
             exp = PAK_EXPECTED_ENTRIES["assets.pak"]
             if n != exp:
-                log("WARNING: assets.pak has %d entries and the 105.0 USB "
+                log("WARNING: assets.pak has %d entries and the 112.0 USB "
                     "build has %d (check diff/ and exclusions)." % (n, exp))
 
         # ---------------- newfeatures.pak / proto.pak ----------------
@@ -907,7 +918,7 @@ def build_all(out_dir, diff_dir, cache_dir, ffmpeg_explicit, only, log, progress
             log("%s: %d entries, %.1f MB -> %s" % (pak, n, size / 1048576.0, out_path))
             exp = PAK_EXPECTED_ENTRIES[pak]
             if n != exp:
-                log("WARNING: %s has %d entries and the 105.0 USB build "
+                log("WARNING: %s has %d entries and the 112.0 USB build "
                     "has %d (check diff/)." % (pak, n, exp))
 
     progress(1.0, "done")
