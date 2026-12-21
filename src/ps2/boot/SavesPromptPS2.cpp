@@ -1,6 +1,7 @@
 #ifdef PS2_PLATFORM
 
 #include "ps2/boot/SavesPromptPS2.h"
+#include "ps2/boot/Ps2BootModal.h"
 #include "ps2/boot/Ps2BootRenderer.h"
 #include "ps2/input/Ps2UsbInput.h"
 #include "ps2/storage/save/McSavePS2.h"
@@ -95,18 +96,6 @@ static float sp_fit_scale(const Ps2BootRenderer::Font& font, const char* text,
     return fitScale < desiredScale ? fitScale : desiredScale;
 }
 
-// Cheap drop shadow: the renderer has no blur, so a soft edge is faked with a
-// few offset, low-alpha rects instead of one hard-edged one. Color.a is the
-// GS 0..128 scale (0x80 = fully opaque), not 0..255, so "low alpha" here
-// means small values against that 128 ceiling.
-static void sp_soft_shadow(float x0, float y0, float x1, float y1, int z)
-{
-    const Ps2BootRenderer::Color s1 = {0, 0, 0, 0x14};
-    const Ps2BootRenderer::Color s2 = {0, 0, 0, 0x0A};
-    Ps2BootRenderer::drawRect(x0 - 6.0f, y0 - 6.0f, x1 + 10.0f, y1 + 10.0f, z, s2);
-    Ps2BootRenderer::drawRect(x0 - 3.0f, y0 - 3.0f, x1 + 6.0f,  y1 + 6.0f,  z, s1);
-}
-
 // ---------------------------------------------------------------------------
 // Localized strings for ps2_show_saves_prompt. English is the default; SELECT
 // toggles to Spanish and back. Spanish strings deliberately avoid accents and
@@ -116,7 +105,6 @@ static void sp_soft_shadow(float x0, float y0, float x1, float y1, int z)
 // rather than risk drawing missing/wrong characters.
 struct SavePromptStrings
 {
-    const char* eyebrow;
     const char* title;
     const char* subtitle;
     const char* noMassNote;
@@ -131,7 +119,6 @@ struct SavePromptStrings
 };
 
 static const SavePromptStrings kSavePromptEn = {
-    "SAVE LOCATION",
     "Where do you want to save your worlds?",
     "World saves are small, about 400KB each",
     "(USB drive not detected)",
@@ -146,7 +133,6 @@ static const SavePromptStrings kSavePromptEn = {
 };
 
 static const SavePromptStrings kSavePromptEs = {
-    "UBICACION DE GUARDADO",
     "Donde quieres guardar tus mundos?",
     "Los mundos ocupan poco, unos 400KB cada uno",
     "(Pendrive no detectado)",
@@ -178,57 +164,26 @@ SaveLocation ps2_show_saves_prompt() {
     u32 vram_base = Ps2BootRenderer::checkpointVram();
     Ps2BootRenderer::Font font; bool has_font = Ps2BootRenderer::loadFontAsset("assets/font/default.png", font);
     Ps2BootRenderer::Texture bg; Ps2BootRenderer::loadTextureAsset("assets/gui/background.png", bg, Ps2BootRenderer::TextureFilter::Nearest, Ps2BootRenderer::TextureAlphaMode::SourceAlpha);
+    Ps2BootRenderer::Texture gui; Ps2BootRenderer::loadTextureAsset("assets/gui/gui.png", gui, Ps2BootRenderer::TextureFilter::Nearest, Ps2BootRenderer::TextureAlphaMode::SourceAlpha);
 
-    // Flat, dark palette. Color.a is the GS 0..128 scale, not 0..255 -- every
-    // color below is fully opaque (0x80) except the shadow layers, which are
-    // deliberately low against that 128 ceiling to fake a soft edge (the
-    // renderer has no blur primitive).
-    const Ps2BootRenderer::Color C_PANEL   = {16, 19, 26, 0x80};
-    const Ps2BootRenderer::Color C_ACCENT  = {90, 170, 255, 0x80}; // top accent bar, eyebrow
-    const Ps2BootRenderer::Color C_BORD    = {46, 50, 60, 0x80};
-    const Ps2BootRenderer::Color C_SEL     = {255, 196, 40, 0x80}; // selection glow
-    const Ps2BootRenderer::Color C_WHITE   = {240, 242, 246, 0x80};
-    const Ps2BootRenderer::Color C_LGRAY   = {146, 152, 166, 0x80};
-    const Ps2BootRenderer::Color C_MC_ACC  = {46, 204, 113, 0x80};
-    const Ps2BootRenderer::Color C_MC_FILL = {26, 46, 36, 0x80};
-    const Ps2BootRenderer::Color C_MC_SEL  = {30, 92, 58, 0x80};
-    const Ps2BootRenderer::Color C_US_ACC  = {66, 158, 235, 0x80};
-    const Ps2BootRenderer::Color C_US_FILL = {22, 38, 52, 0x80};
-    const Ps2BootRenderer::Color C_US_SEL  = {26, 76, 110, 0x80};
-    const Ps2BootRenderer::Color C_NO_ACC  = {200, 90, 90, 0x80};
-    const Ps2BootRenderer::Color C_NO_FILL = {44, 28, 28, 0x80};
-    const Ps2BootRenderer::Color C_NO_SEL  = {96, 42, 42, 0x80};
-
-    const float PX = 40.0f, PY = 44.0f;
-    const float PW = W - 80.0f, PH = H - 88.0f;
-    const float B = 3.0f;
-    const float ACCENT_H = 4.0f;
-    const float ES  = 1.1f;  // eyebrow / hint scale
-    const float TTS = 2.3f;  // title scale
-    const float NS  = 1.5f;  // subtitle scale
-    const float LS  = 1.7f;  // card label scale
-    const float HS  = 1.4f;  // helper-line scale
-    const float CS = has_font ? (float)font.cell : 8.0f;
+    // Classic Legacy modal: light gray beveled panel + vanilla 1.2.5 buttons.
+    const float PW = (W - 48.0f < 540.0f) ? (W - 48.0f) : 540.0f;
+    const float PH = (H - 48.0f < 310.0f) ? (H - 48.0f) : 310.0f;
+    const float PX = (W - PW) * 0.5f;
+    const float PY = (H - PH) * 0.5f;
     const float cx = PX + PW * 0.5f;
+    const float innerX0 = PX + 26.0f;
+    const float innerX1 = PX + PW - 26.0f;
+    const float innerW = innerX1 - innerX0;
+    const float CS = has_font ? static_cast<float>(font.cell) : 8.0f;
 
     int s_lang = 0; // 0 = English (default every time the prompt opens), 1 = Spanish
     const SavePromptStrings* T = &kSavePromptEn;
 
     const int   BTN_COUNT = has_mass ? 3 : 2;
-    const float CARD_H    = 92.0f;
-    const float CARD_GAP  = 18.0f;
-    const float innerX0 = PX + 24.0f, innerX1 = PX + PW - 24.0f;
-    const float innerW  = innerX1 - innerX0;
-    const float cardW = has_mass ? (innerW - 2.0f * CARD_GAP) / 3.0f
-                                  : (innerW - CARD_GAP) / 2.0f;
-    const float cardY = PY + PH - 16.0f /*bottom pad*/ - (CS * ES + 8.0f) /*hint*/
-                       - 12.0f /*separator gap*/ - (CS * HS + 14.0f) /*helper*/
-                       - CARD_H;
-
-    float card_x0[3];
-    card_x0[0] = innerX0;
-    card_x0[1] = innerX0 + cardW + CARD_GAP;
-    card_x0[2] = has_mass ? innerX0 + (cardW + CARD_GAP) * 2.0f : 0.0f;
+    const float BTN_H = 32.0f;
+    const float BTN_GAP = 10.0f;
+    const float BTN_W = (innerW < 380.0f) ? innerW : 380.0f;
 
     const int SEL_MC   = 0;
     const int SEL_MASS = 1;
@@ -249,87 +204,62 @@ SaveLocation ps2_show_saves_prompt() {
         T = (s_lang == 0) ? &kSavePromptEn : &kSavePromptEs;
 
         sp_bg_draw(bg, W, H, Z);
-        sp_soft_shadow(PX, PY, PX + PW, PY + PH, Z);
-        Ps2BootRenderer::drawRect(PX-B, PY-B, PX+PW+B, PY+PH+B, Z, C_BORD);
-        Ps2BootRenderer::drawRect(PX,   PY,   PX+PW,   PY+PH,   Z, C_PANEL);
-        Ps2BootRenderer::drawRect(PX,   PY,   PX+PW,   PY+ACCENT_H, Z, C_ACCENT);
+        Ps2BootModal::drawPanel(PX, PY, PW, PH, Z);
 
-        // Inset max widths a fixed scale is never guaranteed to fit: two
-        // languages phrase the same line at different lengths, so every
-        // scale below is fitted per-string via sp_fit_scale rather than
-        // assumed from the English string's length alone.
-        const float maxTextW = PW - 48.0f;
-        const float maxCardTextW = cardW - 16.0f;
-
-        float ty = PY + ACCENT_H + 22.0f;
         if (has_font) {
-            sp_str_cx(font, cx, ty, Z, T->eyebrow, ES, C_ACCENT);
-            sp_str_rx(font, PX + PW - 4.0f, ty, Z, T->langToggle, ES, C_LGRAY);
-            ty += CS * ES + 12.0f;
+            float y = PY + 24.0f;
+            const float titleScale = sp_fit_scale(font, T->title, 1.65f, innerW);
+            sp_str_cx(font, cx, y, Z, T->title, titleScale, Ps2BootModal::kTextDark);
+            y += CS * titleScale + 8.0f;
 
-            const float titleScale = sp_fit_scale(font, T->title, TTS, maxTextW);
-            sp_str_cx(font, cx, ty, Z, T->title, titleScale, C_WHITE);
-            ty += CS * titleScale + 10.0f;
-
-            const float subtitleScale = sp_fit_scale(font, T->subtitle, NS, maxTextW);
-            sp_str_cx(font, cx, ty, Z, T->subtitle, subtitleScale, C_LGRAY);
-            ty += CS * subtitleScale + 8.0f;
+            const float subtitleScale = sp_fit_scale(font, T->subtitle, 1.0f, innerW);
+            sp_str_cx(font, cx, y, Z, T->subtitle, subtitleScale, Ps2BootModal::kTextDark);
+            y += CS * subtitleScale + 5.0f;
 
             if (!has_mass) {
-                const float noteScale = sp_fit_scale(font, T->noMassNote, NS, maxTextW);
-                sp_str_cx(font, cx, ty, Z, T->noMassNote, noteScale, C_LGRAY);
+                const float noteScale = sp_fit_scale(font, T->noMassNote, 1.0f, innerW);
+                sp_str_cx(font, cx, y, Z, T->noMassNote, noteScale, Ps2BootModal::kWarnRed);
+                y += CS * noteScale + 5.0f;
             }
-        }
 
-        // Option cards: left accent bar + fill, selected card gets a bright
-        // glow border and a brighter fill of the same hue.
-        auto draw_card = [&](float x0, bool selected,
-                             Ps2BootRenderer::Color accent,
-                             Ps2BootRenderer::Color fill,
-                             Ps2BootRenderer::Color fillSel,
-                             const char* label) {
-            const float x1 = x0 + cardW;
-            Ps2BootRenderer::drawRect(x0-B, cardY-B, x1+B, cardY+CARD_H+B, Z,
-                selected ? C_SEL : C_BORD);
-            Ps2BootRenderer::drawRect(x0, cardY, x1, cardY+CARD_H, Z, selected ? fillSel : fill);
-            const float barW = selected ? 6.0f : 4.0f;
-            Ps2BootRenderer::drawRect(x0, cardY, x0+barW, cardY+CARD_H, Z, accent);
-            if (has_font) {
-                const float labelScale = sp_fit_scale(font, label, LS, maxCardTextW);
-                const float labelY = cardY + (CARD_H - CS * labelScale) * 0.5f;
-                sp_str_cx(font, x0 + cardW * 0.5f, labelY, Z, label, labelScale, C_WHITE);
+            y += 14.0f;
+            const float buttonsX = cx - BTN_W * 0.5f;
+            const float labelScale = 1.45f;
+            for (int i = 0; i < BTN_COUNT; ++i) {
+                const float by = y + static_cast<float>(i) * (BTN_H + BTN_GAP);
+                const bool selected = (sel == i);
+                Ps2BootModal::drawButton(gui, buttonsX, by, BTN_W, BTN_H, selected, Z);
+                const char* label = (i == SEL_MC) ? T->mcLabel
+                                  : (has_mass && i == SEL_MASS) ? T->massLabel
+                                  : T->noneLabel;
+                const float ls = sp_fit_scale(font, label, labelScale, BTN_W - 24.0f);
+                sp_str_cx(font, cx, by + (BTN_H - CS * ls) * 0.5f, Z, label, ls,
+                          selected ? Ps2BootModal::kSelectText : Ps2BootModal::kButtonText);
             }
-        };
 
-        draw_card(card_x0[0], sel == SEL_MC, C_MC_ACC, C_MC_FILL, C_MC_SEL, T->mcLabel);
-        if (has_mass)
-            draw_card(card_x0[1], sel == SEL_MASS, C_US_ACC, C_US_FILL, C_US_SEL, T->massLabel);
-        draw_card(card_x0[has_mass ? 2 : 1], sel == SEL_NONE, C_NO_ACC, C_NO_FILL, C_NO_SEL, T->noneLabel);
-
-        // Helper line: describes whichever card is currently highlighted,
-        // colored to match that card's accent so the connection is obvious.
-        if (has_font) {
+            const float buttonsH = static_cast<float>(BTN_COUNT) * BTN_H +
+                static_cast<float>(BTN_COUNT - 1) * BTN_GAP;
             const char* helperText = T->noneDesc;
-            Ps2BootRenderer::Color helperColor = C_NO_ACC;
-            if (sel == SEL_MC)               { helperText = T->mcDesc;   helperColor = C_MC_ACC; }
-            else if (has_mass && sel == SEL_MASS) { helperText = T->massDesc; helperColor = C_US_ACC; }
+            if (sel == SEL_MC)                         helperText = T->mcDesc;
+            else if (has_mass && sel == SEL_MASS)      helperText = T->massDesc;
+            const float helperScale = sp_fit_scale(font, helperText, 1.0f, innerW);
+            sp_str_cx(font, cx, y + buttonsH + 16.0f, Z, helperText, helperScale, Ps2BootModal::kTextDark);
 
-            const float helperScale = sp_fit_scale(font, helperText, HS, maxTextW);
-            float helperY = cardY + CARD_H + 14.0f;
-            sp_str_cx(font, cx, helperY, Z, helperText, helperScale, helperColor);
+            const float hintY = PY + PH - 26.0f;
+            Ps2BootRenderer::drawRect(innerX0, hintY - 10.0f, innerX1, hintY - 9.0f, Z, Ps2BootModal::kPanelLo);
 
-            float sepY = helperY + CS * helperScale + 10.0f;
-            Ps2BootRenderer::drawRect(innerX0, sepY, innerX1, sepY + 1.0f, Z, C_BORD);
-
-            const float hintScale = sp_fit_scale(font, T->hint, ES, maxTextW);
-            float hintY = sepY + 10.0f;
-            sp_str_cx(font, cx, hintY, Z, T->hint, hintScale, C_LGRAY);
+            const float langScale = sp_fit_scale(font, T->langToggle, 0.85f, innerW * 0.35f);
+            const float langW = Ps2BootRenderer::textWidth(font, T->langToggle, langScale);
+            sp_str_rx(font, innerX1, hintY, Z, T->langToggle, langScale, Ps2BootModal::kTextDark);
+            const float hintScale = sp_fit_scale(font, T->hint, 0.9f, innerW - langW - 12.0f);
+            sp_str(font, innerX0, hintY, Z, T->hint, hintScale, Ps2BootModal::kTextDark);
         }
 
         Ps2BootRenderer::present();
     }
 
     Ps2BootRenderer::destroyFont(font);
+    Ps2BootRenderer::destroyTexture(gui);
     Ps2BootRenderer::destroyTexture(bg);
     Ps2BootRenderer::restoreVram(vram_base);
     Ps2BootRenderer::resetAlpha();
@@ -353,30 +283,24 @@ bool ps2_show_format_prompt() {
     u32 vram_base = Ps2BootRenderer::checkpointVram();
     Ps2BootRenderer::Font font; bool has_font = Ps2BootRenderer::loadFontAsset("assets/font/default.png", font);
     Ps2BootRenderer::Texture bg; Ps2BootRenderer::loadTextureAsset("assets/gui/background.png", bg, Ps2BootRenderer::TextureFilter::Nearest, Ps2BootRenderer::TextureAlphaMode::SourceAlpha);
+    Ps2BootRenderer::Texture gui; Ps2BootRenderer::loadTextureAsset("assets/gui/gui.png", gui, Ps2BootRenderer::TextureFilter::Nearest, Ps2BootRenderer::TextureAlphaMode::SourceAlpha);
 
-    const Ps2BootRenderer::Color C_PANEL = {8, 20, 58, 0x80};
-    const Ps2BootRenderer::Color C_WARN = {160, 80, 0, 0x80};
-    const Ps2BootRenderer::Color C_BORD = {80, 80, 80, 0x80};
-    const Ps2BootRenderer::Color C_SEL = {255, 220, 0, 0x80};
-    const Ps2BootRenderer::Color C_WHITE = {255, 255, 255, 0x80};
-    const Ps2BootRenderer::Color C_LGRAY = {180, 180, 180, 0x80};
-    const Ps2BootRenderer::Color C_YELLOW = {255, 220, 0, 0x80};
-    const Ps2BootRenderer::Color C_YESON = {130, 20, 20, 0x80};
-    const Ps2BootRenderer::Color C_YESOF = {50, 10, 10, 0x80};
-    const Ps2BootRenderer::Color C_NOON = {0, 110, 40, 0x80};
-    const Ps2BootRenderer::Color C_NOOF = {10, 40, 15, 0x80};
+    const float PW = (W - 48.0f < 520.0f) ? (W - 48.0f) : 520.0f;
+    const float PH = (H - 48.0f < 300.0f) ? (H - 48.0f) : 300.0f;
+    const float PX = (W - PW) * 0.5f;
+    const float PY = (H - PH) * 0.5f;
+    const float cx = PX + PW * 0.5f;
+    const float innerX0 = PX + 26.0f;
+    const float innerX1 = PX + PW - 26.0f;
+    const float innerW = innerX1 - innerX0;
+    const float CS = has_font ? static_cast<float>(font.cell) : 8.0f;
 
-    const float PX = 80.0f, PY = 95.0f;
-    const float PW = W - 160.0f, PH = 280.0f;
-    const float TITLE_H = 44.0f;
-    const float B = 3.0f;
-    const float TS = 2.0f, NS = 1.5f, HS = 1.0f;
-    const float CS = has_font ? (float)font.cell : 8.0f;
-
-    const float BTN_W = 130.0f, BTN_H = 44.0f;
-    const float BTN_Y = PY + PH - BTN_H - 16.0f;
-    const float BYX   = PX + PW * 0.25f - BTN_W * 0.5f;
-    const float BNX   = PX + PW * 0.75f - BTN_W * 0.5f;
+    const float BTN_W = (innerW - 24.0f) * 0.5f < 170.0f ? (innerW - 24.0f) * 0.5f : 170.0f;
+    const float BTN_H = 32.0f;
+    const float BTN_GAP = 24.0f;
+    const float BTN_Y = PY + PH - 72.0f;
+    const float BTN_LEFT_X = cx - BTN_W - BTN_GAP * 0.5f;
+    const float BTN_RIGHT_X = cx + BTN_GAP * 0.5f;
 
     int sel = 1, done = 0; // default on NO (safe)
     sp_pad_flush();
@@ -389,54 +313,54 @@ bool ps2_show_format_prompt() {
         if (just & (PAD_CIRCLE | PAD_TRIANGLE | PAD_START)) { sel = 1; done = 1; }
 
         sp_bg_draw(bg, W, H, Z);
-        Ps2BootRenderer::drawRect(PX-B, PY-B, PX+PW+B, PY+PH+B, Z, C_BORD);
-        Ps2BootRenderer::drawRect(PX,   PY,   PX+PW,   PY+PH,   Z, C_PANEL);
-        Ps2BootRenderer::drawRect(PX,   PY,   PX+PW,   PY+TITLE_H, Z, C_WARN);
+        Ps2BootModal::drawPanel(PX, PY, PW, PH, Z);
 
         if (has_font) {
-            sp_str_cx(font, PX + PW * 0.5f,
-                PY + (TITLE_H - CS * TS) * 0.5f, Z, "FORMAT MEMORY CARD", TS, C_WHITE);
+            const char* titleText = "FORMAT MEMORY CARD";
+            const float titleScale = sp_fit_scale(font, titleText, 1.8f, innerW);
+            sp_str_cx(font, cx, PY + 24.0f, Z, titleText, titleScale, Ps2BootModal::kTextDark);
 
-            float tx = PX + 22.0f, ty = PY + TITLE_H + 18.0f;
-            sp_str(font, tx, ty, Z,
-                "Memory Card is not formatted.", NS, C_WHITE);
-            ty += CS * NS + 5.0f;
-            sp_str(font, tx, ty, Z,
-                "Do you want to format it?", NS, C_WHITE);
-            ty += CS * NS + 16.0f;
-            sp_str(font, tx, ty, Z,
-                "La Memory Card no esta formateada.", NS, C_LGRAY);
-            ty += CS * NS + 5.0f;
-            sp_str(font, tx, ty, Z,
-                "Quieres formatearla?", NS, C_LGRAY);
-            ty += CS * NS + 10.0f;
-            sp_str_cx(font, PX + PW * 0.5f, ty, Z,
-                "WARNING: erases all data!", NS, C_YELLOW);
+            float tx = innerX0, ty = PY + 68.0f;
+            const float bodyScale = 1.1f;
+            const float lineStep = CS * bodyScale + 5.0f;
+            sp_str(font, tx, ty, Z, "Memory Card is not formatted.", bodyScale, Ps2BootModal::kTextDark);
+            ty += lineStep;
+            sp_str(font, tx, ty, Z, "Do you want to format it?", bodyScale, Ps2BootModal::kTextDark);
+            ty += lineStep + 8.0f;
+            sp_str(font, tx, ty, Z, "La Memory Card no esta formateada.", bodyScale, Ps2BootModal::kTextMuted);
+            ty += lineStep;
+            sp_str(font, tx, ty, Z, "Quieres formatearla?", bodyScale, Ps2BootModal::kTextMuted);
+            ty += lineStep + 8.0f;
+            sp_str_cx(font, cx, ty, Z, "WARNING: erases all data!", 1.15f, Ps2BootModal::kWarnRed);
 
-            sp_str_cx(font, PX + PW * 0.5f, PY + PH - CS * HS - 6.0f, Z,
-                "X:Confirm  O/Start:Cancel", HS, C_LGRAY);
-        }
+            // YES = left, NO = right (default focus on NO).
+            {
+                const bool selected = (sel == 0);
+                Ps2BootModal::drawButton(gui, BTN_LEFT_X, BTN_Y, BTN_W, BTN_H, selected, Z);
+                const float ls = sp_fit_scale(font, "YES", 1.5f, BTN_W - 20.0f);
+                sp_str_cx(font, BTN_LEFT_X + BTN_W * 0.5f,
+                          BTN_Y + (BTN_H - CS * ls) * 0.5f, Z, "YES", ls,
+                          selected ? Ps2BootModal::kSelectText : Ps2BootModal::kButtonText);
+            }
+            {
+                const bool selected = (sel == 1);
+                Ps2BootModal::drawButton(gui, BTN_RIGHT_X, BTN_Y, BTN_W, BTN_H, selected, Z);
+                const float ls = sp_fit_scale(font, "NO", 1.5f, BTN_W - 20.0f);
+                sp_str_cx(font, BTN_RIGHT_X + BTN_W * 0.5f,
+                          BTN_Y + (BTN_H - CS * ls) * 0.5f, Z, "NO", ls,
+                          selected ? Ps2BootModal::kSelectText : Ps2BootModal::kButtonText);
+            }
 
-        // YES = red (destructive), NO = green (safe)
-        {
-            bool a = (sel == 0);
-            Ps2BootRenderer::drawRect(BYX-B, BTN_Y-B, BYX+BTN_W+B, BTN_Y+BTN_H+B, Z, a?C_SEL:C_BORD);
-            Ps2BootRenderer::drawRect(BYX,   BTN_Y,   BYX+BTN_W,   BTN_Y+BTN_H,   Z, a?C_YESON:C_YESOF);
-            if (has_font) sp_str_cx(font,
-                BYX + BTN_W * 0.5f, BTN_Y + (BTN_H - CS * TS) * 0.5f, Z, "YES", TS, C_WHITE);
-        }
-        {
-            bool a = (sel == 1);
-            Ps2BootRenderer::drawRect(BNX-B, BTN_Y-B, BNX+BTN_W+B, BTN_Y+BTN_H+B, Z, a?C_SEL:C_BORD);
-            Ps2BootRenderer::drawRect(BNX,   BTN_Y,   BNX+BTN_W,   BTN_Y+BTN_H,   Z, a?C_NOON:C_NOOF);
-            if (has_font) sp_str_cx(font,
-                BNX + BTN_W * 0.5f, BTN_Y + (BTN_H - CS * TS) * 0.5f, Z, "NO", TS, C_WHITE);
+            const char* hint = "X:Confirm  O/Start:Cancel";
+            const float hintScale = sp_fit_scale(font, hint, 0.9f, innerW);
+            sp_str_cx(font, cx, PY + PH - 26.0f, Z, hint, hintScale, Ps2BootModal::kTextDark);
         }
 
         Ps2BootRenderer::present();
     }
 
     Ps2BootRenderer::destroyFont(font);
+    Ps2BootRenderer::destroyTexture(gui);
     Ps2BootRenderer::destroyTexture(bg);
     Ps2BootRenderer::restoreVram(vram_base);
     Ps2BootRenderer::resetAlpha();
@@ -459,18 +383,12 @@ bool ps2_do_format_mc() {
     Ps2BootRenderer::Font font; bool has_font = Ps2BootRenderer::loadFontAsset("assets/font/default.png", font);
     Ps2BootRenderer::Texture bg; Ps2BootRenderer::loadTextureAsset("assets/gui/background.png", bg, Ps2BootRenderer::TextureFilter::Nearest, Ps2BootRenderer::TextureAlphaMode::SourceAlpha);
 
-    const Ps2BootRenderer::Color C_PANEL = {8, 20, 58, 0x80};
-    const Ps2BootRenderer::Color C_TITLE = {160, 80, 0, 0x80};
-    const Ps2BootRenderer::Color C_BORD = {80, 80, 80, 0x80};
-    const Ps2BootRenderer::Color C_WHITE = {255, 255, 255, 0x80};
-    const Ps2BootRenderer::Color C_LGRAY = {180, 180, 180, 0x80};
-
-    const float PX = 80.0f, PY = 160.0f;
-    const float PW = W - 160.0f, PH = 160.0f;
-    const float TITLE_H = 44.0f;
-    const float B = 3.0f;
-    const float TS = 2.0f, NS = 1.5f;
-    const float CS = has_font ? (float)font.cell : 8.0f;
+    const float PW = (W - 48.0f < 420.0f) ? (W - 48.0f) : 420.0f;
+    const float PH = (H - 48.0f < 180.0f) ? (H - 48.0f) : 180.0f;
+    const float PX = (W - PW) * 0.5f;
+    const float PY = (H - PH) * 0.5f;
+    const float cx = PX + PW * 0.5f;
+    const float CS = has_font ? static_cast<float>(font.cell) : 8.0f;
 
     if (!ps2_mc_format_start()) {
         Ps2BootRenderer::destroyFont(font);
@@ -490,19 +408,12 @@ bool ps2_do_format_mc() {
         if (status == -1) { break; }
 
         sp_bg_draw(bg, W, H, Z);
-        Ps2BootRenderer::drawRect(PX-B, PY-B, PX+PW+B, PY+PH+B, Z, C_BORD);
-        Ps2BootRenderer::drawRect(PX,   PY,   PX+PW,   PY+PH,   Z, C_PANEL);
-        Ps2BootRenderer::drawRect(PX,   PY,   PX+PW,   PY+TITLE_H, Z, C_TITLE);
+        Ps2BootModal::drawPanel(PX, PY, PW, PH, Z);
 
         if (has_font) {
-            sp_str_cx(font, PX + PW * 0.5f,
-                PY + (TITLE_H - CS * TS) * 0.5f, Z, "FORMATTING", TS, C_WHITE);
-            float ty = PY + TITLE_H + 22.0f;
-            sp_str_cx(font, PX + PW * 0.5f, ty, Z,
-                "Formatting Memory Card", NS, C_WHITE);
-            ty += CS * NS + 8.0f;
-            sp_str_cx(font, PX + PW * 0.5f, ty, Z,
-                DOTS[frame & 3], NS, C_LGRAY);
+            sp_str_cx(font, cx, PY + 24.0f, Z, "FORMATTING", 1.8f, Ps2BootModal::kTextDark);
+            sp_str_cx(font, cx, PY + 74.0f, Z, "Formatting Memory Card", 1.15f, Ps2BootModal::kTextDark);
+            sp_str_cx(font, cx, PY + 74.0f + CS * 1.15f + 12.0f, Z, DOTS[frame & 3], 1.4f, Ps2BootModal::kTextMuted);
         }
 
         Ps2BootRenderer::present();
