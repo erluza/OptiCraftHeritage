@@ -553,31 +553,23 @@ void GuiIngame::renderFpsOverlay(FontRenderer *fontRenderer)
 		fpsValue = "0";
 	const std::string fpsLine = "FPS: " + fpsValue;
 
-	// [FIX WII / ISSUE #9] Margen de seguridad para televisores (Title Safe Area).
-	// En televisores analógicos, CRT o convertidores HDMI que aplican overscan, las coordenadas (2, 2)
-	// quedan tapadas por el borde físico de la pantalla. Añadimos un margen seguro de 12px en consolas.
-	#if defined(WII_PLATFORM) || defined(PS2_PLATFORM)
-	constexpr int_t safeX = 12;
-	constexpr int_t safeY = 12;
-	#else
-	constexpr int_t safeX = 2;
-	constexpr int_t safeY = 2;
-	#endif
-	constexpr int_t fontHeight = 9;
-	constexpr int_t padX = 4;
-	constexpr int_t padY = 2;
-	const int_t boxW = fontRenderer->getStringWidth(fpsLine) + padX * 2;
-	const int_t boxH = fontHeight + padY * 2;
+	// Safe-area geometry lives in LegacyHudLayout.h so the Paper Doll can move
+	// below whichever FPS/coordinates overlay lines are active.
+	const int_t boxW = fontRenderer->getStringWidth(fpsLine) + legacyHudInfoPadX * 2;
+	const int_t boxH = legacyHudInfoBoxHeight;
 
-	drawRect(safeX, safeY, safeX + boxW, safeY + boxH, 0x70101010);
+	drawRect(legacyHudInfoSafeX, legacyHudInfoSafeY,
+		legacyHudInfoSafeX + boxW, legacyHudInfoSafeY + boxH, 0x70101010);
 
 	#ifdef PS2_PLATFORM
-	fontRenderer->drawString(fpsLine, safeX + padX, safeY + padY, 0xffffff);
+	fontRenderer->drawString(fpsLine, legacyHudInfoSafeX + legacyHudInfoPadX,
+		legacyHudInfoSafeY + legacyHudInfoPadY, 0xffffff);
 	#else
 	// One batch for shadow+glyphs (a no-op on display-list backends):
 	// drawStringWithShadow submits two draws per line otherwise.
 	fontRenderer->beginTextBatch();
-	fontRenderer->drawStringWithShadow(fpsLine, safeX + padX, safeY + padY, 0xffffff);
+	fontRenderer->drawStringWithShadow(fpsLine, legacyHudInfoSafeX + legacyHudInfoPadX,
+		legacyHudInfoSafeY + legacyHudInfoPadY, 0xffffff);
 	fontRenderer->endTextBatch();
 	#endif
 }
@@ -588,20 +580,9 @@ void GuiIngame::renderCoordinatesOverlay(FontRenderer *fontRenderer)
 	if (fontRenderer == nullptr || mc == nullptr || mc->thePlayer == nullptr)
 		return;
 
-	// Title Safe Area margin for TV displays.
-	#if defined(WII_PLATFORM) || defined(PS2_PLATFORM)
-	constexpr int_t safeX = 12;
-	constexpr int_t safeY = 12;
-	#else
-	constexpr int_t safeX = 2;
-	constexpr int_t safeY = 2;
-	#endif
-
-	constexpr int_t fontHeight = 9;
-
-	int_t startY = safeY;
+	int_t startY = legacyHudInfoSafeY;
 	if (mc->gameSettings != nullptr && mc->gameSettings->showFps)
-		startY += fontHeight + 3;
+		startY += legacyHudInfoRowStep;
 
 	const int_t posX = MathHelper::floor_double(mc->thePlayer->posX);
 	const int_t posY = MathHelper::floor_double(mc->thePlayer->posY);
@@ -611,19 +592,20 @@ void GuiIngame::renderCoordinatesOverlay(FontRenderer *fontRenderer)
 	+ std::to_string(posY) + ", "
 	+ std::to_string(posZ);
 
-	constexpr int_t padX = 4;
-	constexpr int_t padY = 2;
 	const int_t textWidth = fontRenderer->getStringWidth(posStr);
-	const int_t boxW = textWidth + padX * 2;
-	const int_t boxH = fontHeight + padY * 2;
+	const int_t boxW = textWidth + legacyHudInfoPadX * 2;
+	const int_t boxH = legacyHudInfoBoxHeight;
 
-	drawRect(safeX, startY, safeX + boxW, startY + boxH, 0x70101010);
+	drawRect(legacyHudInfoSafeX, startY,
+		legacyHudInfoSafeX + boxW, startY + boxH, 0x70101010);
 
 	#ifdef PS2_PLATFORM
-	fontRenderer->drawString(posStr, safeX + padX, startY + padY, 0xffffff);
+	fontRenderer->drawString(posStr, legacyHudInfoSafeX + legacyHudInfoPadX,
+		startY + legacyHudInfoPadY, 0xffffff);
 	#else
 	fontRenderer->beginTextBatch();
-	fontRenderer->drawStringWithShadow(posStr, safeX + padX, startY + padY, 0xffffff);
+	fontRenderer->drawStringWithShadow(posStr, legacyHudInfoSafeX + legacyHudInfoPadX,
+		startY + legacyHudInfoPadY, 0xffffff);
 	fontRenderer->endTextBatch();
 	#endif
 }

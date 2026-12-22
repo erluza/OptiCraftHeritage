@@ -11,6 +11,7 @@
 #include "net/minecraft/src/Render.h"
 #include "net/minecraft/src/RenderHelper.h"
 #include "net/minecraft/src/RenderManager.h"
+#include "LegacyHudLayout.h"
 #include "platform/RenderAPI.h"
 
 namespace
@@ -22,6 +23,10 @@ constexpr float_t kDollScale = 12.0f;
 constexpr float_t kDollX = 31.0f;
 constexpr float_t kDollY = 41.0f;
 constexpr float_t kDollZ = 50.0f;
+// Model head top above the translated feet; keeps the doll clear of the FPS
+// and Position overlay boxes when either/both are enabled.
+constexpr float_t kDollTopExtent = 23.5f;
+constexpr float_t kDollOverlayGap = 3.0f;
 }
 
 void LegacyPlayerIndicator::render(Minecraft *mc, int_t screenWidth, int_t screenHeight)
@@ -65,8 +70,24 @@ void LegacyPlayerIndicator::render(Minecraft *mc, int_t screenWidth, int_t scree
     renderEnable(RenderCapability::RescaleNormal);
     renderEnable(RenderCapability::ColorMaterial);
 
+    // The FPS and coordinates overlays share the top-left corner. Keep the
+    // doll at its Wii position by default, but slide it just below the active
+    // overlay rows so any combination (FPS only, coordinates only, or both)
+    // stays clear dynamically.
+    float_t dollY = kDollY;
+    const bool infoFps = settings->showFps && !settings->showDebugInfo;
+    const bool infoCoords = settings->showCoordinates && !settings->showDebugInfo;
+    const int_t overlayBottom = legacyHudInfoOverlayBottom(infoFps, infoCoords);
+    if (overlayBottom > 0)
+    {
+        const float_t belowOverlay = static_cast<float_t>(overlayBottom) +
+            kDollOverlayGap + kDollTopExtent;
+        if (belowOverlay > dollY)
+            dollY = belowOverlay;
+    }
+
     renderPushMatrix();
-    renderTranslate(kDollX, kDollY, kDollZ); // feet of the figure, top left
+    renderTranslate(kDollX, dollY, kDollZ); // feet of the figure, top left
     renderScale(-kDollScale, kDollScale, kDollScale);
     renderRotate(180.0f, 0.0f, 0.0f, 1.0f);
 
