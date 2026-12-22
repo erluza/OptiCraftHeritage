@@ -50,6 +50,7 @@
 #include "StringTranslate.h"
 #include "Minecraft.h"
 #include "legacy/LegacyControlTooltipHud.h"
+#include "legacy/LegacyPlayerIndicator.h"
 #include "legacy/LegacyTipHud.h"
 #include "legacy/LegacyHudLayout.h"
 #include "legacy/LegacyInterfaceSettings.h"
@@ -1762,6 +1763,16 @@ void GuiIngame::renderGameOverlay(float_t partialTick, bool showDebug, int_t mou
 	renderEnable(RenderCapability::Blend);
 	renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
 	renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+#if defined(PS2_PLATFORM)
+	// Legacy Console corner character: only while flying/sneaking/sprinting/
+	// riding, and only on the Legacy UI. Reset the 2D overlay state afterwards
+	// because the model pass enables depth/lighting/cullface.
+	if (LegacyInterfaceSettings::displayHud)
+	{
+		LegacyPlayerIndicator::render(mc, sw, sh);
+		resetOverlayGLState();
+	}
+#endif
 	LegacyControlTooltipHud::render(mc, sw, sh);
 	if (!mc->isSplitScreenActive())
 		LegacyTipHud::render(mc, sw, sh);

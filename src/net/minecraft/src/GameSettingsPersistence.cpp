@@ -307,6 +307,8 @@ void GameSettings::loadOptions()
 					welcome101Seen = value == "true";
 				if (key == "legacyLook")
 					legacyLook = value == "true";
+				if (key == "paperDoll")
+					paperDoll = value == "true";
 				if (key == "autoJump")
 					autoJump = value == "true";
 				if (key == "showCoordinates")
@@ -637,7 +639,7 @@ void GameSettings::saveOptions()
 		"music", "sound", "invertYMouse", "mouseSensitivity", "fov", "viewDistance",
 		"guiScale", "particles", "bobView", "anaglyph3d", "advancedOpengl", "fpsLimit",
 		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI", "newMainMenu", "performanceMode", "unlockFps", "newMainMenuDefault101", "welcome101Seen",
-		"legacyLook", "legacyInGameGui", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "pocketOptimizations", "dynamicLights", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
+		"legacyLook", "paperDoll", "legacyInGameGui", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "pocketOptimizations", "dynamicLights", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
 		"alternativeControllerLayout", "wiiAlternativeControls", "controllerDeadzone", "wiiStickDeadzone",
 		#if defined(CTR_PLATFORM)
 		"faceButtonCamera", "touchMap", "touchCoords", "touchHudSwap", "pocketTouch",
@@ -742,6 +744,7 @@ void GameSettings::saveOptions()
 #endif
 	printwriter << "welcome101Seen:" << (welcome101Seen ? "true" : "false") << "\n";
 	printwriter << "legacyLook:" << (legacyLook ? "true" : "false") << "\n";
+	printwriter << "paperDoll:" << (paperDoll ? "true" : "false") << "\n";
 	printwriter << "autoJump:" << (autoJump ? "true" : "false") << "\n";
 	printwriter << "showCoordinates:" << (showCoordinates ? "true" : "false") << "\n";
 	printwriter << "pocketOptimizations:" << (pocketOptimizations ? "true" : "false") << "\n";

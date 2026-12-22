@@ -32,13 +32,14 @@ constexpr int_t BUTTON_AUTO_JUMP = 608;
 constexpr int_t BUTTON_LEGACY_IN_GAME_GUI = 609;
 constexpr int_t BUTTON_ORIGINAL_LOGO = 611;
 constexpr int_t BUTTON_TOGGLE_SHIFT = 612;
+constexpr int_t BUTTON_PAPER_DOLL = 613;
 
 }
 
 LegacyHeritageOptions::LegacyHeritageOptions(GuiScreen *parent, GameSettings *settingsValue,
     LegacyOptionsBackgroundMode backgroundModeValue)
     : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), legacyUiCheckbox(nullptr),
-      legacyLookCheckbox(nullptr), autoJumpCheckbox(nullptr), toggleShiftCheckbox(nullptr), legacyInGameGuiCheckbox(nullptr),
+      legacyLookCheckbox(nullptr), paperDollCheckbox(nullptr), autoJumpCheckbox(nullptr), toggleShiftCheckbox(nullptr), legacyInGameGuiCheckbox(nullptr),
       originalLogoCheckbox(nullptr), alternativeControlsCheckbox(nullptr)
 #if defined(CTR_PLATFORM)
       , faceCameraCheckbox(nullptr), touchMapCheckbox(nullptr), touchCoordsCheckbox(nullptr),
@@ -117,6 +118,11 @@ void LegacyHeritageOptions::initGui()
     originalLogoCheckbox = new LegacyOptionCheckbox(BUTTON_ORIGINAL_LOGO, rightX,
         legacyLayout.rowY(5), colW, h, uiText("Original Logo"), settings->originalTitleLogo);
     controlList.push_back(originalLogoCheckbox);
+#if defined(PS2_PLATFORM)
+    paperDollCheckbox = new LegacyOptionCheckbox(BUTTON_PAPER_DOLL, rightX,
+        legacyLayout.rowY(6), colW, h, uiText("Paper Doll"), settings->paperDoll);
+    controlList.push_back(paperDollCheckbox);
+#endif
 #endif
 }
 
@@ -194,6 +200,17 @@ void LegacyHeritageOptions::actionPerformed(GuiButton *button)
         settings->saveOptions();
         return;
     }
+
+#if defined(PS2_PLATFORM)
+    if (button->id == BUTTON_PAPER_DOLL)
+    {
+        settings->paperDoll = !settings->paperDoll;
+        if (paperDollCheckbox != nullptr)
+            paperDollCheckbox->setChecked(settings->paperDoll);
+        settings->saveOptions();
+        return;
+    }
+#endif
 
     if (button->id == BUTTON_LEGACY_IN_GAME_GUI)
     {

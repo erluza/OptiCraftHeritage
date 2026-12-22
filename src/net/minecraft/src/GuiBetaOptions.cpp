@@ -24,6 +24,7 @@ constexpr int_t BUTTON_ASPECT_RATIO = 203;
 constexpr int_t BUTTON_LEGACY_UI = 204;
 constexpr int_t BUTTON_LEGACY_LOOK = 205;
 constexpr int_t BUTTON_LEGACY_IN_GAME_GUI = 207;
+constexpr int_t BUTTON_PAPER_DOLL = 217;
 }
 
 GuiBetaOptions::GuiBetaOptions(GuiScreen *parent, GameSettings *options)
@@ -96,6 +97,11 @@ void GuiBetaOptions::initGui()
 #endif
 #endif
 
+#if defined(PS2_PLATFORM)
+	controlList.push_back(new GuiSmallButton(BUTTON_PAPER_DOLL, width / 2 - 155, by,
+		uiText("Paper Doll: ") + std::string(settings->paperDoll ? uiText("ON") : uiText("OFF"))));
+	by += 24;
+#endif
 	controlList.push_back(new GuiButton(BUTTON_DONE, width / 2 - 100, by + 4, uiText("Done")));
 }
 
@@ -204,6 +210,16 @@ void GuiBetaOptions::actionPerformed(GuiButton *button)
 		settings->saveOptions();
 		return;
 	}
+#if defined(PS2_PLATFORM)
+	if (button->id == BUTTON_PAPER_DOLL)
+	{
+		settings->paperDoll = !settings->paperDoll;
+		button->displayString = uiText("Paper Doll: ") +
+			std::string(settings->paperDoll ? uiText("ON") : uiText("OFF"));
+		settings->saveOptions();
+		return;
+	}
+#endif
 #ifdef WII_PLATFORM
 	if (button->id == BUTTON_ALTERNATIVE_CONTROLS)
 	{

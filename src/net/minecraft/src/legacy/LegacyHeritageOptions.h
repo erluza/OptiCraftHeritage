@@ -20,6 +20,7 @@ protected:
 private:
     LegacyOptionCheckbox *legacyUiCheckbox;
     LegacyOptionCheckbox *legacyLookCheckbox;
+    LegacyOptionCheckbox *paperDollCheckbox;
     LegacyOptionCheckbox *autoJumpCheckbox;
     LegacyOptionCheckbox *legacyInGameGuiCheckbox;
     LegacyOptionCheckbox *originalLogoCheckbox;

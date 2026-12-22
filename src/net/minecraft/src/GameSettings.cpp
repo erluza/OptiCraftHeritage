@@ -168,6 +168,7 @@ void GameSettings::setDefaults()
     unlockFps = false;
     welcome101Seen = false;
     legacyLook = legacyLookDefaultEnabled();
+    paperDoll = true;
     autoJump = true;
     alternativeControllerLayout = false;
     // On by default (owner call, 2026-09-30): the face-button camera is the

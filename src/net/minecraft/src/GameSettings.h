@@ -147,6 +147,10 @@ public:
 	// dedicated marker file so deleting options.txt alone cannot replay it.
 	bool welcome101Seen;
 	bool legacyLook;
+	// Legacy Console corner player indicator ("Paper Doll"): active by default
+	// on PS2, toggleable from the Legacy options screens. Uses the same model
+	// path as the inventory preview (skin, armor, held item, poses).
+	bool paperDoll;
 	bool legacyCrafting;
 	bool legacyCreative;
 	int_t renderBackend;
