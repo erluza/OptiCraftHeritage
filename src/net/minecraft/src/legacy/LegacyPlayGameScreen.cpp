@@ -52,15 +52,12 @@ enum LegacyPlayButtonId
 
 constexpr int_t WORLD_ACTION_ROW_COUNT = 4;
 
-// Create New World, then the shared tutorial/import row (plus the PS2 USB
-// entry). World rows begin right after these fixed controls.
+// Create New World, then the shared second row (Tutorial/Import World on
+// desktop; Tutorial/USB Worlds on PS2, where the world importer is hidden).
+// World rows begin right after these fixed controls.
 int_t firstWorldControlIndex()
 {
-#if PLATFORM_PS2
-    return 4;
-#else
     return 3;
-#endif
 }
 
 constexpr int_t PLAY_PANEL_TARGET_HEIGHT = 274;
@@ -286,33 +283,25 @@ void LegacyPlayGameScreen::rebuildButtons()
         controlList.push_back(new LegacyGuiButton(BUTTON_CREATE_WORLD, layout.contentX, layout.rowY(row++),
             layout.contentWidth, layout.rowHeight, uiText("Create New World")));
 
-        // Share the second fixed row between the tutorial and the world
-        // importer. Keeping both on one row preserves the number of visible
-        // saves that the Legacy panel had before the importer existed. On the
-        // PS2 the row also offers opening a world from USB in place, which is
-        // the only practical way to play a large Java save without copying it
-        // onto the memory card.
+        // Share the second fixed row between the tutorial and the companion
+        // entry. The desktop build keeps the world importer; on PS2 the
+        // importer is intentionally hidden (it duplicated the USB Worlds
+        // browser), so Tutorial and USB Worlds split the row evenly.
         const int_t fixedGap = 4;
-#if PLATFORM_PS2
-        const int_t fixedWidth = std::max<int_t>(1, (layout.contentWidth - fixedGap * 2) / 3);
-        const int_t lastWidth = std::max<int_t>(1,
-            layout.contentWidth - fixedWidth * 2 - fixedGap * 2);
-        controlList.push_back(new LegacyGuiButton(BUTTON_TUTORIAL, layout.contentX, layout.rowY(row),
-            fixedWidth, layout.rowHeight, uiText("Tutorial")));
-        controlList.push_back(new LegacyGuiButton(BUTTON_IMPORT_WORLD,
-            layout.contentX + fixedWidth + fixedGap, layout.rowY(row),
-            fixedWidth, layout.rowHeight, uiText("Import")));
-        controlList.push_back(new LegacyGuiButton(BUTTON_USB_WORLDS,
-            layout.contentX + (fixedWidth + fixedGap) * 2, layout.rowY(row),
-            lastWidth, layout.rowHeight, uiText("USB Worlds")));
-#else
         const int_t tutorialWidth = std::max<int_t>(1, (layout.contentWidth - fixedGap) / 2);
-        const int_t importWidth = std::max<int_t>(1, layout.contentWidth - tutorialWidth - fixedGap);
+        const int_t secondWidth = std::max<int_t>(1, layout.contentWidth - tutorialWidth - fixedGap);
+#if PLATFORM_PS2
+        controlList.push_back(new LegacyGuiButton(BUTTON_TUTORIAL, layout.contentX, layout.rowY(row),
+            tutorialWidth, layout.rowHeight, uiText("Tutorial")));
+        controlList.push_back(new LegacyGuiButton(BUTTON_USB_WORLDS,
+            layout.contentX + tutorialWidth + fixedGap, layout.rowY(row),
+            secondWidth, layout.rowHeight, uiText("USB Worlds")));
+#else
         controlList.push_back(new LegacyGuiButton(BUTTON_TUTORIAL, layout.contentX, layout.rowY(row),
             tutorialWidth, layout.rowHeight, uiText("Play Tutorial")));
         controlList.push_back(new LegacyGuiButton(BUTTON_IMPORT_WORLD,
             layout.contentX + tutorialWidth + fixedGap, layout.rowY(row),
-            importWidth, layout.rowHeight, uiText("Import World")));
+            secondWidth, layout.rowHeight, uiText("Import World")));
 #endif
         ++row;
 

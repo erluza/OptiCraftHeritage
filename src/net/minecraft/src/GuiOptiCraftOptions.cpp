@@ -25,8 +25,7 @@ constexpr int_t BUTTON_LEGACY_UI = 204;
 constexpr int_t BUTTON_LEGACY_LOOK = 205;
 // Opens GuiPlayerSettings; the offline name itself lives on that screen now.
 constexpr int_t BUTTON_PLAYER_SETTINGS = 206;
-constexpr int_t BUTTON_LEGACY_CRAFTING = 207;
-constexpr int_t BUTTON_LEGACY_CREATIVE = 208;
+constexpr int_t BUTTON_LEGACY_IN_GAME_GUI = 207;
 // The auto-jump toggle (see EntityPlayerSP::queueAutoJump): every platform.
 constexpr int_t BUTTON_AUTO_JUMP = 212;
 constexpr int_t BUTTON_ORIGINAL_LOGO = 216;
@@ -76,14 +75,19 @@ void GuiOptiCraftOptions::initGui()
 	controlList.push_back(new GuiSmallButton(BUTTON_LEGACY_UI, width / 2 - 155, by,
 		legacyUiOptionLabel(settings->legacyUI)));
 	controlList.push_back(new GuiSmallButton(BUTTON_LEGACY_LOOK, width / 2 + 5, by,
-		uiText("Legacy Look: ") + std::string(settings->legacyLook ? uiText("ON") : uiText("OFF"))));
+		uiText(
+#if PLATFORM_PS2
+        "Gamma: "
+#else
+        "Legacy Look: "
+#endif
+        ) + std::string(settings->legacyLook ? uiText("ON") : uiText("OFF"))));
 	by += 24;
 
-	// Row 2: Legacy Crafting & Legacy Creative
-	controlList.push_back(new GuiSmallButton(BUTTON_LEGACY_CRAFTING, width / 2 - 155, by,
-		uiText("Legacy Crafting: ") + std::string(settings->legacyCrafting ? uiText("ON") : uiText("OFF"))));
-	controlList.push_back(new GuiSmallButton(BUTTON_LEGACY_CREATIVE, width / 2 + 5, by,
-		uiText("Legacy Creative: ") + std::string(settings->legacyCreative ? uiText("ON") : uiText("OFF"))));
+	// Row 2: Unified Legacy in-game GUI toggle (survival inventory, crafting,
+	// crafting table and creative inventory together).
+	controlList.push_back(new GuiSmallButton(BUTTON_LEGACY_IN_GAME_GUI, width / 2 - 155, by, 310, 20,
+		uiText("Legacy GUI: ") + std::string(settings->legacyInGameGui() ? uiText("ON") : uiText("OFF"))));
 	by += 24;
 
 	// Row 3: Auto Jump & Toggle Sneak, on every platform.
@@ -207,24 +211,23 @@ void GuiOptiCraftOptions::actionPerformed(GuiButton *button)
 	if (button->id == BUTTON_LEGACY_LOOK)
 	{
 		settings->legacyLook = !settings->legacyLook;
-		button->displayString = uiText("Legacy Look: ") + std::string(settings->legacyLook ? uiText("ON") : uiText("OFF"));
+		button->displayString = uiText(
+#if PLATFORM_PS2
+        "Gamma: "
+#else
+        "Legacy Look: "
+#endif
+        ) + std::string(settings->legacyLook ? uiText("ON") : uiText("OFF"));
 		settings->saveOptions();
 		if (mc != nullptr && mc->entityRenderer != nullptr)
 			mc->entityRenderer->updateWorldLightLevels();
 		return;
 	}
-	if (button->id == BUTTON_LEGACY_CRAFTING)
+	if (button->id == BUTTON_LEGACY_IN_GAME_GUI)
 	{
-		settings->legacyCrafting = !settings->legacyCrafting;
-		settings->applyLegacyCraftingBindings();
-		button->displayString = uiText("Legacy Crafting: ") + std::string(settings->legacyCrafting ? uiText("ON") : uiText("OFF"));
-		settings->saveOptions();
-		return;
-	}
-	if (button->id == BUTTON_LEGACY_CREATIVE)
-	{
-		settings->legacyCreative = !settings->legacyCreative;
-		button->displayString = uiText("Legacy Creative: ") + std::string(settings->legacyCreative ? uiText("ON") : uiText("OFF"));
+		settings->setLegacyInGameGui(!settings->legacyInGameGui());
+		button->displayString = uiText("Legacy GUI: ") +
+			std::string(settings->legacyInGameGui() ? uiText("ON") : uiText("OFF"));
 		settings->saveOptions();
 		return;
 	}

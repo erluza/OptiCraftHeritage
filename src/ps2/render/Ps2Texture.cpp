@@ -199,55 +199,115 @@ struct PS2Tex {
 #endif
 };
 static PS2Tex s_tex[PS2_MAX_TEX];
+
+struct PS2VramRange { u32 vram; u32 size; };
+static constexpr int PS2_VRAM_MAX_FREE_RANGES = 256;
+static PS2VramRange s_vramFree[PS2_VRAM_MAX_FREE_RANGES];
+static int s_vramFreeCount = 0;
+
 #if PS2_TEX_MIPS
 // ps2_texture_sampler_registers() recovers the table entry from the GSTEXTURE
 // pointer the draw paths carry, which only works while gs is the first member.
 static_assert(offsetof(PS2Tex, gs) == 0, "PS2Tex::gs must stay the first member");
 #endif
 
-// ---- GS VRAM free-list ----
+// ---- GS VRAM range allocator ----
 //
-// gsKit_vram_alloc() is a one-way bump allocator (gsGlobal->CurrentPointer);
-// there is no per-block free, only gsKit_vram_clear() which wipes ALL user
-// VRAM. So glDeleteTextures() / texture re-upload used to leak VRAM forever:
-// the bump pointer kept climbing until the 4 MB GS ran out and new textures
-// (terrain/items/gui_blocks) silently failed to upload = missing hotbar icons.
-//
-// Fix: recycle freed VRAM blocks here. ps2_vram_alloc() first tries to reuse a
-// freed block of equal-or-greater size (first fit), only bumping CurrentPointer
-// via gsKit when nothing fits. Game textures use a small fixed set of sizes that
-// repeat across world reloads, so reuse keeps VRAM bounded.
-#define PS2_MAX_VRAM_FREE 256
-struct PS2VramBlock { u32 vram; u32 size; };
-static PS2VramBlock s_vramFree[PS2_MAX_VRAM_FREE];
-static int          s_vramFreeCount = 0;
+// gsKit_vram_alloc() is a one-way bump allocator over gsGlobal->CurrentPointer
+// with no free. Keep it for fresh allocations so the exact framebuffer layout
+// and VRAM limit remain owned by gsKit, but recycle released textures through
+// a sorted free-range list that splits on allocation and coalesces on free.
+// The earlier free list returned whole blocks (wasting the remainder) and
+// never coalesced holes, so the 4 MB GS eventually filled with unusable
+// fragments even after textures were released.
+static constexpr u32 PS2_VRAM_ALIGN_BYTES = 256u;
+
+
+static u32 ps2_vram_align(u32 value) {
+    return (value + (PS2_VRAM_ALIGN_BYTES - 1u)) & ~(PS2_VRAM_ALIGN_BYTES - 1u);
+}
 
 static u32 ps2_vram_alloc(u32 size) {
-    // Reuse the smallest freed block that still fits (reduces wasted slack).
+    if (size == 0)
+        return GSKIT_ALLOC_ERROR;
+    const u32 need = ps2_vram_align(size);
+    if (need == 0)
+        return GSKIT_ALLOC_ERROR;
+
     int best = -1;
-    for (int i = 0; i < s_vramFreeCount; i++) {
-        if (s_vramFree[i].size >= size &&
+    for (int i = 0; i < s_vramFreeCount; ++i) {
+        if (s_vramFree[i].size >= need &&
             (best < 0 || s_vramFree[i].size < s_vramFree[best].size))
             best = i;
     }
     if (best >= 0) {
-        u32 vram = s_vramFree[best].vram;
-        s_vramFree[best] = s_vramFree[--s_vramFreeCount];
-        return vram;
+        PS2VramRange &range = s_vramFree[best];
+        const u32 result = range.vram;
+        if (range.size == need) {
+            for (int i = best + 1; i < s_vramFreeCount; ++i)
+                s_vramFree[i - 1] = s_vramFree[i];
+            --s_vramFreeCount;
+        } else {
+            range.vram += need;
+            range.size -= need;
+        }
+        return result;
     }
-    return gsKit_vram_alloc(gsGlobal, size, GSKIT_ALLOC_USERBUFFER);
+    if (!gsGlobal)
+        return GSKIT_ALLOC_ERROR;
+    return gsKit_vram_alloc(gsGlobal, need, GSKIT_ALLOC_USERBUFFER);
 }
 
 static void ps2_vram_free(u32 vram, u32 size) {
-    if (vram == GSKIT_ALLOC_ERROR || size == 0)
+    if (vram == GSKIT_ALLOC_ERROR || vram == 0 || size == 0)
         return;
-    if (s_vramFreeCount < PS2_MAX_VRAM_FREE) {
-        s_vramFree[s_vramFreeCount].vram = vram;
-        s_vramFree[s_vramFreeCount].size = size;
-        s_vramFreeCount++;
+    const u32 aligned = ps2_vram_align(size);
+    if (aligned == 0)
+        return;
+    if (s_vramFreeCount >= PS2_VRAM_MAX_FREE_RANGES)
+        return;
+
+    // Sorted insert. Reject an overlap with an already-free range so an
+    // accidental double free can never poison the pool with overlapping
+    // allocations.
+    int pos = 0;
+    while (pos < s_vramFreeCount && s_vramFree[pos].vram < vram)
+        ++pos;
+    if (pos > 0) {
+        const PS2VramRange &prev = s_vramFree[pos - 1];
+        if (prev.vram + prev.size > vram)
+            return;
     }
-    // If the free-list is full we simply drop the block (leak it); 256 distinct
-    // freed sizes is far more than this game ever churns, so this never trips.
+    if (pos < s_vramFreeCount) {
+        const PS2VramRange &next = s_vramFree[pos];
+        if (vram + aligned > next.vram)
+            return;
+    }
+
+    // Shift the tail right: writing directly at `pos` used to drop the range
+    // that was already there whenever a smaller hole was freed before it,
+    // leaking free VRAM and corrupting the coalescing neighbours.
+    for (int i = s_vramFreeCount; i > pos; --i)
+        s_vramFree[i] = s_vramFree[i - 1];
+    ++s_vramFreeCount;
+    s_vramFree[pos].vram = vram;
+    s_vramFree[pos].size = aligned;
+
+    // Coalesce with the next range, then the previous one.
+    if (pos + 1 < s_vramFreeCount &&
+        s_vramFree[pos].vram + s_vramFree[pos].size == s_vramFree[pos + 1].vram) {
+        s_vramFree[pos].size += s_vramFree[pos + 1].size;
+        for (int i = pos + 2; i < s_vramFreeCount; ++i)
+            s_vramFree[i - 1] = s_vramFree[i];
+        --s_vramFreeCount;
+    }
+    if (pos > 0 &&
+        s_vramFree[pos - 1].vram + s_vramFree[pos - 1].size == s_vramFree[pos].vram) {
+        s_vramFree[pos - 1].size += s_vramFree[pos].size;
+        for (int i = pos + 1; i < s_vramFreeCount; ++i)
+            s_vramFree[i - 1] = s_vramFree[i];
+        --s_vramFreeCount;
+    }
 }
 
 extern "C" int ps2_dbg_vram_current_kb()

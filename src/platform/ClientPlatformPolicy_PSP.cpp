@@ -64,6 +64,11 @@ void releaseWorldEntryAssets(RenderEngine* renderEngine)
     (void)renderEngine;
 }
 
+void releaseWorldExitAssets(RenderEngine*)
+{
+}
+
+
 int panoramaSampleGrid()
 {
     return 8;

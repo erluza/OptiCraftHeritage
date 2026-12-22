@@ -29,8 +29,7 @@ constexpr int_t BUTTON_DONE = 600;
 constexpr int_t BUTTON_PLAYER_SETTINGS = 606;
 constexpr int_t BUTTON_SPLITSCREEN_LAYOUT = 607;
 constexpr int_t BUTTON_AUTO_JUMP = 608;
-constexpr int_t BUTTON_LEGACY_CRAFTING = 609;
-constexpr int_t BUTTON_LEGACY_CREATIVE = 610;
+constexpr int_t BUTTON_LEGACY_IN_GAME_GUI = 609;
 constexpr int_t BUTTON_ORIGINAL_LOGO = 611;
 constexpr int_t BUTTON_TOGGLE_SHIFT = 612;
 
@@ -39,7 +38,7 @@ constexpr int_t BUTTON_TOGGLE_SHIFT = 612;
 LegacyHeritageOptions::LegacyHeritageOptions(GuiScreen *parent, GameSettings *settingsValue,
     LegacyOptionsBackgroundMode backgroundModeValue)
     : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), legacyUiCheckbox(nullptr),
-      legacyLookCheckbox(nullptr), autoJumpCheckbox(nullptr), toggleShiftCheckbox(nullptr), legacyCraftingCheckbox(nullptr), legacyCreativeCheckbox(nullptr),
+      legacyLookCheckbox(nullptr), autoJumpCheckbox(nullptr), toggleShiftCheckbox(nullptr), legacyInGameGuiCheckbox(nullptr),
       originalLogoCheckbox(nullptr), alternativeControlsCheckbox(nullptr)
 #if defined(CTR_PLATFORM)
       , faceCameraCheckbox(nullptr), touchMapCheckbox(nullptr), touchCoordsCheckbox(nullptr),
@@ -90,7 +89,12 @@ void LegacyHeritageOptions::initGui()
     controlList.push_back(legacyUiCheckbox);
 
     legacyLookCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_LOOK, rightX, legacyLayout.rowY(1), colW, h,
-        uiText("Legacy Look"), settings->legacyLook);
+#if PLATFORM_PS2
+        uiText("Gamma"),
+#else
+        uiText("Legacy Look"),
+#endif
+        settings->legacyLook);
     controlList.push_back(legacyLookCheckbox);
 
     autoJumpCheckbox = new LegacyOptionCheckbox(BUTTON_AUTO_JUMP, rightX, legacyLayout.rowY(2), colW, h,
@@ -101,13 +105,9 @@ void LegacyHeritageOptions::initGui()
         uiText("Toggle Sneak"), settings->toggleShift);
     controlList.push_back(toggleShiftCheckbox);
 
-    legacyCraftingCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_CRAFTING, rightX, legacyLayout.rowY(4), colW, h,
-        uiText("Legacy Crafting"), settings->legacyCrafting);
-    controlList.push_back(legacyCraftingCheckbox);
-
-    legacyCreativeCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_CREATIVE, rightX, legacyLayout.rowY(5), colW, h,
-        uiText("Legacy Creative"), settings->legacyCreative);
-    controlList.push_back(legacyCreativeCheckbox);
+    legacyInGameGuiCheckbox = new LegacyOptionCheckbox(BUTTON_LEGACY_IN_GAME_GUI, rightX, legacyLayout.rowY(4), colW, h,
+        uiText("Legacy GUI"), settings->legacyInGameGui());
+    controlList.push_back(legacyInGameGuiCheckbox);
 
 #ifdef WII_PLATFORM
     alternativeControlsCheckbox = new LegacyOptionCheckbox(BUTTON_ALTERNATIVE_CONTROLS, rightX,
@@ -115,7 +115,7 @@ void LegacyHeritageOptions::initGui()
     controlList.push_back(alternativeControlsCheckbox);
 #else
     originalLogoCheckbox = new LegacyOptionCheckbox(BUTTON_ORIGINAL_LOGO, rightX,
-        legacyLayout.rowY(6), colW, h, uiText("Original Logo"), settings->originalTitleLogo);
+        legacyLayout.rowY(5), colW, h, uiText("Original Logo"), settings->originalTitleLogo);
     controlList.push_back(originalLogoCheckbox);
 #endif
 }
@@ -195,21 +195,11 @@ void LegacyHeritageOptions::actionPerformed(GuiButton *button)
         return;
     }
 
-    if (button->id == BUTTON_LEGACY_CRAFTING)
+    if (button->id == BUTTON_LEGACY_IN_GAME_GUI)
     {
-        settings->legacyCrafting = !settings->legacyCrafting;
-        settings->applyLegacyCraftingBindings();
-        if (legacyCraftingCheckbox != nullptr)
-            legacyCraftingCheckbox->setChecked(settings->legacyCrafting);
-        settings->saveOptions();
-        return;
-    }
-
-    if (button->id == BUTTON_LEGACY_CREATIVE)
-    {
-        settings->legacyCreative = !settings->legacyCreative;
-        if (legacyCreativeCheckbox != nullptr)
-            legacyCreativeCheckbox->setChecked(settings->legacyCreative);
+        settings->setLegacyInGameGui(!settings->legacyInGameGui());
+        if (legacyInGameGuiCheckbox != nullptr)
+            legacyInGameGuiCheckbox->setChecked(settings->legacyInGameGui());
         settings->saveOptions();
         return;
     }

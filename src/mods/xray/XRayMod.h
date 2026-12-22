@@ -17,7 +17,7 @@ public:
     std::string getVersion() const override { return "v1.0"; }
     std::string getDescription() const override
     {
-        return "Add from Compiled Mods. Shows ores and ancient debris. Toggle: L1+R1+L2+R2 (PS2) / F6 (PC)";
+        return "Shows ores and ancient debris through terrain. Toggle: L1+R1+L2+R2 (PS2) / F6 (PC)";
     }
     std::string getAuthor() const override { return "OptiCraft"; }
 

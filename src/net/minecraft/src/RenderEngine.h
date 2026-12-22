@@ -37,7 +37,14 @@ public:
 	void setupTexture(BufferedImage *bufferedimage, int_t i, bool tileAtlas = false, bool terrainAlphaFix = false, bool highPrecision = false);
 	void updateTextureSubImage(const std::vector<int_t> &ai, int_t i, int_t j, int_t k);
 	void deleteTexture(int_t i);
+	// Drops the retained RGBA copy kept only for refreshTextures(). Used by
+	// textures that own/recreate their pixels outside textureMap (NewFeatures
+	// atlases, embedded Legacy UI fallbacks) to keep EE RAM free on PS2.
+	void dropTextureImageCopy(int_t i);
 	void releaseTexture(const std::string &s);
+	// Releases every named texture whose key starts with prefix, returning its
+	// native VRAM to the allocator. Callers reload lazily through getTexture().
+	void releaseTexturesWithPrefix(const std::string &prefix);
 	void clearDecodedTextureCache();
 	int_t getTextureForDownloadableImage(const std::string &s, const std::string &s1);
 	ThreadDownloadImageData *obtainImageData(const std::string &s, ImageBuffer *imagebuffer);

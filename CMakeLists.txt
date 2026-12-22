@@ -8,6 +8,13 @@ project(OptiCraftHeritage
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/SourceSelection.cmake)
 
+# This project does not use C++20 modules. Recent CMake (4.x) otherwise runs
+# the C++20 std module scan for OpenAL Soft's C++20 target, compiling
+# libstdc++'s <bits/std.cc> with OpenAL's own -Werror=undef and failing on
+# system headers under GCC 15/16 and MinGW. Keep scanning disabled everywhere;
+# callers can still re-enable it explicitly if they ever add real modules.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF CACHE BOOL "Scan C++ sources for C++20 modules" FORCE)
+
 # StrictMathCompat reproduces the operation ordering of Java StrictMath/fdlibm.
 # In particular on Broadway/PowerPC, contracting a multiply+add into FMA can
 # change the last bit. Keep contraction disabled for this TU only so the rest

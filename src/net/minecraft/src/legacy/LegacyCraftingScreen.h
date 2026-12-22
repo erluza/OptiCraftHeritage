@@ -2,6 +2,8 @@
 
 #include "net/minecraft/src/GuiScreen.h"
 
+namespace LegacyCraftingData { struct RecipeVariant; }
+
 class InventoryPlayer;
 class World;
 class EntityPlayer;
@@ -14,6 +16,9 @@ class LegacyCraftingScreen : public GuiScreen
 {
 public:
     static const int_t kCategoryCount = 5;
+    // Tabs of the Legacy layout (Structures, Tools and Weapons, Food, Mechanisms,
+    // Transport, Decoration, Armor). The 2x2 inventory screen shows the first six.
+    static const int_t kTabCount = 7;
 
     LegacyCraftingScreen(InventoryPlayer *playerInventory, World *world, int_t x, int_t y, int_t z,
                          bool is2x2 = false, EntityPlayer *player = nullptr);
@@ -52,6 +57,14 @@ private:
     void ensureSelectionVisible();
     void drawSlotRect(int_t sx, int_t sy);
     void drawTooltip(ItemStack *stack, int_t mouseX, int_t mouseY);
+
+    // The recipe the current tab / group / variant selection points at, or null.
+    const LegacyCraftingData::RecipeVariant *activeRecipe() const;
+    // Legacy console layout on the supplied art (inventory 2x2 mode only; the
+    // inventory is view-only there, like the villager screen).
+    void drawInventoryCrafting(int_t mouseX, int_t mouseY);
+    void clickInventoryCrafting(int_t mouseX, int_t mouseY);
+    void stepVariantClamped(int dir);
     bool playerHasIngredient(int_t itemId, int_t itemDamage) const;
     void updateCraftingState();
     uint32_t computeInventoryHash() const;
@@ -91,12 +104,12 @@ private:
     EntityPlayer *entityPlayer;
 
     int_t selectedCategory;
-    int_t visibleCategoryIndices[kCategoryCount];
+    int_t visibleCategoryIndices[kTabCount];
     int_t visibleCategoryCount;
     int_t selectedVisibleTab;
-    int_t selectedGroup[kCategoryCount];
-    int_t selectedVariant[kCategoryCount][32];
-    int_t scrollOffset[kCategoryCount];
+    int_t selectedGroup[kTabCount];
+    int_t selectedVariant[kTabCount][32];
+    int_t scrollOffset[kTabCount];
 
     // Inventory-strip cursor state (see enterInventoryZone). grabbedSlotIndex
     // is a mainInventory index the player lifted a stack from, or -1; the

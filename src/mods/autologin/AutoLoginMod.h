@@ -21,7 +21,7 @@ public:
 
 	std::string getId() const override { return "autologin"; }
 	std::string getName() const override { return "Auto-Login"; }
-	std::string getVersion() const override { return "1.0"; }
+	std::string getVersion() const override { return "v1.0"; }
 	std::string getDescription() const override;
 	std::string getAuthor() const override { return "Nuvteix"; }
 

@@ -19,6 +19,24 @@ constexpr float_t LEGACY_LOOK_EFFECTIVE_GAMMA =
 constexpr float_t LEGACY_LOOK_GAMMA_EXPONENT =
     1.0f / LEGACY_LOOK_EFFECTIVE_GAMMA;
 
+// Wii Heritage applies Legacy Look as the GX display-copy gamma curve:
+//     GX_SetDispCopyGamma(GX_GM_1_7)
+// which maps every finished RGB channel (world, HUD and open screens) as
+//     out = pow(in, 1 / 1.7)
+// PS2 has no display-copy gamma stage. Its per-texture/per-vertex grading must
+// therefore use this same exponent to land on the same final image. PC keeps
+// the Legacy4J exponent above for its framebuffer shader.
+constexpr float_t LEGACY_WII_PRESENTATION_GAMMA = 1.7f;
+constexpr float_t LEGACY_WII_PRESENTATION_GAMMA_EXPONENT =
+    1.0f / LEGACY_WII_PRESENTATION_GAMMA;
+#if defined(PS2_PLATFORM)
+constexpr float_t LEGACY_LOOK_GRADE_EXPONENT =
+    LEGACY_WII_PRESENTATION_GAMMA_EXPONENT;
+#else
+constexpr float_t LEGACY_LOOK_GRADE_EXPONENT =
+    LEGACY_LOOK_GAMMA_EXPONENT;
+#endif
+
 bool legacyLookDefaultEnabled();
 float_t legacyLookChannel(float_t value);
 unsigned char legacyLookByte(unsigned char value);

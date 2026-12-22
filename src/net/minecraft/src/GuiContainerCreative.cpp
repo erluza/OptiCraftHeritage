@@ -1,6 +1,6 @@
 #include "GuiContainerCreative.h"
 
-#include "GuiContainerCreative26.h"
+#include "GuiLegacyCreative.h"
 #include "AchievementList.h"
 #include "ContainerCreative.h"
 #include "EntityPlayer.h"
@@ -44,7 +44,7 @@ GuiScreen *GuiContainerCreative::create(EntityPlayer *player)
     Minecraft *minecraft = Minecraft::getMinecraft();
     if (minecraft != nullptr && minecraft->gameSettings != nullptr &&
         minecraft->gameSettings->legacyCreative)
-        return new GuiContainerCreative26(player);
+        return new GuiLegacyCreative(player);
     return new GuiContainerCreative(player);
 }
 

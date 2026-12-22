@@ -16,6 +16,8 @@ enum CreativeTabCategory
     CREATIVE_TAB_MATERIALS,
     CREATIVE_TAB_FOOD,
     CREATIVE_TAB_COMBAT_TOOLS,
+    CREATIVE_TAB_BREWING,
+    CREATIVE_TAB_MISC,
     CREATIVE_TAB_ALL,
     CREATIVE_TAB_COUNT
 };
@@ -43,14 +45,15 @@ enum CreativeTab26
 class ContainerCreative : public Container
 {
 public:
-    explicit ContainerCreative(EntityPlayer *player, bool modern26 = false);
+    explicit ContainerCreative(EntityPlayer *player, bool modern26 = false, bool legacyConsole = false);
     ~ContainerCreative() override;
 
     bool isUsableByPlayer(EntityPlayer *player) override;
     void scrollTo(float_t scroll);
-    // Highest first-row index that still fills the 9-row grid. Scrolling past
-    // this used to leave blank rows at the bottom of the legacy creative menu.
+    // Highest first-row index that still fills the grid (legacy console 10x5,
+    // classic 8x9 or modern 9x5).
     int_t getMaxFirstRow() const;
+    int_t scrollableRows() const;
 
     void setCategory(int_t tabIndex);
     int_t getCategory() const { return currentTab; }
@@ -83,6 +86,7 @@ public:
     int_t currentTab;
     int_t modernTab;
     bool modern26Layout;
+    bool legacyConsoleLayout;
     bool inventoryMode;
     // The 26.3 screen owns its page buffer so two split-screen Creative
     // screens cannot overwrite each other's visible page. The original

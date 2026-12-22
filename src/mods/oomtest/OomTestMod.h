@@ -27,10 +27,10 @@ public:
     std::string getVersion() const override { return "v1.0"; }
     std::string getDescription() const override
     {
-#if defined(PS2_PLATFORM)
-        return "Fuerza la pantalla de OOM con L1+R1+SELECT durante 0.75 s (solo prueba).";
+#if PLATFORM_PS2
+        return "Forces the OOM error screen with L1+R1+SELECT held 0.75 s (test only).";
 #else
-        return "Fuerza la pantalla de OOM durante 0.75 s: GC L+R+Z, Classic L+R+Minus, Wiimote 1+2+Minus (solo prueba).";
+        return "Forces the OOM error screen: GC L+R+Z, Classic L+R+Minus, Wiimote 1+2+Minus (test only).";
 #endif
     }
     std::string getAuthor() const override { return "OptiCraft"; }

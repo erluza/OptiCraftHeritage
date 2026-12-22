@@ -69,6 +69,11 @@ void releaseWorldEntryAssets(RenderEngine*)
 {
 }
 
+void releaseWorldExitAssets(RenderEngine*)
+{
+}
+
+
 int panoramaSampleGrid()
 {
     if (pcRenderBackendIsSoftware())

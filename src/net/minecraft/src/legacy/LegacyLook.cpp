@@ -18,7 +18,7 @@ struct LegacyGammaLut
         {
             const float_t input = static_cast<float_t>(i) /
                 static_cast<float_t>(LEGACY_GAMMA_LUT_SIZE - 1);
-            values[i] = std::pow(input, LEGACY_LOOK_GAMMA_EXPONENT);
+            values[i] = std::pow(input, LEGACY_LOOK_GRADE_EXPONENT);
             bytes[i] = static_cast<unsigned char>(values[i] * 255.0f + 0.5f);
         }
     }
@@ -27,7 +27,8 @@ struct LegacyGammaLut
 const LegacyGammaLut &legacyGammaLut()
 {
     // Built once. This keeps pow() out of the lightmap/fog hot paths on the
-    // Atom N270, PS2 and Wii while preserving the Legacy4J gamma curve.
+    // Atom N270, PS2 and Wii while preserving the platform's Legacy Look curve
+    // (Wii's GX_GM_1_7 1/1.7 on PS2, Legacy4J 0.8 elsewhere).
     static const LegacyGammaLut lut;
     return lut;
 }

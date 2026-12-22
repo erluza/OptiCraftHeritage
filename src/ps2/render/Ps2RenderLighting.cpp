@@ -284,6 +284,18 @@ void ps2_lighting_set_legacy_world_pass(bool enabled)
     s_legacyWorldPass = enabled;
 }
 
+bool ps2_lighting_legacy_world_pass_enabled()
+{
+    return s_legacyWorldPass;
+}
+
+void ps2_lighting_grade_material_rgb(unsigned char& red,
+                                     unsigned char& green,
+                                     unsigned char& blue)
+{
+    ps2_lighting_grade_material_color(red, green, blue);
+}
+
 void ps2_lighting_set_lightmap_coord(float u, float v)
 {
     s_lightmapU = u;
@@ -335,9 +347,15 @@ void ps2_lighting_apply_vertex(int index,
                                unsigned char& blue)
 {
     if (!s_lightingOn || !s_nen || s_np == nullptr)
+    {
+        ps2_lighting_grade_material_color(red, green, blue);
         return;
+    }
     if (!s_lightOn[0] && !s_lightOn[1])
+    {
+        ps2_lighting_grade_material_color(red, green, blue);
         return;
+    }
 
     float nx, ny, nz;
     if (s_ntype == kTypeFloat)
@@ -400,13 +418,19 @@ void ps2_lighting_apply_vertex(int index,
     }
 
     if (factor->degenerate)
+    {
+        ps2_lighting_grade_material_color(red, green, blue);
         return;
+    }
 
     red = ps2_scale_color(red, factor->r);
     green = ps2_scale_color(green, factor->g);
     blue = ps2_scale_color(blue, factor->b);
-    if (!s_lightmapEnabled)
-        ps2_lighting_grade_material_color(red, green, blue);
+    // Every vertex color enters the GS here already gamma-encoded. Lightmap
+    // colours are gamma-encoded when the table is rebuilt, so multiplying the
+    // two yields (material * lightmap)^exponent, the same single curve Wii's
+    // display copy applies to the finished pixel.
+    ps2_lighting_grade_material_color(red, green, blue);
 }
 
 void ps2_lighting_apply_lightmap(unsigned char& red,
@@ -416,8 +440,9 @@ void ps2_lighting_apply_lightmap(unsigned char& red,
     if (!s_lightmapEnabled || !s_lightmapColorsValid)
         return;
 
-    ps2_lighting_grade_material_color(red, green, blue);
-
+    // Material colours were already gamma-encoded by ps2_lighting_apply_vertex;
+    // the lightmap table is gamma-encoded when it is built in updateLightmap().
+    // Do not grade the material a second time here.
     int blockLight = (int)s_lightmapU >> 4;
     int skyLight = (int)s_lightmapV >> 4;
     if (blockLight < 0) blockLight = 0; else if (blockLight > 15) blockLight = 15;

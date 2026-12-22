@@ -23,6 +23,7 @@
 #include "GuiContainer.h"
 #include "GuiContainerCreative.h"
 #include "GuiContainerCreative26.h"
+#include "GuiLegacyCreative.h"
 #include "Slot.h"
 #if PLATFORM_PS2
 #include "ps2/input/Ps2PadKeyCodes.h"
@@ -839,6 +840,7 @@ void GuiScreen::handleSplitscreenPlayerInput()
 	GuiContainer *gc = dynamic_cast<GuiContainer *>(this);
 	GuiContainerCreative26 *gcc26 = dynamic_cast<GuiContainerCreative26 *>(this);
 	GuiContainerCreative *gcc = dynamic_cast<GuiContainerCreative *>(this);
+	GuiLegacyCreative *glc = dynamic_cast<GuiLegacyCreative *>(this);
 	if (gcc26 != nullptr)
 	{
 		static float s_bumperScrollTimer26[2] = { 0.0f, 0.0f };
@@ -901,8 +903,11 @@ void GuiScreen::handleSplitscreenPlayerInput()
 			s_stickScrollTimer26[pIdx] = 0.0f;
 		}
 	}
-	else if (gcc != nullptr)
+	else if (gcc != nullptr || glc != nullptr)
 	{
+		const auto scrollCreative = [&](int_t dir) -> bool {
+			return gcc != nullptr ? gcc->scrollRows(dir) : glc->scrollRows(dir);
+		};
 		static float s_bumperScrollTimer[2] = { 0.0f, 0.0f };
 		if (input.held & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE))
 		{
@@ -915,7 +920,7 @@ void GuiScreen::handleSplitscreenPlayerInput()
 			}
 			if (fire)
 			{
-				gcc->scrollRows((input.held & PLATFORM_TEXT_PREV_PAGE) ? -1 : 1);
+				scrollCreative((input.held & PLATFORM_TEXT_PREV_PAGE) ? -1 : 1);
 			}
 		}
 		else
@@ -930,7 +935,7 @@ void GuiScreen::handleSplitscreenPlayerInput()
 			if (s_stickScrollTimer[pIdx] <= 0.0f)
 			{
 				s_stickScrollTimer[pIdx] = 0.15f;
-				gcc->scrollRows(pad.rightY < 0.0f ? -1 : 1);
+				scrollCreative(pad.rightY < 0.0f ? -1 : 1);
 			}
 		}
 		else

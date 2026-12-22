@@ -608,6 +608,15 @@ void Minecraft::startGame()
 
     lwjgl::Display::setTitle("Minecraft Minecraft 1.2.5");
     lwjgl::Display::create();
+#if PLATFORM_PS2
+    // The console display backend owns the real GS resolution at init. On PAL
+    // that is 640x512 instead of the 640x448 NTSC/initial size; adopt it before
+    // the startup logos draw so they fill the whole framebuffer height.
+    displayWidth = lwjgl::Display::getDisplayMode().getWidth();
+    displayHeight = lwjgl::Display::getDisplayMode().getHeight();
+    if (displayWidth <= 0) displayWidth = 1;
+    if (displayHeight <= 0) displayHeight = 1;
+#endif
     MC_LOG_DEBUG("client.display", "Display created %dx%d\n", displayWidth, displayHeight);
 
     OpenGlHelper::initializeTextures();
@@ -1979,10 +1988,11 @@ void Minecraft::runTick()
             platformMemoryCheckpoint("back-to-menu post-trim");
 
 #if PLATFORM_PS2
-            // The abandoned World is gone now. Give the title screen a fresh
-            // chance to load the panorama that releaseWorldEntryAssets() freed
-            // before world entry; the first frame may have failed under peak
-            // memory and cached a retry countdown.
+            // The abandoned World is gone now. Return world/entity/GUI textures
+            // to the 4 MB GS VRAM pool before the title screen tries to reload
+            // its panorama and logo, then retry that load once (the first frame
+            // may have failed under peak memory and cached a retry countdown).
+            ClientPlatformPolicy::releaseWorldExitAssets(renderEngine);
             if (GuiMainMenu *menu = dynamic_cast<GuiMainMenu *>(currentScreen))
                 menu->preloadLegacyPanorama();
 #endif
@@ -2284,21 +2294,76 @@ void Minecraft::runTick()
                     closePlayerScreen(0);
                 else
                 {
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+                    // PS2 Triangle / Wii X always opens the player's own
+                    // inventory, including in creative mode. With Legacy GUI
+                    // off on PS2, Square keeps its old creative-menu role.
+                    if (playerController->isInCreativeMode())
+                    {
+#if PLATFORM_PS2
+                        if (gameSettings->legacyCrafting)
+                            displayPlayerScreen(0, new GuiInventory(thePlayer, true));
+                        else
+                            displayPlayerScreen(0, GuiContainerCreative::create(thePlayer));
+#else
+                        displayPlayerScreen(0, new GuiInventory(thePlayer, true));
+#endif
+                    }
+#else
                     if (playerController->isInCreativeMode())
                         displayPlayerScreen(0, GuiContainerCreative::create(thePlayer));
+#endif
                     else
                         displayPlayerScreen(0, new GuiInventory(thePlayer));
                 }
                 continue;
             }
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+            if (playerController->isInCreativeMode())
+            {
+#if PLATFORM_PS2
+                if (gameSettings->legacyCrafting)
+                    displayGuiScreen(new GuiInventory(thePlayer, true));
+                else
+                    displayGuiScreen(GuiContainerCreative::create(thePlayer));
+#else
+                displayGuiScreen(new GuiInventory(thePlayer, true));
+#endif
+            }
+#else
             if (playerController->isInCreativeMode())
                 displayGuiScreen(GuiContainerCreative::create(thePlayer));
+#endif
             else
                 displayGuiScreen(new GuiInventory(thePlayer));
         }
 
         while (gameSettings->keyBindCrafting != nullptr && gameSettings->keyBindCrafting->isPressed())
         {
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+            if (playerController->isInCreativeMode())
+            {
+#if PLATFORM_PS2
+                if (gameSettings->legacyCrafting)
+#endif
+                {
+                    // PS2 Square / Wii Y opens the creative menu in creative.
+                    if (isSplitScreenActive())
+                    {
+                        if (isPlayerScreenActive(0))
+                            closePlayerScreen(0);
+                        else
+                            displayPlayerScreen(0, GuiContainerCreative::create(thePlayer));
+                    }
+                    else
+                        displayGuiScreen(GuiContainerCreative::create(thePlayer));
+                    continue;
+                }
+#if PLATFORM_PS2
+                continue;
+#endif
+            }
+#endif
             if (playerController->isInCreativeMode() || !gameSettings->legacyCrafting)
                 continue;
             if (isSplitScreenActive())
@@ -2877,6 +2942,17 @@ void Minecraft::changeWorld(World *world, const std::string &s, EntityPlayerSP *
     theWorld = world;
     if (renderEngine != nullptr && world == nullptr)
         renderEngine->setBackgroundTextureLoadingEnabled(false);
+#if PLATFORM_PS2
+    if (renderEngine != nullptr)
+    {
+        if (world != nullptr && NewFeatures::available() && NewFeatures::enabledForWorld(world))
+            NewFeatures::ensureAssets(renderEngine);
+        else if (NewFeatures::available())
+            // Worlds with New Features off never draw those 384 KB of atlases;
+            // return that GS VRAM to the texture pool (they reload on demand).
+            NewFeatures::releaseTextures(renderEngine);
+    }
+#endif
 
     // Un jugador TRANSFERIDO (portal SP, o cambio de dimension MP) conserva el mismo
     // objeto EntityPlayer, pero su worldObj seguia apuntando al mundo viejo. Como ese
@@ -3121,6 +3197,13 @@ void Minecraft::changeWorld(World *world, const std::string &s, EntityPlayerSP *
 #endif
 
     systemTime = 0L;
+
+    // The menu screen stays behind the loading overlay until the world has
+    // finished loading and can lazily reload its title/panorama, so anything
+    // the overlay re-uploaded after releaseWorldEntryAssets() must be returned
+    // to VRAM once gameplay actually starts.
+    if (world != nullptr)
+        ClientPlatformPolicy::releaseWorldEntryAssets(renderEngine);
 }
 
 // ─── respawn ─────────────────────────────────────────────────────────────────

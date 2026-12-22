@@ -4,6 +4,24 @@
 class Minecraft;
 class FontRenderer;
 
+// PS2/Wii prompts follow the Wii Heritage Reborn layout: 16 px icons anchored
+// to the bottom-left corner. The other platforms keep the original 12 px
+// centred icons. Every hint row is drawn at CONTROL_HINT_SCALE of its layout
+// size around its anchor.
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+constexpr int_t CONTROL_ICON_SIZE = 16;
+constexpr int_t CONTROL_ICON_LEFT_ALIGN = 20;
+#else
+constexpr int_t CONTROL_ICON_SIZE = 12;
+constexpr int_t CONTROL_ICON_LEFT_ALIGN = -1;
+#endif
+constexpr float CONTROL_HINT_SCALE = 0.85f;
+void beginControlHintScale(float pivotX, float pivotY);
+void endControlHintScale();
+
+constexpr int_t CONTROL_ICON_ADVANCE = CONTROL_ICON_SIZE + 3;
+constexpr int_t CONTROL_ICON_Y_OFFSET = (CONTROL_ICON_SIZE - 8) / 2;
+
 // Console icons share a 4x4 atlas; desktop icons retain individual textures.
 struct ControlIcon
 {

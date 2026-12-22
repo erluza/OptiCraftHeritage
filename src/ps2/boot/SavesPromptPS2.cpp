@@ -11,6 +11,8 @@
 #include <libpad.h>
 #include <tamtypes.h>
 
+#include <algorithm>
+
 namespace
 {
 
@@ -122,28 +124,28 @@ static const SavePromptStrings kSavePromptEn = {
     "Where do you want to save your worlds?",
     "World saves are small, about 400KB each",
     "(USB drive not detected)",
-    "MEMORY CARD",
+    "Memory Card",
     "Save to the PS2 memory card",
-    "USB DRIVE",
+    "USB Drive",
     "Save to the USB drive",
-    "DON'T SAVE",
+    "Don't Save",
     "Play without saving progress",
-    "LEFT/RIGHT Choose   X Confirm   START Skip",
-    "SELECT: ESPANOL"
+    "Left/Right Choose   X Confirm   Start Skip",
+    "Select: Espanol"
 };
 
 static const SavePromptStrings kSavePromptEs = {
     "Donde quieres guardar tus mundos?",
     "Los mundos ocupan poco, unos 400KB cada uno",
     "(Pendrive no detectado)",
-    "MEMORY CARD",
+    "Tarjeta de memoria",
     "Guardar en la memory card del PS2",
-    "PENDRIVE USB",
+    "Pendrive USB",
     "Guardar en el pendrive USB",
-    "NO GUARDAR",
+    "No guardar",
     "Jugar sin guardar el progreso",
-    "IZQ/DER Elegir   X Confirmar   START Omitir",
-    "SELECT: ENGLISH"
+    "Izq/Der Elegir   X Confirmar   Start Omitir",
+    "Select: English"
 };
 
 } // namespace
@@ -166,8 +168,9 @@ SaveLocation ps2_show_saves_prompt() {
     Ps2BootRenderer::Texture bg; Ps2BootRenderer::loadTextureAsset("assets/gui/background.png", bg, Ps2BootRenderer::TextureFilter::Nearest, Ps2BootRenderer::TextureAlphaMode::SourceAlpha);
     Ps2BootRenderer::Texture gui; Ps2BootRenderer::loadTextureAsset("assets/gui/gui.png", gui, Ps2BootRenderer::TextureFilter::Nearest, Ps2BootRenderer::TextureAlphaMode::SourceAlpha);
 
-    // Classic Legacy modal: light gray beveled panel + vanilla 1.2.5 buttons.
-    const float PW = (W - 48.0f < 540.0f) ? (W - 48.0f) : 540.0f;
+    // Classic Legacy modal: light gray beveled panel + vanilla 1.2.5 buttons,
+    // with the in-game proportional bitmap font and restrained embossed labels.
+    const float PW = (W - 48.0f < 520.0f) ? (W - 48.0f) : 520.0f;
     const float PH = (H - 48.0f < 310.0f) ? (H - 48.0f) : 310.0f;
     const float PX = (W - PW) * 0.5f;
     const float PY = (H - PH) * 0.5f;
@@ -177,13 +180,29 @@ SaveLocation ps2_show_saves_prompt() {
     const float innerW = innerX1 - innerX0;
     const float CS = has_font ? static_cast<float>(font.cell) : 8.0f;
 
+    const Ps2BootRenderer::Color kEdgeLight = {205, 205, 205, 0x80};
+    const Ps2BootRenderer::Color kButtonEdge = {64, 64, 64, 0x80};
+    const Ps2BootRenderer::Color kSelectEdge = {82, 82, 20, 0x80};
+    const auto drawShadowed = [](const Ps2BootRenderer::Font& f, float x, float y, int z,
+                                 const char* text, float scale,
+                                 Ps2BootRenderer::Color main, Ps2BootRenderer::Color edge) {
+        Ps2BootRenderer::drawText(f, x + 1.0f, y + 1.0f, z, text, scale, edge);
+        Ps2BootRenderer::drawText(f, x, y, z, text, scale, main);
+    };
+    const auto drawShadowedCentered = [&](float centerX, float y, int z, const char* text,
+                                          float scale, Ps2BootRenderer::Color main,
+                                          Ps2BootRenderer::Color edge) {
+        const float w = Ps2BootRenderer::textWidth(font, text, scale);
+        drawShadowed(font, centerX - w * 0.5f, y, z, text, scale, main, edge);
+    };
+
     int s_lang = 0; // 0 = English (default every time the prompt opens), 1 = Spanish
     const SavePromptStrings* T = &kSavePromptEn;
 
     const int   BTN_COUNT = has_mass ? 3 : 2;
-    const float BTN_H = 32.0f;
+    const float BTN_H = 36.0f;
     const float BTN_GAP = 10.0f;
-    const float BTN_W = (innerW < 380.0f) ? innerW : 380.0f;
+    const float BTN_W = (innerW < 400.0f) ? innerW : 400.0f;
 
     const int SEL_MC   = 0;
     const int SEL_MASS = 1;
@@ -207,24 +226,43 @@ SaveLocation ps2_show_saves_prompt() {
         Ps2BootModal::drawPanel(PX, PY, PW, PH, Z);
 
         if (has_font) {
-            float y = PY + 24.0f;
-            const float titleScale = sp_fit_scale(font, T->title, 1.65f, innerW);
-            sp_str_cx(font, cx, y, Z, T->title, titleScale, Ps2BootModal::kTextDark);
-            y += CS * titleScale + 8.0f;
+            const float titleScale = sp_fit_scale(font, T->title, 2.0f, innerW);
+            const float subtitleScale = sp_fit_scale(font, T->subtitle, 1.15f, innerW);
+            const float noteScale = sp_fit_scale(font, T->noMassNote, 1.15f, innerW);
+            const float labelScale = 1.8f;
+            const float helperScale = sp_fit_scale(font, T->noneDesc, 1.15f, innerW);
 
-            const float subtitleScale = sp_fit_scale(font, T->subtitle, 1.0f, innerW);
-            sp_str_cx(font, cx, y, Z, T->subtitle, subtitleScale, Ps2BootModal::kTextDark);
-            y += CS * subtitleScale + 5.0f;
+            const float titleH = CS * titleScale;
+            const float subtitleH = CS * subtitleScale;
+            const float noteH = has_mass ? 0.0f : CS * noteScale;
+            const float buttonsH = static_cast<float>(BTN_COUNT) * BTN_H +
+                static_cast<float>(BTN_COUNT - 1) * BTN_GAP;
+            const float helperH = CS * helperScale;
+            float contentH = titleH + 8.0f + subtitleH;
+            if (!has_mass) contentH += 5.0f + noteH;
+            contentH += 16.0f + buttonsH + 16.0f + helperH;
 
+            const float hintY = PY + PH - 26.0f;
+            const float topLimit = PY + 20.0f;
+            const float bottomLimit = hintY - 14.0f;
+            float y = topLimit + std::max(0.0f, (bottomLimit - topLimit - contentH) * 0.5f);
+
+            drawShadowedCentered(cx, y, Z, T->title, titleScale,
+                                 Ps2BootModal::kTextDark, kEdgeLight);
+            y += titleH + 8.0f;
+
+            drawShadowedCentered(cx, y, Z, T->subtitle, subtitleScale,
+                                 Ps2BootModal::kTextDark, kEdgeLight);
+            y += subtitleH;
             if (!has_mass) {
-                const float noteScale = sp_fit_scale(font, T->noMassNote, 1.0f, innerW);
-                sp_str_cx(font, cx, y, Z, T->noMassNote, noteScale, Ps2BootModal::kWarnRed);
-                y += CS * noteScale + 5.0f;
+                y += 5.0f;
+                drawShadowedCentered(cx, y, Z, T->noMassNote, noteScale,
+                                     Ps2BootModal::kWarnRed, kEdgeLight);
+                y += noteH;
             }
+            y += 16.0f;
 
-            y += 14.0f;
             const float buttonsX = cx - BTN_W * 0.5f;
-            const float labelScale = 1.45f;
             for (int i = 0; i < BTN_COUNT; ++i) {
                 const float by = y + static_cast<float>(i) * (BTN_H + BTN_GAP);
                 const bool selected = (sel == i);
@@ -232,27 +270,30 @@ SaveLocation ps2_show_saves_prompt() {
                 const char* label = (i == SEL_MC) ? T->mcLabel
                                   : (has_mass && i == SEL_MASS) ? T->massLabel
                                   : T->noneLabel;
-                const float ls = sp_fit_scale(font, label, labelScale, BTN_W - 24.0f);
-                sp_str_cx(font, cx, by + (BTN_H - CS * ls) * 0.5f, Z, label, ls,
-                          selected ? Ps2BootModal::kSelectText : Ps2BootModal::kButtonText);
+                const float ls = sp_fit_scale(font, label, labelScale, BTN_W - 28.0f);
+                const float lw = Ps2BootRenderer::textWidth(font, label, ls);
+                drawShadowed(font, cx - lw * 0.5f, by + (BTN_H - CS * ls) * 0.5f, Z,
+                             label, ls,
+                             selected ? Ps2BootModal::kSelectText : Ps2BootModal::kButtonText,
+                             selected ? kSelectEdge : kButtonEdge);
             }
 
-            const float buttonsH = static_cast<float>(BTN_COUNT) * BTN_H +
-                static_cast<float>(BTN_COUNT - 1) * BTN_GAP;
             const char* helperText = T->noneDesc;
             if (sel == SEL_MC)                         helperText = T->mcDesc;
             else if (has_mass && sel == SEL_MASS)      helperText = T->massDesc;
-            const float helperScale = sp_fit_scale(font, helperText, 1.0f, innerW);
-            sp_str_cx(font, cx, y + buttonsH + 16.0f, Z, helperText, helperScale, Ps2BootModal::kTextDark);
+            const float hs = sp_fit_scale(font, helperText, helperScale, innerW);
+            drawShadowedCentered(cx, y + buttonsH + 16.0f, Z, helperText, hs,
+                                 Ps2BootModal::kTextDark, kEdgeLight);
 
-            const float hintY = PY + PH - 26.0f;
             Ps2BootRenderer::drawRect(innerX0, hintY - 10.0f, innerX1, hintY - 9.0f, Z, Ps2BootModal::kPanelLo);
 
-            const float langScale = sp_fit_scale(font, T->langToggle, 0.85f, innerW * 0.35f);
+            const float langScale = sp_fit_scale(font, T->langToggle, 1.0f, innerW * 0.38f);
             const float langW = Ps2BootRenderer::textWidth(font, T->langToggle, langScale);
-            sp_str_rx(font, innerX1, hintY, Z, T->langToggle, langScale, Ps2BootModal::kTextDark);
-            const float hintScale = sp_fit_scale(font, T->hint, 0.9f, innerW - langW - 12.0f);
-            sp_str(font, innerX0, hintY, Z, T->hint, hintScale, Ps2BootModal::kTextDark);
+            drawShadowed(font, innerX1 - langW, hintY, Z, T->langToggle, langScale,
+                         Ps2BootModal::kTextDark, kEdgeLight);
+            const float hintScale = sp_fit_scale(font, T->hint, 1.0f, innerW - langW - 12.0f);
+            drawShadowed(font, innerX0, hintY, Z, T->hint, hintScale,
+                         Ps2BootModal::kTextDark, kEdgeLight);
         }
 
         Ps2BootRenderer::present();

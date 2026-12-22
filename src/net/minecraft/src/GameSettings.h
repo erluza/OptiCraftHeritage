@@ -35,6 +35,10 @@ public:
 	void loadOptions();
 	void saveOptions();
 	void setLegacyUiEnabled(bool enabled);
+	// Unified Legacy in-game GUI toggle: both the survival/crafting layout and
+	// the Legacy Console creative inventory are driven together.
+	bool legacyInGameGui() const { return legacyCrafting || legacyCreative; }
+	void setLegacyInGameGui(bool enabled);
 	void setFaceButtonCamera(bool enabled);
 	// Pushes the 3DS "Touch Click" toggle (stored settings key pocketTouch)
 	// to the input layer (see dsInputSetPocketTouch) and persists it,

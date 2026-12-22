@@ -722,6 +722,27 @@ void RenderEngine::updateBackgroundTextureLoads()
 int_t RenderEngine::getTexture(const std::string &s)
 {
 	auto it = textureMap.find(s);
+	if (it == textureMap.end())
+	{
+		// A failed upload (typically PS2 VRAM exhaustion) never enters
+		// textureMap, so its failure timer lives here. Without this cooldown a
+		// caller polling getTexture() every frame would decode and palettize
+		// the PNG and fail the GS allocation on every frame, turning a missing
+		// texture into a single-digit FPS collapse.
+		auto failedIt = failedTextures.find(s);
+		if (failedIt != failedTextures.end())
+		{
+			if (failedIt->second > 1)
+			{
+				--failedIt->second;
+#if PLATFORM_PS2 && MC_LOG_LEVEL > 2
+				platformProfileTextureLookup(s.c_str(), true, true, 0);
+#endif
+				return 0;
+			}
+			failedTextures.erase(failedIt);
+		}
+	}
 	if (it != textureMap.end())
 	{
 #if PLATFORM_PS2
@@ -752,7 +773,7 @@ int_t RenderEngine::getTexture(const std::string &s)
 			platformProfileTextureLookup(s.c_str(), false, retryLoaded && renderTextureIsValid(it->second),
 				platformProfileRenderPhaseBegin() - textureRetryStart);
 #endif
-			if (retryLoaded)
+			if (retryLoaded && renderTextureIsValid(it->second))
 				failedTextures.erase(failedIt);
 			else
 				failedIt->second = TEXTURE_RETRY_INTERVAL;
@@ -796,7 +817,8 @@ int_t RenderEngine::getTexture(const std::string &s)
 		{
 			int name = static_cast<int>(texture);
 			renderDeleteTextures(1, &name);
-			return texture;
+			failedTextures[s] = TEXTURE_RETRY_INTERVAL;
+			return 0;
 		}
 
 		textureMap[s] = texture;
@@ -829,7 +851,8 @@ int_t RenderEngine::getTexture(const std::string &s)
 #endif
 
 	// Some backends can reject an upload because native texture memory is exhausted.
-	// Do not cache a broken texture id; retry the whole load on the next bind.
+	// Do not cache a broken texture id; retry after a cooldown instead of
+	// decoding and failing again on every draw call.
 	if (!textureValid)
 	{
 		MC_LOG_DEBUG("render", "getTexture('%s'): upload failed, will retry next bind\n", s.c_str());
@@ -837,7 +860,8 @@ int_t RenderEngine::getTexture(const std::string &s)
 		// invalid name with stale dimensions made callers treat the failed
 		// upload as a loaded texture and draw an empty/missing quad.
 		deleteTexture(texture);
-		return texture;
+		failedTextures[s] = TEXTURE_RETRY_INTERVAL;
+		return 0;
 	}
 	textureMap[s] = texture;
 	if (!loaded)
@@ -1781,6 +1805,37 @@ void RenderEngine::deleteTexture(int_t i)
 	renderDeleteTextures(1, &texture);
 }
 
+void RenderEngine::dropTextureImageCopy(int_t i)
+{
+	textureNameToImageMap.erase(i);
+	textureHighPrecision.erase(i);
+}
+
+void RenderEngine::releaseTexturesWithPrefix(const std::string &prefix)
+{
+	if (prefix.empty())
+		return;
+	std::vector<std::string> names;
+	names.reserve(textureMap.size());
+	for (const auto &entry : textureMap)
+	{
+		if (entry.first.compare(0, prefix.size(), prefix) == 0)
+			names.push_back(entry.first);
+	}
+	for (const std::string &name : names)
+		releaseTexture(name);
+	// Upload failures live in failedTextures even when the texture never made
+	// it into textureMap. Clear those cooldowns too so the next draw retries
+	// right away after the caller freed VRAM.
+	for (auto it = failedTextures.begin(); it != failedTextures.end(); )
+	{
+		if (it->first.compare(0, prefix.size(), prefix) == 0)
+			it = failedTextures.erase(it);
+		else
+			++it;
+	}
+}
+
 void RenderEngine::releaseTexture(const std::string &s)
 {
 #if PLATFORM_PS2
@@ -1963,7 +2018,8 @@ void RenderEngine::refreshTextures()
 	// starts issuing sub-image updates.
 	for (auto &entry : textureMap)
 	{
-		if (loadTextureInto(entry.first, entry.second, false))
+		if (loadTextureInto(entry.first, entry.second, false) &&
+		    renderTextureIsValid(entry.second))
 			failedTextures.erase(entry.first);
 		else
 			failedTextures[entry.first] = TEXTURE_RETRY_INTERVAL;

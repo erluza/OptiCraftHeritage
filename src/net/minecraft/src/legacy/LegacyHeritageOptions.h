@@ -21,8 +21,7 @@ private:
     LegacyOptionCheckbox *legacyUiCheckbox;
     LegacyOptionCheckbox *legacyLookCheckbox;
     LegacyOptionCheckbox *autoJumpCheckbox;
-    LegacyOptionCheckbox *legacyCraftingCheckbox;
-    LegacyOptionCheckbox *legacyCreativeCheckbox;
+    LegacyOptionCheckbox *legacyInGameGuiCheckbox;
     LegacyOptionCheckbox *originalLogoCheckbox;
     LegacyOptionCheckbox *alternativeControlsCheckbox;
     LegacyOptionCheckbox *toggleShiftCheckbox;

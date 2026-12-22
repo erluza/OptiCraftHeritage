@@ -19,6 +19,7 @@ public:
 	GuiMerchant(InventoryPlayer *inventory, EntityVillager *villager, EntityPlayer *player);
 	~GuiMerchant() override = default;
 
+	void initGui() override;
 	void drawScreen(int_t mouseX, int_t mouseY, float_t partialTick) override;
 	void handleMouseInput() override;
 	Slot *getControllerNavigationTarget(Slot *selected, int_t dirX, int_t dirY) override;

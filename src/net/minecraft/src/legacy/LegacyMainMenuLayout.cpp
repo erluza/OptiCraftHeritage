@@ -47,16 +47,12 @@ LegacyMainMenuLayout legacyMainMenuLayout(int_t screenWidth, int_t screenHeight,
     compactTitleColumn = ps2CompactTitleColumn;
     if (compactTitleColumn)
     {
-        // PS2-only title size (owner call): the console reference keeps the
-        // title column around a third of the screen wide, with button height
-        // and spacing matching the shared Legacy composition. The width floor
-        // keeps the 8 px labels comfortable on a 240 px canvas. This runs
-        // before the budget and placement math below, so spacing, column
-        // height and centring all key off the final button size.
-        const int_t referenceWidth = screenWidth * 34 / 100;
-        layout.buttonWidth = std::max<int_t>(90, std::min<int_t>(layout.buttonWidth, referenceWidth));
-        layout.buttonHeight = std::max<int_t>(LEGACY_MENU_MIN_BUTTON_HEIGHT,
-            layout.buttonHeight * 3 / 4);
+        // PS2 reference build geometry: keep the shared column width (54 % of
+        // the canvas, capped at 232 px) and use its 15 px rows with 3 px gaps
+        // on a 256 px-high console canvas. This runs before the budget and
+        // placement math below, so spacing, column height and centring all key
+        // off the final button size.
+        layout.buttonHeight = legacyScaleToScreen(screenHeight, 24, 15, 24);
     }
 #else
     // The compact title column is a PS2 build decision.
@@ -66,7 +62,7 @@ LegacyMainMenuLayout legacyMainMenuLayout(int_t screenWidth, int_t screenHeight,
     // compact title column uses a touch more room so the rows read separately
     // against the panorama, like the console reference.
     layout.buttonSpacing = compactTitleColumn
-        ? std::max<int_t>(3, layout.buttonHeight / 3)
+        ? std::max<int_t>(3, layout.buttonHeight / 5)
         : std::max<int_t>(2, layout.buttonHeight / 4);
     layout.buttonX = (screenWidth - layout.buttonWidth) / 2;
 
@@ -87,7 +83,7 @@ LegacyMainMenuLayout legacyMainMenuLayout(int_t screenWidth, int_t screenHeight,
     }
     const int_t heightRoom = (columnBudget - (safeButtonCount - 1) * layout.buttonSpacing) /
         safeButtonCount;
-    layout.buttonHeight = std::max<int_t>(LEGACY_MENU_MIN_BUTTON_HEIGHT,
+    layout.buttonHeight = std::max<int_t>(compactTitleColumn ? 15 : LEGACY_MENU_MIN_BUTTON_HEIGHT,
         std::min(layout.buttonHeight, heightRoom));
 
     const int_t menuHeight = safeButtonCount * layout.buttonHeight +

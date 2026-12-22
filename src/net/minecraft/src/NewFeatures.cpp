@@ -44,6 +44,7 @@
 #include "NewFeatureTintedGlass.h"
 #include "NewFeaturesData.h"
 #include "RenderEngine.h"
+#include "platform/TextureResidencyPolicy.h"
 #include "World.h"
 #include "WorldInfo.h"
 #include "java/BufferedImage.h"
@@ -63,6 +64,8 @@ bool s_registered = false;
 bool s_itemsRegistered = false;
 bool s_assetsAttempted = false;
 bool s_assetsReady = false;
+bool s_texturesLoaded = false;
+std::string s_pakPath;
 int s_textureId = -1;
 int s_texture2Id = -1;
 int s_bedTextureId = -1;
@@ -70,6 +73,7 @@ int s_itemTextureId = -1;
 int s_merchantTextureId = -1;
 int s_signTextureIds[12] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 int s_armorTextureIds[4] = {-1, -1, -1, -1};
+int s_merchantRetryCooldown = 0;
 Item *s_craftItems[kNewFeatureCraftItemCount] = {};
 bool s_xrayBlock[Block::BLOCK_REGISTRY_SIZE] = {};
 bool s_xrayTableBuilt = false;
@@ -150,18 +154,35 @@ int loadPng(RenderEngine *engine, PakArchive &pak, const std::string &key)
         std::unique_ptr<unsigned char[]> pixels(new unsigned char[byteCount]);
         std::memcpy(pixels.get(), raw, byteCount);
         stbi_image_free(raw);
+        raw = nullptr;
         BufferedImage image(width, height, std::move(pixels));
-        return engine->allocateAndSetupTexture(&image);
+        const int_t result = engine->allocateAndSetupTexture(&image);
+#if PLATFORM_PS2
+        if (result > 0)
+        {
+            // These atlases are owned by NewFeatures and recreated from the pak,
+            // never edited through RenderEngine's textureMap. Drop both CPU
+            // mirrors so a 32 MB console does not keep ~1 MB of RGBA staging
+            // around for textures that only ever live in GS VRAM.
+            TextureResidencyPolicy::afterNamedTextureUpload(result, false);
+            engine->dropTextureImageCopy(result);
+        }
+#endif
+        return result;
     }
     catch (...)
     {
-        stbi_image_free(raw);
+        if (raw != nullptr)
+            stbi_image_free(raw);
         return -1;
     }
 }
 
-bool loadExternalAssets(RenderEngine *engine)
+bool discoverPakPath()
 {
+    if (!s_pakPath.empty())
+        return true;
+
     std::vector<std::string> candidates;
 #if PLATFORM_PS2
     // The install folder, not the save target: a memory-card save still loads
@@ -181,27 +202,58 @@ bool loadExternalAssets(RenderEngine *engine)
     if (dir != nullptr)
         candidates.push_back(PlatformStorage::join(dir->toString(), "newfeatures.pak"));
 
-    PakArchive pak;
-    std::string path;
     for (const std::string &candidate : candidates)
     {
-        if (pak.open(candidate))
+        PakArchive probe;
+        if (probe.open(candidate))
         {
-            path = candidate;
+            s_pakPath = candidate;
             break;
         }
     }
-    if (path.empty())
+    return !s_pakPath.empty();
+}
+
+void releaseCoreTextures(RenderEngine *engine)
+{
+    if (engine == nullptr)
+        return;
+    auto releaseOne = [engine](int &id) {
+        if (id > 0)
+            engine->deleteTexture(id);
+        id = -1;
+    };
+    releaseOne(s_textureId);
+    releaseOne(s_texture2Id);
+    releaseOne(s_bedTextureId);
+    releaseOne(s_itemTextureId);
+    for (int &id : s_signTextureIds)
+        releaseOne(id);
+    for (int &id : s_armorTextureIds)
+        releaseOne(id);
+    s_texturesLoaded = false;
+}
+
+bool loadCoreTextures(RenderEngine *engine)
+{
+    if (engine == nullptr || !discoverPakPath())
     {
         MC_LOG_WARN("newfeatures", "missing newfeatures.pak beside the ELF\n");
         return false;
     }
 
+    PakArchive pak;
+    if (!pak.open(s_pakPath))
+    {
+        MC_LOG_WARN("newfeatures", "could not reopen %s\n", s_pakPath.c_str());
+        return false;
+    }
+    const std::string &path = s_pakPath;
+
     s_textureId = loadPng(engine, pak, "assets/newfeatures.png");
     s_texture2Id = loadPng(engine, pak, "assets/newfeatures2.png");
     s_bedTextureId = loadPng(engine, pak, "assets/newfeatures_beds.png");
     s_itemTextureId = loadPng(engine, pak, "assets/newfeatures_items.png");
-    s_merchantTextureId = loadPng(engine, pak, "assets/gui/merchant.png");
     for (int i = 0; i < 12; ++i)
         s_signTextureIds[i] = loadPng(engine, pak, std::string("assets/signs/") + kSignKeys[i] + ".png");
     for (int i = 0; i < 4; ++i)
@@ -213,10 +265,21 @@ bool loadExternalAssets(RenderEngine *engine)
     // Armor overlays are optional: if one texture fails to upload, the armor
     // items still work and only the worn overlay is skipped.
 
-    MC_LOG_INFO("newfeatures", "atlas=%d atlas2=%d beds=%d items=%d merchant=%d signs=%d armor=%d (%s)\n",
+    s_texturesLoaded = ready;
+    MC_LOG_INFO("newfeatures", "atlas=%d atlas2=%d beds=%d items=%d signs=%d armor=%d (%s)\n",
                 s_textureId, s_texture2Id, s_bedTextureId, s_itemTextureId,
-                s_merchantTextureId, s_signTextureIds[0], s_armorTextureIds[0], path.c_str());
+                s_signTextureIds[0], s_armorTextureIds[0], path.c_str());
     return ready;
+}
+
+int loadMerchantTexture(RenderEngine *engine)
+{
+    if (engine == nullptr || !discoverPakPath())
+        return -1;
+    PakArchive pak;
+    if (!pak.open(s_pakPath))
+        return -1;
+    return loadPng(engine, pak, "assets/gui/merchant.png");
 }
 }
 
@@ -400,7 +463,46 @@ void loadAssets(RenderEngine *engine)
     if (s_assetsAttempted || engine == nullptr)
         return;
     s_assetsAttempted = true;
-    s_assetsReady = loadExternalAssets(engine);
+    s_assetsReady = discoverPakPath();
+    if (!s_assetsReady)
+    {
+        MC_LOG_WARN("newfeatures", "missing newfeatures.pak beside the ELF\n");
+        return;
+    }
+#if PLATFORM_PS2
+    // Only discover/open the pak during boot on PS2. Uploading ~0.5 MB of New
+    // Features atlases here would keep them in GS VRAM for the title screen and
+    // for every world that never enables New Features; ensureAssets() loads
+    // them when such a world is actually entered.
+    MC_LOG_INFO("newfeatures", "pak found, atlases deferred until a New Features world opens (%s)\n",
+                s_pakPath.c_str());
+#else
+    releaseCoreTextures(engine);
+    s_assetsReady = loadCoreTextures(engine);
+    if (s_merchantTextureId <= 0)
+        s_merchantTextureId = loadMerchantTexture(engine);
+#endif
+}
+
+void ensureAssets(RenderEngine *engine)
+{
+    if (engine == nullptr || s_texturesLoaded || !s_assetsReady)
+        return;
+    // Clean any partial upload from an earlier failed attempt before retrying.
+    releaseCoreTextures(engine);
+    if (!loadCoreTextures(engine))
+        releaseCoreTextures(engine);
+}
+
+void releaseTextures(RenderEngine *engine)
+{
+    if (engine == nullptr)
+        return;
+    releaseCoreTextures(engine);
+    if (s_merchantTextureId > 0)
+        engine->deleteTexture(s_merchantTextureId);
+    s_merchantTextureId = -1;
+    s_merchantRetryCooldown = 0;
 }
 
 void registerItems()
@@ -670,6 +772,18 @@ int textureId()
 
 int merchantTextureId()
 {
+    if (s_merchantTextureId > 0)
+        return s_merchantTextureId;
+    if (s_merchantRetryCooldown > 0)
+    {
+        --s_merchantRetryCooldown;
+        return -1;
+    }
+    Minecraft *mc = Minecraft::getMinecraft();
+    RenderEngine *engine = mc != nullptr ? mc->renderEngine : nullptr;
+    s_merchantTextureId = loadMerchantTexture(engine);
+    if (s_merchantTextureId <= 0)
+        s_merchantRetryCooldown = 120;
     return s_merchantTextureId;
 }
 

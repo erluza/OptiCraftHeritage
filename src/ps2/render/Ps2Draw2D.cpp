@@ -2,6 +2,7 @@
 
 #include "ps2/render/Ps2Draw2D.h"
 #include "ps2/render/Ps2ClipGuard.h"
+#include "ps2/render/Ps2RenderLighting.h"
 
 #include <gsInline.h>
 #include <gsPrimitive.h>
@@ -221,7 +222,17 @@ bool ps2_draw_2d_mesh(const Ps2NativeMeshView& mesh, const Ps2Draw2DState& state
         }
 
         if (state.render.lightVertex)
+        {
+            // Lighting path: ps2_lighting_apply_vertex() applies the Legacy
+            // gamma curve once before returning.
             state.render.lightVertex(index, r, g, b);
+        }
+        else if (ps2_lighting_legacy_world_pass_enabled())
+        {
+            // Unlit 2D/HUD/GUI colours still belong to the finished frame, so
+            // give them the same Wii GX_GM_1_7 curve the world vertices get.
+            ps2_lighting_grade_material_rgb(r, g, b);
+        }
     };
 
     auto project = [&](int index, float& screenX, float& screenY, int& screenZ) {

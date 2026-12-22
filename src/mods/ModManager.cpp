@@ -55,7 +55,7 @@ std::unique_ptr<IMod> createCompiledMod(const std::string &id)
 const std::vector<std::string> &compiledModIds()
 {
     static const std::vector<std::string> ids = {
-        "toomanyitems", "reiminimap", "strongholdlocator", "villagelocator", "autologin", "serverutils", "xray_compiled",
+        "reiminimap", "toomanyitems", "xray_compiled", "strongholdlocator", "villagelocator", "serverutils", "autologin",
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
         "oomtest",
 #endif
@@ -107,36 +107,22 @@ void ModManager::init(Minecraft *mcInstance)
     mc = mcInstance;
     initialized = true;
 
-    // Built-in internal debug mod: Stronghold Locator
-    if (getMod("strongholdlocator") == nullptr)
+    // Register the whole built-in catalog so every compiled mod is visible in
+    // the Mods & Textures menu. Optional mods (the ones the old "Compiled Mods"
+    // screen had to add first) start disabled so that opening the game with no
+    // mods.txt never enables them behind the player's back; mods.txt then
+    // overrides every state below (this is also the old-save migration path).
+    for (const std::string &id : compiledModIds())
     {
-        registerMod(std::make_unique<StrongholdLocatorMod>());
+        if (getMod(id) != nullptr)
+            continue;
+        std::unique_ptr<IMod> mod = createCompiledMod(id);
+        if (mod == nullptr)
+            continue;
+        if (!isAlwaysRegisteredCompiledMod(id))
+            mod->setEnabled(false);
+        registerMod(std::move(mod));
     }
-
-    // Built-in UI mod: Server Utils. Always registered; the Mods menu only
-    // toggles its buttons, so disabling it keeps server polling intact.
-    if (getMod("serverutils") == nullptr)
-    {
-        registerMod(std::make_unique<ServerUtilsMod>());
-    }
-
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
-    // Built-in console diagnostics mod: drives the OOM error screen so its
-    // captured heap report can be inspected on real hardware.
-    if (getMod("oomtest") == nullptr)
-    {
-        registerMod(std::make_unique<OomTestMod>());
-    }
-#endif
-
-#ifdef PS2_PLATFORM
-    // Built-in PS2 music player. Always registered so the Select + L2 + R2
-    // shortcut works without first adding it from the Compiled Mods list.
-    if (getMod("ps2playlist") == nullptr)
-    {
-        registerMod(std::make_unique<Ps2PlaylistMod>());
-    }
-#endif
 
     // Scan and load installed .ochpack packages from the persistent game mods directory
     scanAndLoadPacks();
@@ -198,13 +184,25 @@ std::vector<CompiledModInfo> ModManager::getCompiledMods()
 
 bool ModManager::addCompiledMod(const std::string &id)
 {
-    if (getMod(id) != nullptr)
+    // Every compiled mod is now permanently in the catalog: "adding" one from
+    // the legacy screens simply switches it on.
+    IMod *existing = getMod(id);
+    if (existing != nullptr)
+    {
+        if (existing->getPackPath().empty())
+        {
+            existing->setEnabled(true);
+            save();
+            return true;
+        }
         return false;
+    }
 
     std::unique_ptr<IMod> mod = createCompiledMod(id);
     if (mod == nullptr)
         return false;
 
+    mod->setEnabled(true);
     if (initialized && mc != nullptr)
     {
         try
@@ -223,24 +221,17 @@ bool ModManager::addCompiledMod(const std::string &id)
 
 bool ModManager::removeCompiledMod(const std::string &id)
 {
+    // Compiled mods stay in the catalog forever; the legacy remove action maps
+    // to disabling the mod instead of unregistering the object.
     if (isAlwaysRegisteredCompiledMod(id))
         return false;
 
-    for (auto it = mods.begin(); it != mods.end(); ++it)
-    {
-        if ((*it)->getId() != id || !(*it)->getPackPath().empty())
-            continue;
-
-        if (createCompiledMod(id) == nullptr)
-            return false;
-        // Let the mod clear its runtime state (X-Ray turns itself off and
-        // releases the shoulder chord) before the object is destroyed.
-        (*it)->setEnabled(false);
-        mods.erase(it);
-        save();
-        return true;
-    }
-    return false;
+    IMod *mod = getMod(id);
+    if (mod == nullptr || !mod->getPackPath().empty() || createCompiledMod(id) == nullptr)
+        return false;
+    mod->setEnabled(false);
+    save();
+    return true;
 }
 
 IMod *ModManager::getMod(const std::string &id)
@@ -551,6 +542,12 @@ void ModManager::load()
             std::string id = line.substr(0, colon);
             std::string val = line.substr(colon + 1);
             bool enabled = (val == "true" || val == "1" || val == "ON" || val == "on");
+
+            // Old builds used the short "xray" key while this tree has always
+            // persisted the compiled X-Ray as "xray_compiled". Accept both so
+            // an existing mods.txt keeps the player's active choice.
+            if (id == "xray")
+                id = "xray_compiled";
 
             IMod *mod = getMod(id);
             if (mod == nullptr)

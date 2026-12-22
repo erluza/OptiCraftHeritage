@@ -13,6 +13,8 @@
 #include "EntityList.h"
 #include "EntityPlayer.h"
 #include "GuiContainerCreative.h"
+#include "GuiLegacyCreative.h"
+#include "CreativeLayout.h"
 #include "InventoryBasic.h"
 #include "InventoryPlayer.h"
 #include "Item.h"
@@ -261,8 +263,6 @@ static int_t getCreativeCategory(ItemStack *stack)
         return CREATIVE_TAB_DECORATION;
     if (NewFeatures::isStairDisplayBlock(id))
         return CREATIVE_TAB_BUILDING;
-    // New features plain cubes (legacy ids and the Atlas-2 range above 255)
-    // belong with the building blocks.
     if (NewFeatures::isPlainFeatureBlock(id))
         return CREATIVE_TAB_BUILDING;
     if (NewFeatures::isCraftItem(id))
@@ -328,8 +328,6 @@ static int_t getCreativeCategory(ItemStack *stack)
         return CREATIVE_TAB_BUILDING;
     }
 
-    // Items
-    // Redstone / Transportation
     if ((Item::redstone != nullptr && id == Item::redstone->shiftedIndex) ||
         (Item::redstoneRepeater != nullptr && id == Item::redstoneRepeater->shiftedIndex) ||
         (Item::minecartEmpty != nullptr && id == Item::minecartEmpty->shiftedIndex) ||
@@ -342,16 +340,13 @@ static int_t getCreativeCategory(ItemStack *stack)
         return CREATIVE_TAB_REDSTONE_TRANSPORT;
     }
 
-    // Decoration items (including dyes)
     if ((Item::dyePowder != nullptr && id == Item::dyePowder->shiftedIndex) ||
         (Item::painting != nullptr && id == Item::painting->shiftedIndex) ||
-        (Item::sign != nullptr && id == Item::sign->shiftedIndex) ||
-        (Item::bed != nullptr && id == Item::bed->shiftedIndex))
+        (Item::sign != nullptr && id == Item::sign->shiftedIndex))
     {
         return CREATIVE_TAB_DECORATION;
     }
 
-    // Food & Alchemy
     if ((Item::appleRed != nullptr && id == Item::appleRed->shiftedIndex) ||
         (Item::appleGold != nullptr && id == Item::appleGold->shiftedIndex) ||
         (Item::bread != nullptr && id == Item::bread->shiftedIndex) ||
@@ -368,24 +363,36 @@ static int_t getCreativeCategory(ItemStack *stack)
         (Item::chickenCooked != nullptr && id == Item::chickenCooked->shiftedIndex) ||
         (Item::rottenFlesh != nullptr && id == Item::rottenFlesh->shiftedIndex) ||
         (Item::bowlSoup != nullptr && id == Item::bowlSoup->shiftedIndex) ||
-        (Item::spiderEye != nullptr && id == Item::spiderEye->shiftedIndex) ||
-        (Item::fermentedSpiderEye != nullptr && id == Item::fermentedSpiderEye->shiftedIndex) ||
-        (Item::potion != nullptr && id == Item::potion->shiftedIndex) ||
-        (Item::glassBottle != nullptr && id == Item::glassBottle->shiftedIndex) ||
-        (Item::brewingStand != nullptr && id == Item::brewingStand->shiftedIndex) ||
-        (Item::cauldron != nullptr && id == Item::cauldron->shiftedIndex) ||
-        (Item::blazePowder != nullptr && id == Item::blazePowder->shiftedIndex) ||
-        (Item::blazeRod != nullptr && id == Item::blazeRod->shiftedIndex) ||
-        (Item::magmaCream != nullptr && id == Item::magmaCream->shiftedIndex) ||
-        (Item::ghastTear != nullptr && id == Item::ghastTear->shiftedIndex) ||
-        (Item::speckledMelon != nullptr && id == Item::speckledMelon->shiftedIndex) ||
-        (Item::eyeOfEnder != nullptr && id == Item::eyeOfEnder->shiftedIndex) ||
-        (Item::netherStalkSeeds != nullptr && id == Item::netherStalkSeeds->shiftedIndex))
+        (Item::spiderEye != nullptr && id == Item::spiderEye->shiftedIndex))
     {
         return CREATIVE_TAB_FOOD;
     }
 
-    // Tools, Weapons & Armor
+    if ((Item::potion != nullptr && id == Item::potion->shiftedIndex) ||
+        (Item::glassBottle != nullptr && id == Item::glassBottle->shiftedIndex) ||
+        (Item::fermentedSpiderEye != nullptr && id == Item::fermentedSpiderEye->shiftedIndex) ||
+        (Item::blazePowder != nullptr && id == Item::blazePowder->shiftedIndex) ||
+        (Item::magmaCream != nullptr && id == Item::magmaCream->shiftedIndex) ||
+        (Item::ghastTear != nullptr && id == Item::ghastTear->shiftedIndex) ||
+        (Item::speckledMelon != nullptr && id == Item::speckledMelon->shiftedIndex) ||
+        (Item::expBottle != nullptr && id == Item::expBottle->shiftedIndex))
+    {
+        return CREATIVE_TAB_BREWING;
+    }
+
+    {
+        Item *miscItems[] = {
+            Item::brewingStand, Item::cauldron, Item::eyeOfEnder, Item::bed, Item::bucketEmpty,
+            Item::bucketWater, Item::bucketLava, Item::bucketMilk, Item::snowball, Item::paper,
+            Item::book, Item::enderPearl, Item::monsterPlacer, Item::record13, Item::recordCat,
+            Item::recordBlocks, Item::recordChirp, Item::recordFar, Item::recordMall,
+            Item::recordMellohi, Item::recordStal, Item::recordStrad, Item::recordWard, Item::record11
+        };
+        for (Item *miscItem : miscItems)
+            if (miscItem != nullptr && id == miscItem->shiftedIndex)
+                return CREATIVE_TAB_MISC;
+    }
+
     if ((Item::swordWood != nullptr && id == Item::swordWood->shiftedIndex) ||
         (Item::swordStone != nullptr && id == Item::swordStone->shiftedIndex) ||
         (Item::swordSteel != nullptr && id == Item::swordSteel->shiftedIndex) ||
@@ -446,9 +453,193 @@ static int_t getCreativeCategory(ItemStack *stack)
     return CREATIVE_TAB_MATERIALS;
 }
 
-ContainerCreative::ContainerCreative(EntityPlayer *player, bool modern26)
+namespace
+{
+struct CreativeEntry
+{
+    int_t id;
+    int_t meta;
+};
+
+CreativeEntry cb(Block *block, int_t meta = 0)
+{
+    return CreativeEntry{ block != nullptr ? static_cast<int_t>(block->blockID) : -1, meta };
+}
+
+CreativeEntry ci(Item *item, int_t meta = 0)
+{
+    return CreativeEntry{ item != nullptr ? static_cast<int_t>(item->shiftedIndex) : -1, meta };
+}
+
+// Raw vanilla id, for things the game only knows through the id tables.
+CreativeEntry cr(int_t id, int_t meta = 0)
+{
+    return CreativeEntry{ id, meta };
+}
+
+// Builds every tab: first the items pinned in the Legacy Console Edition order
+// (anything the game does not have yet is simply skipped), then whatever is left
+// in the game's own order.
+void buildLegacyCreativeTabs(const std::vector<ItemStack *> &master, std::vector<ItemStack *> *tabs)
+{
+    std::vector<char> used(master.size(), 0);
+
+    auto place = [&](int_t tab, const CreativeEntry &entry) {
+        if (entry.id < 0)
+            return;
+        for (std::size_t i = 0; i < master.size(); ++i)
+        {
+            ItemStack *stack = master[i];
+            if (used[i] || stack == nullptr || stack->itemID != entry.id || stack->getItemDamage() != entry.meta)
+                continue;
+            used[i] = 1;
+            tabs[tab].push_back(stack);
+            return;
+        }
+    };
+
+    // ---- Building Blocks ----
+    {
+        const CreativeEntry order[] = {
+            cb(Block::stone, 0), cb(Block::stone, 1), cb(Block::stone, 2), cb(Block::stone, 3),
+            cb(Block::stone, 4), cb(Block::stone, 5), cb(Block::stone, 6),
+            cb(Block::grass), cb(Block::dirt), cb(Block::cobblestone),
+            cb(Block::sand), cb(Block::sandStone, 0), cb(Block::sandStone, 1), cb(Block::sandStone, 2),
+            cb(nullptr), cb(Block::blockGold), cb(Block::blockSteel), cb(Block::blockLapis),
+            cb(Block::blockDiamond), cb(nullptr), cb(nullptr, 0),
+            cb(Block::oreCoal), cb(Block::oreLapis), cb(Block::oreDiamond), cb(Block::oreRedstone),
+            cb(Block::oreIron), cb(Block::oreGold), cb(nullptr), cb(nullptr),
+            cb(Block::bedrock),
+            cb(Block::planks, 0), cb(Block::planks, 1), cb(Block::planks, 2), cb(Block::planks, 3),
+            cb(Block::planks, 4), cb(Block::planks, 5),
+            cb(Block::wood, 0), cb(Block::wood, 1), cb(Block::wood, 2), cb(Block::wood, 3),
+            cb(Block::stoneBrick, 0), cb(Block::brick), cb(Block::cobblestoneMossy)
+        };
+        for (const CreativeEntry &entry : order)
+            place(CREATIVE_TAB_BUILDING, entry);
+    }
+
+    // ---- Redstone & Transportation ----
+    {
+        const CreativeEntry order[] = {
+            cb(Block::rail), cb(Block::railPowered), cb(Block::railDetector), cb(Block::ladder),
+            ci(Item::minecartEmpty), ci(Item::minecartCrate), ci(Item::minecartPowered),
+            ci(Item::saddle), ci(Item::boat),
+            cb(Block::dispenser), cb(Block::musicBlock), cb(Block::pistonBase), cb(Block::pistonStickyBase),
+            cb(Block::tnt), cb(Block::lever), cb(Block::button),
+            cb(Block::pressurePlateStone), cb(Block::pressurePlatePlanks),
+            ci(Item::redstone), cb(nullptr), cb(Block::torchRedstoneActive),
+            ci(Item::redstoneRepeater), cb(Block::redstoneLampIdle), cb(Block::trapdoor)
+        };
+        for (const CreativeEntry &entry : order)
+            place(CREATIVE_TAB_REDSTONE_TRANSPORT, entry);
+    }
+
+    // ---- Materials ----
+    {
+        const CreativeEntry head[] = {
+            ci(Item::coal, 0), ci(Item::coal, 1), ci(Item::diamond), ci(nullptr),
+            ci(Item::ingotIron), ci(Item::ingotGold), ci(nullptr), ci(Item::brick), cr(405), ci(Item::stick),
+            ci(Item::bowlEmpty), ci(Item::bone), ci(Item::silk), ci(Item::feather), ci(Item::flint),
+            ci(Item::leather), cr(415), ci(Item::gunpowder), ci(Item::clay), ci(Item::lightStoneDust),
+            ci(Item::seeds), ci(Item::melonSeeds), ci(Item::pumpkinSeeds), ci(Item::wheat), ci(Item::reed),
+            ci(Item::egg), ci(Item::sugar), ci(Item::slimeBall), ci(Item::blazeRod), ci(Item::goldNugget),
+            ci(Item::netherStalkSeeds)
+        };
+        for (const CreativeEntry &entry : head)
+            place(CREATIVE_TAB_MATERIALS, entry);
+        // Dyes: red, orange, yellow, lime, light blue, cyan, blue, purple, magenta, pink,
+        // white, light gray, gray, black, green, brown.
+        const int_t dyeOrder[16] = { 1, 14, 11, 10, 12, 6, 4, 5, 13, 9, 15, 7, 8, 0, 2, 3 };
+        for (int_t dye : dyeOrder)
+            place(CREATIVE_TAB_MATERIALS, ci(Item::dyePowder, dye));
+    }
+
+    // ---- Food ----
+    {
+        const CreativeEntry order[] = {
+            ci(Item::appleRed), ci(Item::appleGold, 0), ci(Item::melon), ci(Item::bowlSoup),
+            ci(Item::bread), ci(Item::cake), ci(Item::cookie), ci(Item::fishRaw), ci(Item::fishCooked),
+            ci(Item::porkRaw), ci(Item::porkCooked), ci(Item::beefRaw), ci(Item::chickenRaw),
+            ci(Item::chickenCooked), cr(423), ci(Item::beefCooked), cr(411), cr(412),
+            ci(Item::rottenFlesh), ci(Item::spiderEye),
+            cr(400)
+        };
+        for (const CreativeEntry &entry : order)
+            place(CREATIVE_TAB_FOOD, entry);
+    }
+
+    // ---- Tools, Weapons & Armor (one material per row, 10 columns) ----
+    {
+        const CreativeEntry order[] = {
+            ci(Item::compass), ci(Item::helmetLeather), ci(Item::plateLeather), ci(Item::legsLeather), ci(Item::bootsLeather),
+            ci(Item::swordWood), ci(Item::shovelWood), ci(Item::pickaxeWood), ci(Item::axeWood), ci(Item::hoeWood),
+            ci(Item::mapItem), ci(Item::helmetChain), ci(Item::plateChain), ci(Item::legsChain), ci(Item::bootsChain),
+            ci(Item::swordStone), ci(Item::shovelStone), ci(Item::pickaxeStone), ci(Item::axeStone), ci(Item::hoeStone),
+            ci(Item::bow), ci(Item::helmetSteel), ci(Item::plateSteel), ci(Item::legsSteel), ci(Item::bootsSteel),
+            ci(Item::swordSteel), ci(Item::shovelSteel), ci(Item::pickaxeSteel), ci(Item::axeSteel), ci(Item::hoeSteel),
+            ci(Item::arrow), ci(Item::helmetGold), ci(Item::plateGold), ci(Item::legsGold), ci(Item::bootsGold),
+            ci(Item::swordGold), ci(Item::shovelGold), ci(Item::pickaxeGold), ci(Item::axeGold), ci(Item::hoeGold),
+            ci(Item::flintAndSteel), ci(Item::helmetDiamond), ci(Item::plateDiamond), ci(Item::legsDiamond), ci(Item::bootsDiamond),
+            ci(Item::swordDiamond), ci(Item::shovelDiamond), ci(Item::pickaxeDiamond), ci(Item::axeDiamond), ci(Item::hoeDiamond)
+        };
+        for (const CreativeEntry &entry : order)
+            place(CREATIVE_TAB_COMBAT_TOOLS, entry);
+    }
+
+    // ---- Brewing (potions follow in the game's own order) ----
+    {
+        const CreativeEntry order[] = {
+            ci(Item::expBottle), ci(Item::ghastTear), ci(Item::fermentedSpiderEye), ci(Item::blazePowder),
+            ci(Item::magmaCream), ci(Item::speckledMelon), cr(414), ci(Item::glassBottle)
+        };
+        for (const CreativeEntry &entry : order)
+            place(CREATIVE_TAB_BREWING, entry);
+    }
+
+    // ---- Miscellaneous ----
+    {
+        const CreativeEntry head[] = {
+            cb(Block::chest), cr(130), cb(Block::workbench), cb(Block::stoneOvenIdle), ci(Item::brewingStand),
+            cb(Block::enchantmentTable), cr(138), cr(120), cb(Block::jukebox), cr(145),
+            ci(Item::bed), ci(Item::bucketEmpty), ci(Item::bucketLava), ci(Item::bucketWater), ci(Item::bucketMilk),
+            ci(Item::cauldron), ci(Item::snowball), ci(Item::paper), ci(Item::book),
+            ci(Item::enderPearl), ci(Item::eyeOfEnder)
+        };
+        for (const CreativeEntry &entry : head)
+            place(CREATIVE_TAB_MISC, entry);
+        // Spawn eggs in the console order: monsters, then animals, then villagers.
+        // Husk (23) and the wither skeleton egg are not in the console list; they close the egg section.
+        const int_t eggOrder[] = { 50, 51, 52, 54, 55, 56, 57, 58, 59, 60, 61, 62, 66, 90, 91, 92, 93, 94, 95, 96, 98, 101, 120,
+                                   23 };
+        for (int_t egg : eggOrder)
+            place(CREATIVE_TAB_MISC, ci(Item::monsterPlacer, egg));
+        const CreativeEntry discs[] = {
+            ci(Item::record13), ci(Item::recordCat), ci(Item::recordBlocks), ci(Item::recordChirp),
+            ci(Item::recordFar), ci(Item::recordMall), ci(Item::recordMellohi), ci(Item::recordStal),
+            ci(Item::recordStrad), ci(Item::recordWard), ci(Item::record11),
+            cr(256 + 2011) // 1.13 "wait": no Item.h static, only the item table
+        };
+        for (const CreativeEntry &entry : discs)
+            place(CREATIVE_TAB_MISC, entry);
+    }
+
+    // Everything not pinned above keeps the game's own order and category.
+    for (std::size_t i = 0; i < master.size(); ++i)
+    {
+        if (used[i] || master[i] == nullptr)
+            continue;
+        const int_t cat = getCreativeCategory(master[i]);
+        if (cat >= 0 && cat < CREATIVE_TAB_ALL)
+            tabs[cat].push_back(master[i]);
+    }
+}
+}
+
+
+ContainerCreative::ContainerCreative(EntityPlayer *player, bool modern26, bool legacyConsole)
     : currentTab(0), modernTab(CT26_BUILDING), modern26Layout(modern26),
-      inventoryMode(false), creativeInventory(nullptr), trashInventory(nullptr)
+      legacyConsoleLayout(legacyConsole), inventoryMode(false), creativeInventory(nullptr), trashInventory(nullptr)
 {
     auto addItemStack = [this](ItemStack *stack) {
         if (stack == nullptr)
@@ -459,6 +650,12 @@ ContainerCreative::ContainerCreative(EntityPlayer *player, bool modern26)
             const int_t modern = modernTabForStack(stack);
             if (modern >= 0 && modern < CT26_COUNT)
                 modernTabItems[modern].push_back(stack);
+        }
+        else if (legacyConsoleLayout)
+        {
+            // Tabs are filled after the full item list exists, in the pinned
+            // Legacy Console order (buildLegacyCreativeTabs).
+            tabItems[CREATIVE_TAB_ALL].push_back(stack);
         }
         else
         {
@@ -582,6 +779,9 @@ ContainerCreative::ContainerCreative(EntityPlayer *player, bool modern26)
             addItemStack(new ItemStack(Item::monsterPlacer, 1, id));
     }
 
+    if (legacyConsoleLayout)
+        buildLegacyCreativeTabs(masterList, tabItems);
+
     if (modern26Layout)
     {
         creativeInventory = new InventoryBasic("creative26", 45, false);
@@ -629,6 +829,31 @@ ContainerCreative::ContainerCreative(EntityPlayer *player, bool modern26)
         addSlot(trash);
 
         setModernTab(CT26_BUILDING);
+    }
+    else if (legacyConsoleLayout)
+    {
+        creativeInventory = GuiLegacyCreative::getInventory();
+        for (int_t row = 0; row < CreativeLayout::GRID_ROWS; ++row)
+        {
+            for (int_t col = 0; col < CreativeLayout::GRID_COLS; ++col)
+                addSlot(new Slot(creativeInventory, col + row * CreativeLayout::GRID_COLS,
+                                 CreativeLayout::gridX(col), CreativeLayout::gridY(row)));
+        }
+
+        for (int_t col = 0; col < CreativeLayout::HOTBAR_SLOTS; ++col)
+            addSlot(new Slot(player->inventory, col, CreativeLayout::hotbarX(col), CreativeLayout::hotbarY()));
+
+        Minecraft *mc = Minecraft::getMinecraft();
+        if (mc != nullptr && mc->gameSettings != nullptr && !mc->gameSettings->legacyCreative)
+        {
+            currentTab = CREATIVE_TAB_ALL;
+            itemList = masterList;
+            scrollTo(0.0f);
+        }
+        else
+        {
+            setCategory(CREATIVE_TAB_BUILDING);
+        }
     }
     else
     {
@@ -774,10 +999,18 @@ bool ContainerCreative::isUsableByPlayer(EntityPlayer *)
 
 int_t ContainerCreative::getMaxFirstRow() const
 {
-    const int_t cols = modern26Layout ? 9 : 8;
-    const int_t rows = modern26Layout ? 5 : 9;
+    const int_t cols = legacyConsoleLayout ? CreativeLayout::GRID_COLS : (modern26Layout ? 9 : 8);
+    const int_t rows = legacyConsoleLayout ? CreativeLayout::GRID_ROWS : (modern26Layout ? 5 : 9);
     const int_t totalRows = ((int_t)itemList.size() + cols - 1) / cols;
     return totalRows > rows ? totalRows - rows : 0;
+}
+
+int_t ContainerCreative::scrollableRows() const
+{
+    const int_t cols = CreativeLayout::GRID_COLS;
+    const int_t totalRows = (static_cast<int_t>(itemList.size()) + cols - 1) / cols;
+    const int_t rows = totalRows - CreativeLayout::GRID_ROWS;
+    return rows > 0 ? rows : 0;
 }
 
 void ContainerCreative::scrollTo(float_t scroll)
@@ -796,8 +1029,8 @@ void ContainerCreative::scrollTo(float_t scroll)
     if (creativeInventory == nullptr)
         return;
 
-    const int_t cols = modern26Layout ? 9 : 8;
-    const int_t rows = modern26Layout ? 5 : 9;
+    const int_t cols = legacyConsoleLayout ? CreativeLayout::GRID_COLS : (modern26Layout ? 9 : 8);
+    const int_t rows = legacyConsoleLayout ? CreativeLayout::GRID_ROWS : (modern26Layout ? 5 : 9);
     for (int_t row = 0; row < rows; ++row)
     {
         for (int_t col = 0; col < cols; ++col)

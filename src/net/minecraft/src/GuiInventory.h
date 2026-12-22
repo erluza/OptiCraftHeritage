@@ -8,10 +8,14 @@ class EntityPlayer;
 class GuiInventory : public GuiContainer
 {
 public:
-	GuiInventory(EntityPlayer *player);
+	// allowInCreative: Wii opens the survival inventory from creative mode
+	// (X) instead of redirecting to the creative menu (Y).
+	GuiInventory(EntityPlayer *player, bool allowInCreative = false);
 
 	void initGui() override;
 	void updateScreen() override;
+	void onGuiClosed() override;
+	bool isSlotNavigable(const Slot *slot) const override;
 
 protected:
 	void drawGuiContainerForegroundLayer() override;
@@ -26,8 +30,15 @@ protected:
 
 private:
 	void displayDebuffEffects();
+	// Legacy layout: armor column, player box, 3x9 storage and hotbar, with the
+	// 2x2 crafting moved to the separate legacy crafting screen. Only used when
+	// Legacy UI and Legacy Crafting are both on.
+	bool useLegacyLayout() const;
+	void applySlotLayout(bool legacy);
+	void drawLegacyPanel(int_t left, int_t top);
 
 	EntityPlayer *inventoryPlayer;
+	bool allowInCreative;
 	float_t xSize_lo;
 	float_t ySize_lo;
 };

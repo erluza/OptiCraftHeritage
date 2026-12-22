@@ -12,12 +12,18 @@
 #include "ItemStack.h"
 #include "EnumRarity.h"
 #include "FontRenderer.h"
+#include "legacy/LegacyTooltip.h"
 #include "RenderEngine.h"
 #include "OpenGlHelper.h"
 #include "Minecraft.h"
+#include "SoundManager.h"
 #include "GameSettings.h"
 #include "KeyBinding.h"
 #include "legacy/LegacySlotCursor.h"
+#include "legacy/LegacyMenuHints.h"
+#include "ControlIcon.h"
+#include "UiStrings.h"
+#include "platform/LegacyControlPromptBackend.h"
 #include "PlayerController.h"
 #include "platform/RenderAPI.h"
 #include "platform/PlatformConfig.h"
@@ -27,6 +33,7 @@
 
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PSP || PLATFORM_PC
 #include "ContainerSlotNavigator.h"
+#include "legacy/LegacySelectionCursor.h"
 #include "platform/Input.h"
 #endif
 
@@ -84,7 +91,7 @@ int GuiContainer::getOwnerPlayerIndex() const
 
 GuiContainer::~GuiContainer()
 {
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PC
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM)
 	// onGuiClosed() is the normal exit, but a container screen can also be
 	// destroyed while it is still the one the navigator points at (world change,
 	// shutdown), and that pointer is read from the pad poll rather than from a
@@ -149,6 +156,24 @@ void containerPanelUnfold(float_t &x, float_t &y, int_t canvasW, int_t canvasH, 
 void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 {
 	drawDefaultBackground();
+	// Optional finer layout grid (see containerUiScale): work in 1/scale units for
+	// the whole panel pass and restore the real size before the hint rows.
+	const float_t uiScale = containerUiScale();
+	const bool scaledUi = uiScale != 1.0f;
+	const int_t realWidth = width;
+	const int_t realHeight = height;
+	const int_t realMouseX = mouseX;
+	const int_t realMouseY = mouseY;
+	if (scaledUi)
+	{
+		const float_t inv = 1.0f / uiScale;
+		mouseX = static_cast<int_t>(static_cast<float_t>(mouseX) * inv);
+		mouseY = static_cast<int_t>(static_cast<float_t>(mouseY) * inv);
+		width = static_cast<int_t>(static_cast<float_t>(realWidth) * inv);
+		height = static_cast<int_t>(static_cast<float_t>(realHeight) * inv);
+		renderPushMatrix();
+		renderScale(uiScale, uiScale, 1.0f);
+	}
 #if defined(CTR_PLATFORM)
 	// Fill the panel: the content below scales to the fit, and the mouse
 	// folds back into logical space first so hover, tooltips and the
@@ -175,7 +200,7 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 	int_t guiX = guiLeft;
 	int_t guiY = guiTop;
 
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PC
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM)
 	ContainerSlotNavigator &navigator = ContainerSlotNavigator::instance(getOwnerPlayerIndex());
 	Slot *controllerSlot = nullptr;
 	if (mc->gameSettings != nullptr && mc->gameSettings->legacyUI)
@@ -188,9 +213,21 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 		navigation.displayWidth = mc->displayWidth;
 		navigation.displayHeight = mc->displayHeight;
 		navigator.notifyOpen(this, navigation);
-		navigator.notePointerSlot(platformMenuPointerActive() ? getSlotAtPosition(mouseX, mouseY) : nullptr);
+		navigator.notePointerSlot(platformMenuPointerActive() && !suppressesPlatformPointerInput() ? getSlotAtPosition(mouseX, mouseY) : nullptr);
+#if defined(WII_PLATFORM)
+		// A slot is highlighted from the start unless the Wii Remote is pointing.
+		if (!platformMenuPointerActive() && !navigator.controllerSelectionActive() && !navigator.freeCursorActive())
+			navigator.activateControllerSelection();
+#endif
 		if (navigator.controllerSelectionActive())
 			controllerSlot = navigator.selectedSlot();
+		// While the stick carries the cursor it stands in for the mouse: hover,
+		// tooltip and the held stack all follow it.
+		if (navigator.freeCursorActive())
+		{
+			mouseX = navigator.cursorX();
+			mouseY = navigator.cursorY();
+		}
 	}
 	else
 	{
@@ -200,6 +237,20 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 	Slot *selectedSlot = controllerSlot;
 	if (mc == nullptr || !mc->isSplitScreenActive())
 	{
+		if (navigator.freeCursorActive())
+		{
+			selectedSlot = getSlotAtPosition(mouseX, mouseY);
+			// Off the panel, A drops the held stack and the secondary drops one.
+			const bool outside = mouseX < guiX || mouseY < guiY || mouseX >= guiX + xSize || mouseY >= guiY + ySize;
+			const bool primary = navigator.consumePrimaryClick();
+			const bool secondary = navigator.consumeSecondaryClick();
+			if (selectedSlot == nullptr && outside && (primary || secondary))
+				handleMouseClick(nullptr, -999, primary ? 0 : 1, false);
+			if (selectedSlot != nullptr && primary)
+				handleMouseClick(selectedSlot, selectedSlot->slotNumber, 0, false);
+			if (selectedSlot != nullptr && secondary)
+				handleMouseClick(selectedSlot, selectedSlot->slotNumber, 1, false);
+		}
 		if (selectedSlot != nullptr && navigator.consumePrimaryClick())
 			handleMouseClick(selectedSlot, selectedSlot->slotNumber, 0, false);
 		if (selectedSlot != nullptr && navigator.consumeSecondaryClick())
@@ -209,12 +260,19 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 		// path issues for shift+click.
 		if (selectedSlot != nullptr && navigator.consumeShiftMoveClick())
 			handleMouseClick(selectedSlot, selectedSlot->slotNumber, 0, true);
+		if (navigator.consumePointerShiftMove())
+		{
+			Slot *hovered = getSlotAtPosition(mouseX, mouseY);
+			if (hovered != nullptr)
+				handleMouseClick(hovered, hovered->slotNumber, 0, true);
+		}
 	}
 	else
 	{
 		navigator.consumePrimaryClick();
 		navigator.consumeSecondaryClick();
 		navigator.consumeShiftMoveClick();
+		navigator.consumePointerShiftMove();
 	}
 #endif
 
@@ -241,12 +299,12 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 	for (int_t i = 0; i < (int_t)inventorySlots->slots.size(); i++)
 	{
 		Slot *slot = inventorySlots->slots[i];
-		// A tabbed container keeps dormant slot sets mounted; only the active
-		// set may draw or own the hover/controller highlight.
+		// Dormant slot sets of tabbed containers stay mounted; only visible
+		// slots may draw or own hover/controller highlight.
 		if (slot == nullptr || !slot->isVisible())
 			continue;
 		drawSlotInventory(slot);
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PC
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM)
 		const bool selectedByController = slot == controllerSlot;
 		const bool selectedByPointer = controllerSlot == nullptr && getIsMouseOverSlot(slot, mouseX, mouseY);
 		if (selectedByController || selectedByPointer)
@@ -255,13 +313,16 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 #endif
 		{
 			hoveredSlot = slot;
-			renderDisable(RenderCapability::Lighting);
-			renderDisable(RenderCapability::DepthTest);
-			int_t sx = slot->xDisplayPosition;
-			int_t sy = slot->yDisplayPosition;
-			drawGradientRect(sx, sy, sx + 16, sy + 16, 0x80ffffff, 0x80ffffff);
-			renderEnable(RenderCapability::Lighting);
-			renderEnable(RenderCapability::DepthTest);
+			if (!usesCustomSlotHighlight(slot) && usesSlotHoverFill(slot))
+			{
+				renderDisable(RenderCapability::Lighting);
+				renderDisable(RenderCapability::DepthTest);
+				int_t sx = slot->xDisplayPosition;
+				int_t sy = slot->yDisplayPosition;
+				drawGradientRect(sx, sy, sx + 16, sy + 16, 0x80ffffff, 0x80ffffff);
+				renderEnable(RenderCapability::Lighting);
+				renderEnable(RenderCapability::DepthTest);
+			}
 		}
 	}
 
@@ -271,7 +332,7 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 	{
 		int_t carriedX = mouseX - guiX - 8;
 		int_t carriedY = mouseY - guiY - 8;
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PC
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM)
 		if (controllerSlot != nullptr)
 		{
 			carriedX = controllerSlot->xDisplayPosition;
@@ -283,8 +344,16 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 		itemRenderer->renderItemOverlayIntoGUI(fontRenderer, mc->renderEngine, inv->getItemStack(), carriedX, carriedY);
 	}
 
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PC
-	if (controllerSlot != nullptr)
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM)
+	if (navigator.freeCursorActive())
+	{
+		renderDisable(RenderCapability::Lighting);
+		renderDisable(RenderCapability::DepthTest);
+		legacyDrawSelectionCursorCentered(mc, mouseX - guiX, mouseY - guiY, 20, zLevel + 192.0f);
+		renderEnable(RenderCapability::DepthTest);
+		renderEnable(RenderCapability::Lighting);
+	}
+	if (controllerSlot != nullptr && !usesCustomSlotHighlight(controllerSlot))
 	{
 		renderDisable(RenderCapability::Lighting);
 		renderDisable(RenderCapability::DepthTest);
@@ -312,7 +381,7 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 
 			int_t tooltipX = mouseX - guiX + 12;
 			int_t tooltipY = mouseY - guiY - 12;
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PC
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM)
 			if (controllerSlot != nullptr)
 			{
 				tooltipX = controllerSlot->xDisplayPosition + 22;
@@ -327,21 +396,14 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 			if (information.size() > 1)
 				tooltipHeight += 2 + (static_cast<int_t>(information.size()) - 1) * 10;
 
-			const int_t background = static_cast<int_t>(0xf0100010u);
-			drawGradientRect(tooltipX - 3, tooltipY - 4, tooltipX + tooltipWidth + 3, tooltipY - 3, background, background);
-			drawGradientRect(tooltipX - 3, tooltipY + tooltipHeight + 3, tooltipX + tooltipWidth + 3, tooltipY + tooltipHeight + 4, background, background);
-			drawGradientRect(tooltipX - 3, tooltipY - 3, tooltipX + tooltipWidth + 3, tooltipY + tooltipHeight + 3, background, background);
-			drawGradientRect(tooltipX - 4, tooltipY - 3, tooltipX - 3, tooltipY + tooltipHeight + 3, background, background);
-			drawGradientRect(tooltipX + tooltipWidth + 3, tooltipY - 3, tooltipX + tooltipWidth + 4, tooltipY + tooltipHeight + 3, background, background);
-
-			const int_t borderTop = 0x505000ff;
-			const int_t borderBottom = (borderTop & 0x00fefefe) >> 1 | (borderTop & static_cast<int_t>(0xff000000u));
-			drawGradientRect(tooltipX - 3, tooltipY - 2, tooltipX - 2, tooltipY + tooltipHeight + 2, borderTop, borderBottom);
-			drawGradientRect(tooltipX + tooltipWidth + 2, tooltipY - 2, tooltipX + tooltipWidth + 3, tooltipY + tooltipHeight + 2, borderTop, borderBottom);
-			drawGradientRect(tooltipX - 3, tooltipY - 3, tooltipX + tooltipWidth + 3, tooltipY - 2, borderTop, borderTop);
-			drawGradientRect(tooltipX - 3, tooltipY + tooltipHeight + 2, tooltipX + tooltipWidth + 3, tooltipY + tooltipHeight + 3, borderBottom, borderBottom);
+			renderPushMatrix();
+			renderTranslate(static_cast<float_t>(tooltipX), static_cast<float_t>(tooltipY), 0.0f);
+			renderScale(kTooltipScale, kTooltipScale, 1.0f);
+			const auto box = [this](int a, int b, int c, int d, int color) { drawRect(a, b, c, d, color); };
+			drawLegacyTooltipBox(box, -4, -5, tooltipWidth + 4, tooltipHeight + 5);
 
 			const char *hex = "0123456789abcdef";
+			int_t lineY = 0;
 			for (std::size_t i = 0; i < information.size(); ++i)
 			{
 				std::string line = information[i];
@@ -355,16 +417,85 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 					line = std::string(u8"§7") + line;
 				}
 
-				fontRenderer->drawStringWithShadow(line, tooltipX, tooltipY, -1);
-				if (i == 0)
-					tooltipY += 2;
-				tooltipY += 10;
+				fontRenderer->drawString(line, 0, lineY, -1);
+				lineY += (i == 0) ? 12 : 10;
 			}
+			renderPopMatrix();
 		}
 	}
 
 	renderPopMatrix();
+	if (scaledUi)
+	{
+		renderPopMatrix();
+		width = realWidth;
+		height = realHeight;
+		mouseX = realMouseX;
+		mouseY = realMouseY;
+	}
 	GuiScreen::drawScreen(mouseX, mouseY, partialTick);
+#if !defined(CTR_PLATFORM)
+	// LCE slot hints: a single item offers Take / Exit / Quick Move; a stack of
+	// several adds Take All and Take Half. Anything else just offers Exit.
+	if (mc != nullptr && mc->gameSettings != nullptr && mc->gameSettings->legacyUI)
+	{
+		// A and B are the same on every Wii controller; the second click and quick
+		// move sit on different buttons per controller, so ask which one is in use.
+#if PLATFORM_PS2
+		static const std::string kA = "Cross", kB = "Circle";
+		std::string kX = "Square", kY = "Triangle";
+#else
+		static const std::string kA = "A", kB = "B";
+		std::string kX = "X", kY = "Y";
+#if defined(WII_PLATFORM)
+		legacyContainerHintButtons(kX, kY);
+#endif
+#endif
+		const bool overItem = inv->getItemStack() == nullptr && hoveredSlot != nullptr && hoveredSlot->getHasStack();
+		const int_t rowY = legacyHintRowY(height, mc->isSplitScreenActive());
+		ItemStack *carried = inv->getItemStack();
+		std::vector<std::string> customButtons, customActions;
+		if (buildHintRow(carried != nullptr, overItem, kX, kY, customButtons, customActions)
+			&& !customButtons.empty() && customButtons.size() == customActions.size())
+		{
+			drawControlHintRow(mc, width, rowY, customButtons.data(), customActions.data(), static_cast<int_t>(customButtons.size()));
+		}
+		else if (carried != nullptr)
+		{
+			// Carrying a stack: Place All / Exit, plus Place One only when more than one is held.
+			if (carried->stackSize > 1)
+			{
+				const std::string buttons[] = {kA, kB, kX};
+				const std::string actions[] = {uiText("Place All"), uiText("Exit"), uiText("Place One")};
+				drawControlHintRow(mc, width, rowY, buttons, actions, 3);
+			}
+			else
+			{
+				const std::string buttons[] = {kA, kB};
+				const std::string actions[] = {uiText("Place All"), uiText("Exit")};
+				drawControlHintRow(mc, width, rowY, buttons, actions, 2);
+			}
+		}
+		else if (overItem && hoveredSlot->getStack()->stackSize > 1)
+		{
+			const std::string buttons[] = {kA, kB, kX, kY};
+			const std::string actions[] = {uiText("Take All"), uiText("Exit"), uiText("Take Half"), uiText("Quick Move")};
+			drawControlHintRow(mc, width, rowY, buttons, actions, 4);
+		}
+		else if (overItem)
+		{
+			const std::string buttons[] = {kA, kB, kY};
+			const std::string actions[] = {uiText("Take"), uiText("Exit"), uiText("Quick Move")};
+			drawControlHintRow(mc, width, rowY, buttons, actions, 3);
+		}
+		else
+		{
+			const std::string buttons[] = {kB};
+			const std::string actions[] = {uiText("Exit")};
+			drawControlHintRow(mc, width, rowY, buttons, actions, 1);
+		}
+	}
+#endif
 	ModManager::getInstance().onDrawContainer(this, mouseX, mouseY);
 	renderEnable(RenderCapability::Lighting);
 	renderEnable(RenderCapability::DepthTest);
@@ -375,6 +506,11 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 
 void GuiContainer::drawGuiContainerForegroundLayer()
 {
+}
+
+bool GuiContainer::isSlotNavigable(const Slot *slot) const
+{
+	return slot != nullptr && slot->isVisible();
 }
 
 void GuiContainer::drawItemStack(ItemStack *stack, int_t x, int_t y)
@@ -402,20 +538,19 @@ void GuiContainer::drawSlotInventory(Slot *slot)
 			return;
 		}
 	}
-	const float_t itemScale = stack != nullptr ? getSlotItemScale(slot) : 1.0f;
-	if (itemScale > 0.0f && itemScale != 1.0f)
+	const float_t itemScale = getSlotItemScale(slot);
+	if (itemScale != 1.0f && stack != nullptr)
 	{
 		renderPushMatrix();
-		renderTranslate((float_t)(x + 8), (float_t)(y + 8), 0.0f);
+		renderTranslate(static_cast<float_t>(x + 8), static_cast<float_t>(y + 8), 0.0f);
 		renderScale(itemScale, itemScale, 1.0f);
-		renderTranslate((float_t)(-(x + 8)), (float_t)(-(y + 8)), 0.0f);
-		itemRenderer->renderItemIntoGUI(fontRenderer, mc->renderEngine, stack, x, y);
+		renderTranslate(-8.0f, -8.0f, 0.0f);
+		itemRenderer->renderItemIntoGUI(fontRenderer, mc->renderEngine, stack, 0, 0);
+		itemRenderer->renderItemOverlayIntoGUI(fontRenderer, mc->renderEngine, stack, 0, 0);
 		renderPopMatrix();
+		return;
 	}
-	else
-	{
-		itemRenderer->renderItemIntoGUI(fontRenderer, mc->renderEngine, stack, x, y);
-	}
+	itemRenderer->renderItemIntoGUI(fontRenderer, mc->renderEngine, stack, x, y);
 	itemRenderer->renderItemOverlayIntoGUI(fontRenderer, mc->renderEngine, stack, x, y);
 }
 
@@ -509,7 +644,12 @@ void GuiContainer::mouseClicked(int_t x, int_t y, int_t button)
 void GuiContainer::handleMouseClick(Slot *slot, int_t slotId, int_t button, bool shift)
 {
 	if (slot != nullptr)
+	{
 		slotId = slot->slotNumber;
+		// Selecting, splitting and quick-moving a stack all click here.
+		if (mc != nullptr && mc->sndManager != nullptr)
+			mc->sndManager->playSoundFX("random.action", 1.0f, 1.0f);
+	}
 	EntityPlayer *p = getContainerPlayer();
 	delete mc->playerController->windowClick(inventorySlots->windowId, slotId, button, shift, p ? p : mc->thePlayer);
 }
@@ -545,7 +685,7 @@ void GuiContainer::keyTyped(char_t c, int_t key)
 
 void GuiContainer::onGuiClosed()
 {
-#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PC
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM)
 	// Before the thePlayer guard below: the navigator has to be released even on
 	// the paths that return early here.
 	ContainerSlotNavigator::instance(getOwnerPlayerIndex()).notifyClosed(this);

@@ -28,6 +28,10 @@ void ps2_lighting_lightfv(int lightIndex, unsigned int parameter, const float* p
 void ps2_lighting_light_model_ambient(const float* values);
 void ps2_lighting_set_lightmap_enabled(bool enabled);
 void ps2_lighting_set_legacy_world_pass(bool enabled);
+bool ps2_lighting_legacy_world_pass_enabled();
+void ps2_lighting_grade_material_rgb(unsigned char& red,
+                                     unsigned char& green,
+                                     unsigned char& blue);
 void ps2_lighting_set_lightmap_coord(float u, float v);
 void ps2_lighting_set_lightmap_colors(const std::uint32_t* colors, int count);
 const std::uint32_t* ps2_lighting_get_lightmap_colors();

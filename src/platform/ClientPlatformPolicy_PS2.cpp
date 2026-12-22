@@ -2,6 +2,7 @@
 
 #include "net/minecraft/src/GameSettings.h"
 #include "net/minecraft/src/RenderEngine.h"
+#include "net/minecraft/src/legacy/LegacyUiTexture.h"
 #include "platform/Log.h"
 #include "ps2/storage/save/Ps2SaveStorage.h"
 
@@ -73,12 +74,48 @@ void releaseWorldEntryAssets(RenderEngine* renderEngine)
             "/title/bg/panorama" + std::to_string(face) + ".png");
     renderEngine->releaseTexture("/legacy/panorama.png");
     renderEngine->releaseTexture("/legacy/panorama-night.png");
+    renderEngine->releaseTexture("/legacy/title.png");
+    renderEngine->releaseTexture("/legacy/title_ps2.png");
+    renderEngine->releaseTexture("/legacy/logo1.png");
+    renderEngine->releaseTexture("/legacy/logo2.png");
     renderEngine->releaseTexture("/title/mclogo.png");
+    renderEngine->releaseTexture("/title/mojang.png");
+    renderEngine->releaseTexture("/title/black.png");
 
     // readTextureImageData() keeps at most one decoded helper image on PS2 for
     // short back-to-back reuse. No decoded helper is needed while constructing
     // a world, so return that last buffer to the heap as well.
     renderEngine->clearDecodedTextureCache();
+}
+
+void releaseWorldExitAssets(RenderEngine* renderEngine)
+{
+    if (renderEngine == nullptr)
+        return;
+
+    // The PS2 only has 4 MB of GS VRAM, roughly half of it left after the
+    // framebuffers. World textures (mobs, armor, item atlases, particles) and
+    // the Legacy GUI panels are reloaded lazily by getTexture(), so returning
+    // them on world exit gives the title screen enough room for its panorama
+    // and title art instead of leaving the menu on the bare gradient fallback.
+    LegacyUiTexture::releaseWithPrefix(renderEngine, "/legacy/");
+    static const char* const kPrefixes[] = {
+        "/mob/", "/armor/", "/item/", "/environment/", "/art/", "/misc/",
+        "/skins/", "/legacy/"
+    };
+    for (const char* prefix : kPrefixes)
+        renderEngine->releaseTexturesWithPrefix(prefix);
+
+    // Large vanilla container panels are only needed while a container screen
+    // is open; dropping them too keeps the pool clear for later sessions.
+    static const char* const kScreens[] = {
+        "/gui/allitems.png", "/gui/container.png", "/gui/crafting.png",
+        "/gui/inventory.png", "/gui/furnace.png", "/gui/enchant.png",
+        "/gui/alchemy.png", "/gui/trap.png", "/gui/particles.png",
+        "/gui/slot.png"
+    };
+    for (const char* path : kScreens)
+        renderEngine->releaseTexture(path);
 }
 
 int panoramaSampleGrid()

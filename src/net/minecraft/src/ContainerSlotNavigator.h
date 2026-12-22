@@ -36,7 +36,14 @@ public:
     void tickWithInput(const PlatformTextInputSnapshot &pad);
 
     Slot *selectedSlot() const { return selected; }
-    bool controllerSelectionActive() const { return controllerActive && selected != nullptr; }
+    bool controllerSelectionActive() const { return controllerActive && selected != nullptr && !freeCursor; }
+    // The stick is carrying the cursor between slots (Legacy Console style).
+    // The screen then treats cursorX/Y (GUI units) as the mouse position.
+    bool freeCursorActive() const { return freeCursor; }
+    int_t cursorX() const { return static_cast<int_t>(freeX); }
+    int_t cursorY() const { return static_cast<int_t>(freeY); }
+    // A/quick-move pressed while the cursor is free; the screen reads the slot
+    // under it.
     void notePointerActivity();
     // Slot under the platform pointer this frame (null when none or when the
     // pointer is not an active input). Seeds the D-pad selection.
@@ -48,6 +55,7 @@ public:
     // (PS2 Triangle, Wii Z/2, 3DS R) and consumed like the primary/secondary
     // clicks. Inactive on platforms whose menu maps carry no shift button.
     bool consumeShiftMoveClick();
+    bool consumePointerShiftMove();   // quick-move pressed while the pointer owns the cursor
 
 private:
     ContainerSlotNavigator() = default;
@@ -56,6 +64,9 @@ private:
     void clearControllerSelection();
     void moveMenuCursorToSelection();
     Slot *pickSlot(int_t originX, int_t originY, int_t dirX, int_t dirY) const;
+    Slot *slotNear(float x, float y, float reach) const;
+    void updateStick();
+    void stepSelection(int_t dirX, int_t dirY);
 
     GuiContainer *screen = nullptr;
     Layout layout;
@@ -66,8 +77,19 @@ private:
     bool pendingPrimary = false;
     bool pendingSecondary = false;
     bool pendingShiftMove = false;
+    bool pendingPointerShift = false;
     int nextRepeatMs = 0;
     int m_padPort = 0;
+
+    bool freeCursor = false;
+    bool stickHeld = false;
+    float freeX = 0.0f;
+    float freeY = 0.0f;
+    Slot *stickStartSlot = nullptr;
+    int stickStartMs = 0;
+    int stickLastMs = 0;
+    int_t flickX = 0;
+    int_t flickY = 0;
 };
 
 #endif // PS2_PLATFORM || WII_PLATFORM || CTR_PLATFORM

@@ -2,6 +2,9 @@
 
 #include "GuiScreen.h"
 
+#include <string>
+#include <vector>
+
 class Container;
 class Slot;
 class RenderItem;
@@ -54,6 +57,24 @@ public:
 	// A container can keep controller navigation inside a specialized slot grid.
 	// Returning nullptr uses the normal geometric navigation.
 	virtual Slot *getControllerNavigationTarget(Slot *selected, int_t dirX, int_t dirY);
+	// False for slots a screen keeps in its container but never shows (the
+	// legacy inventory hides the 2x2 crafting slots), so D-pad navigation and
+	// the initial selection skip them.
+	virtual bool isSlotNavigable(const Slot *slot) const;
+	// Screens that lay out in finer units than the GUI scale (the villager trading
+	// screen draws at physical-pixel size) return < 1: everything inside the panel
+	// pass is drawn scaled by this and positioned in 1/scale units. Hint rows and
+	// buttons stay in normal GUI units.
+	virtual float_t containerUiScale() const { return 1.0f; }
+	// True when the screen draws its own cursor/highlight for this slot, so the
+	// white hover wash and the slot cursor are skipped.
+	virtual bool usesCustomSlotHighlight(const Slot *) const { return false; }
+	// False skips only the white hover wash; the controller slot cursor still draws.
+	virtual bool usesSlotHoverFill(const Slot *) const { return true; }
+	// A screen can supply its own button hint row. Return true after filling
+	// buttons/actions (parallel lists); false keeps the default row.
+	virtual bool buildHintRow(bool /*carrying*/, bool /*overItem*/, const std::string & /*kX*/, const std::string & /*kY*/,
+	                          std::vector<std::string> & /*buttons*/, std::vector<std::string> & /*actions*/) { return false; }
 	virtual void handleMouseClick(Slot *slot, int_t slotId, int_t button, bool shift);
 
 private:

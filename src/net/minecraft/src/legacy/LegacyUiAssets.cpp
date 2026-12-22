@@ -43,7 +43,10 @@ int_t resolveLegacyTitleTexture(RenderEngine *engine, const char *path)
     if (!g_titleTextureCache.resourceAvailable)
         return -1;
 
-    if (g_titleTextureCache.texture >= 0 && renderTextureIsValid(g_titleTextureCache.texture))
+    // isTextureLoaded(path) also verifies the map entry still belongs to this
+    // path: a release/reload may have recycled the numeric texture name.
+    if (g_titleTextureCache.texture >= 0 && renderTextureIsValid(g_titleTextureCache.texture) &&
+        engine->isTextureLoaded(path))
         return g_titleTextureCache.texture;
 
     const int_t texture = engine->getTexture(path);

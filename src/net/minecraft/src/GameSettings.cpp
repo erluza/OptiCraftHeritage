@@ -135,6 +135,11 @@ void GameSettings::setDefaults()
     keyBindPickBlock = new KeyBinding("key.pickItem", -98);
     keyBindToggleFog = new KeyBinding("key.fog", 33);
     keyBindSneak = new KeyBinding("key.sneak", 42);
+    // Unified Legacy in-game GUI ships enabled (owner call, 2026-12-21).
+    // Set before the platform initialization below, which reads the crafting
+    // binding layout, and before loadOptions() can migrate older files.
+    legacyCrafting = true;
+    legacyCreative = true;
     platformGameSettingsInitialize(*this);
     keyBindings = {
         keyBindAttack, keyBindUseItem, keyBindForward, keyBindLeft, keyBindBack, keyBindRight,
@@ -164,8 +169,6 @@ void GameSettings::setDefaults()
     welcome101Seen = false;
     legacyLook = legacyLookDefaultEnabled();
     autoJump = true;
-    legacyCrafting = false;
-    legacyCreative = false;
     alternativeControllerLayout = false;
     // On by default (owner call, 2026-09-30): the face-button camera is the
     // 3DS's second camera control and the dual-screen HUD assumes it. An
@@ -352,6 +355,13 @@ void GameSettings::applyLegacyCraftingBindings()
     KeyBinding::resetKeyBindingArrayAndHash();
     syncKeyBindingsToPlatform();
     syncControllerBindingsToPlatform();
+}
+
+void GameSettings::setLegacyInGameGui(bool enabled)
+{
+    legacyCrafting = enabled;
+    legacyCreative = enabled;
+    applyLegacyCraftingBindings();
 }
 
 void GameSettings::reloadChunkRenderers()

@@ -116,23 +116,38 @@ void drawControlIcon(Minecraft *mc, ControlIcon icon, int_t x, int_t y)
     Tessellator &t = Tessellator::instance;
     t.startDrawingQuads();
     t.setColorRGBA_F(1.0f, 1.0f, 1.0f, 1.0f);
-    t.addVertexWithUV(x, y + 12, 0, u0, v1);
-    t.addVertexWithUV(x + 12, y + 12, 0, u1, v1);
-    t.addVertexWithUV(x + 12, y, 0, u1, v0);
+    t.addVertexWithUV(x, y + CONTROL_ICON_SIZE, 0, u0, v1);
+    t.addVertexWithUV(x + CONTROL_ICON_SIZE, y + CONTROL_ICON_SIZE, 0, u1, v1);
+    t.addVertexWithUV(x + CONTROL_ICON_SIZE, y, 0, u1, v0);
     t.addVertexWithUV(x, y, 0, u0, v0);
     t.draw();
+}
+
+void beginControlHintScale(float pivotX, float pivotY)
+{
+    renderPushMatrix();
+    renderTranslate(pivotX, pivotY, 0.0f);
+    renderScale(CONTROL_HINT_SCALE, CONTROL_HINT_SCALE, 1.0f);
+    renderTranslate(-pivotX, -pivotY, 0.0f);
+}
+
+void endControlHintScale()
+{
+    renderPopMatrix();
 }
 
 void drawControlHintRow(Minecraft *mc, int_t width, int_t y,
     const std::string *buttons, const std::string *actions, int_t count)
 {
-    if (!mc || !mc->fontRenderer || count < 1 || count > 4) return;
+    if (!mc || !mc->fontRenderer || count < 1 || count > 8) return;
     FontRenderer *font = mc->fontRenderer;
-    ControlIcon icons[4], secondIcons[4];
-    int_t iconWidths[4] = {};
-    int_t widths[4], total = 0;
-    std::string texts[4];
-    const int_t cellLimit = std::max<int_t>(1, (width - 16 - (count - 1) * 6) / count);
+    ControlIcon icons[8], secondIcons[8];
+    int_t iconWidths[8] = {};
+    int_t widths[8], total = 0;
+    std::string texts[8];
+    const int_t margin = CONTROL_ICON_LEFT_ALIGN >= 0 ? CONTROL_ICON_LEFT_ALIGN : 8;
+    const int_t cellLimit = std::max<int_t>(1,
+        (width - margin - 8 - (count - 1) * 6) / count);
     for (int_t i = 0; i < count; ++i)
     {
         icons[i] = controlIconTexture(mc, buttons[i]);
@@ -147,18 +162,25 @@ void drawControlHintRow(Minecraft *mc, int_t width, int_t y,
                 secondIcons[i] = second;
             }
         }
-        iconWidths[i] = icons[i].texture >= 0 ? (secondIcons[i].texture >= 0 ? 30 : 15) : 0;
+        iconWidths[i] = icons[i].texture >= 0
+            ? (secondIcons[i].texture >= 0 ? CONTROL_ICON_ADVANCE * 2 : CONTROL_ICON_ADVANCE) : 0;
         texts[i] = font->trimStringToWidth(icons[i].texture >= 0 ? actions[i] :
             "[" + buttons[i] + "] " + actions[i], std::max<int_t>(1, cellLimit - iconWidths[i]));
         widths[i] = font->getStringWidth(texts[i]) + iconWidths[i];
         total += widths[i];
     }
-    int_t x = std::max<int_t>(8, (width - total - (count - 1) * 6) / 2);
+    int_t x = std::max<int_t>(margin, (width - total - (count - 1) * 6) / 2);
+    if (CONTROL_ICON_LEFT_ALIGN >= 0) x = CONTROL_ICON_LEFT_ALIGN;
+    // Shrink the whole row about its anchor (left edge, or centre) and the
+    // text's vertical middle so it stays put on screen.
+    beginControlHintScale(CONTROL_ICON_LEFT_ALIGN >= 0 ? static_cast<float>(x) : static_cast<float>(width) * 0.5f,
+        static_cast<float>(y) + 4.0f);
     for (int_t i = 0; i < count; ++i)
     {
-        if (icons[i].texture >= 0) drawControlIcon(mc, icons[i], x, y - 2);
-        if (secondIcons[i].texture >= 0) drawControlIcon(mc, secondIcons[i], x + 15, y - 2);
+        if (icons[i].texture >= 0) drawControlIcon(mc, icons[i], x, y - CONTROL_ICON_Y_OFFSET);
+        if (secondIcons[i].texture >= 0) drawControlIcon(mc, secondIcons[i], x + CONTROL_ICON_ADVANCE, y - CONTROL_ICON_Y_OFFSET);
         font->drawStringWithShadow(texts[i], x + iconWidths[i], y, 0xf0f0f0);
         x += widths[i] + 6;
     }
+    endControlHintScale();
 }

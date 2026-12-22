@@ -16,6 +16,7 @@ namespace ClientPlatformPolicy
     void applyGameSettingsDefaults(GameSettings* settings);
     void preloadStartupTextures(RenderEngine* renderEngine);
     void releaseWorldEntryAssets(RenderEngine* renderEngine);
+    void releaseWorldExitAssets(RenderEngine* renderEngine);
     // Called once from Minecraft::shutdownMinecraftApplet() before any
     // teardown touches GPU-owned memory. Only the 3DS needs it: the game
     // exits through exit(0) there (PLATFORM_EXIT_PROCESS_ON_SHUTDOWN), so

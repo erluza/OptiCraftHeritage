@@ -105,10 +105,13 @@ void restoreVram(u32 pointer)
         graphics->CurrentPointer = pointer;
 }
 
-bool loadTextureAsset(const char* assetName,
-                      Texture& texture,
-                      TextureFilter filter,
-                      TextureAlphaMode alphaMode)
+bool loadTextureAssetImpl(const char* assetName,
+                          Texture& texture,
+                          TextureFilter filter,
+                          TextureAlphaMode alphaMode,
+                          unsigned char** outRgba,
+                          int* outWidth,
+                          int* outHeight)
 {
     destroyTexture(texture);
 
@@ -126,11 +129,19 @@ bool loadTextureAsset(const char* assetName,
     if (!decoded.data)
         return false;
 
+    if (outWidth) *outWidth = decoded.w;
+    if (outHeight) *outHeight = decoded.h;
+    if (outRgba)
+    {
+        *outRgba = decoded.data;
+    }
+
     BootTextureImplementation* impl = new BootTextureImplementation();
     const int pixelCount = decoded.w * decoded.h;
     impl->cpuPixels = static_cast<u16*>(memalign(64, static_cast<size_t>(pixelCount) * sizeof(u16)));
     if (!impl->cpuPixels)
     {
+        if (outRgba) *outRgba = nullptr;
         delete[] decoded.data;
         delete impl;
         return false;
@@ -138,7 +149,8 @@ bool loadTextureAsset(const char* assetName,
 
     for (int i = 0; i < pixelCount; ++i)
         impl->cpuPixels[i] = rgbaToCt16(decoded.data + i * 4, alphaMode);
-    delete[] decoded.data;
+    if (!outRgba)
+        delete[] decoded.data;
 
     impl->texture.Width = static_cast<u32>(decoded.w);
     impl->texture.Height = static_cast<u32>(decoded.h);
@@ -155,6 +167,11 @@ bool loadTextureAsset(const char* assetName,
     impl->texture.Vram = gsKit_vram_alloc(graphics, vramSize, GSKIT_ALLOC_USERBUFFER);
     if (impl->texture.Vram == GSKIT_ALLOC_ERROR || !heapCanUpload(impl->texture))
     {
+        if (outRgba)
+        {
+            *outRgba = nullptr;
+            delete[] decoded.data;
+        }
         std::free(impl->cpuPixels);
         delete impl;
         return false;
@@ -168,6 +185,14 @@ bool loadTextureAsset(const char* assetName,
     texture.width = decoded.w;
     texture.height = decoded.h;
     return true;
+}
+
+bool loadTextureAsset(const char* assetName,
+                      Texture& texture,
+                      TextureFilter filter,
+                      TextureAlphaMode alphaMode)
+{
+    return loadTextureAssetImpl(assetName, texture, filter, alphaMode, nullptr, nullptr, nullptr);
 }
 
 void destroyTexture(Texture& texture)
@@ -194,10 +219,16 @@ bool loadFontAsset(const char* assetName, Font& font)
 {
     destroyFont(font);
 
-    if (!loadTextureAsset(assetName,
-                          font.texture,
-                          TextureFilter::Nearest,
-                          TextureAlphaMode::SourceAlphaBlackTransparent))
+    unsigned char* pixels = nullptr;
+    int imageWidth = 0;
+    int imageHeight = 0;
+    if (!loadTextureAssetImpl(assetName,
+                              font.texture,
+                              TextureFilter::Nearest,
+                              TextureAlphaMode::SourceAlphaBlackTransparent,
+                              &pixels,
+                              &imageWidth,
+                              &imageHeight))
     {
         return false;
     }
@@ -205,10 +236,43 @@ bool loadFontAsset(const char* assetName, Font& font)
     font.cell = font.texture.width / 16;
     if (font.cell <= 0)
     {
+        delete[] pixels;
         destroyFont(font);
         return false;
     }
 
+    const int charW = imageWidth / 16;
+    const int charH = imageHeight / 16;
+    const float scaleX = static_cast<float>(imageWidth) / 128.0f;
+    for (int k = 0; k < 256; ++k)
+    {
+        if (pixels == nullptr || charW <= 0 || charH <= 0)
+        {
+            font.advance[k] = (k == 32) ? 4.0f : static_cast<float>(font.cell);
+            continue;
+        }
+        const int cx = k % 16;
+        const int cy = k / 16;
+        int px = charW - 1;
+        for (; px >= 0; --px)
+        {
+            const int x = cx * charW + px;
+            bool emptyColumn = true;
+            for (int py = 0; py < charH && emptyColumn; ++py)
+            {
+                const int sample = (cy * charH + py) * imageWidth + x;
+                const unsigned char alpha = pixels[sample * 4 + 3];
+                if (alpha > 16)
+                    emptyColumn = false;
+            }
+            if (!emptyColumn)
+                break;
+        }
+        if (k == 32)
+            px = static_cast<int>(1.5f * scaleX);
+        font.advance[k] = (static_cast<float>(px) + 1.0f) / scaleX + 1.0f;
+    }
+    delete[] pixels;
     return true;
 }
 
@@ -216,6 +280,8 @@ void destroyFont(Font& font)
 {
     destroyTexture(font.texture);
     font.cell = 0;
+    for (int i = 0; i < 256; ++i)
+        font.advance[i] = 0.0f;
 }
 
 bool fontValid(const Font& font)
@@ -228,7 +294,15 @@ float textWidth(const Font& font, const char* text, float scale)
     if (!fontValid(font) || !text)
         return 0.0f;
 
-    return static_cast<float>(std::strlen(text)) * static_cast<float>(font.cell) * scale;
+    float width = 0.0f;
+    for (const unsigned char* cursor = reinterpret_cast<const unsigned char*>(text); *cursor; ++cursor)
+    {
+        const float advance = font.advance[*cursor] > 0.0f
+            ? font.advance[*cursor]
+            : static_cast<float>(font.cell);
+        width += advance * scale;
+    }
+    return width;
 }
 
 void clear(Color color)
@@ -289,7 +363,10 @@ void drawText(const Font& font,
                         z,
                         color);
         }
-        x += cellSize;
+        const float advance = font.advance[code] > 0.0f
+            ? font.advance[code]
+            : static_cast<float>(font.cell);
+        x += advance * scale;
     }
 }
 

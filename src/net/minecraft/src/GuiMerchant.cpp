@@ -8,6 +8,7 @@
 #include "MerchantOffer.h"
 #include "Minecraft.h"
 #include "NewFeatures.h"
+#include "legacy/LegacyUiTexture.h"
 #include "OpenGlHelper.h"
 #include "RenderEngine.h"
 #include "RenderHelper.h"
@@ -62,6 +63,13 @@ GuiMerchant::GuiMerchant(InventoryPlayer *inventory, EntityVillager *villager, E
 	xSize = kGuiWidth;
 	ySize = kGuiHeight;
 	field_948_f = false;
+}
+
+void GuiMerchant::initGui()
+{
+	if (mc != nullptr && mc->renderEngine != nullptr)
+		legacyReleaseScreenHeadroom(mc->renderEngine);
+	GuiContainer::initGui();
 }
 
 void GuiMerchant::handleMouseInput()

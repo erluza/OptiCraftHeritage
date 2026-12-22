@@ -1,6 +1,8 @@
 #include "LegacyCraftingScreen.h"
+#include "legacy/LegacyTooltip.h"
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <string>
 
@@ -33,8 +35,10 @@
 #include "platform/RenderAPI.h"
 #include "platform/ConsoleInputClock.h"
 #include "LegacyMenuHints.h"
+#include <algorithm>
 #include "LegacySelectionCursor.h"
 #include "LegacyUiTheme.h"
+#include "LegacyUiTexture.h"
 #include "pc/lwjgl/Keyboard.h"
 
 #if PLATFORM_PS2
@@ -44,7 +48,7 @@
 
 RenderItem *LegacyCraftingScreen::itemRenderer = new RenderItem();
 
-namespace
+namespace LegacyCraftingData
 {
 
 struct RecipeIngredient
@@ -75,7 +79,7 @@ struct RecipeVariant
 struct RecipeGroup
 {
     int_t variantCount = 0;
-    RecipeVariant variants[8];
+    RecipeVariant variants[16];
 };
 
 struct RecipeCategory
@@ -84,13 +88,47 @@ struct RecipeCategory
     int_t iconItemId = 0;
     int_t iconDamage = 0;
     int_t groupCount = 0;
-    RecipeGroup groups[32];
+    RecipeGroup groups[16];
     ItemStack *iconStack = nullptr;
 };
 
 static RecipeCategory s_categories[LegacyCraftingScreen::kCategoryCount];
 static RecipeCategory s_categories2x2[LegacyCraftingScreen::kCategoryCount];
 static bool s_recipesInitialized = false;
+
+// Index of each 3x3-table group inside s_categories2x2 (-1 = no 2x2 variant).
+static int_t s_dst2x2[LegacyCraftingScreen::kCategoryCount][32];
+
+// One tab of the Legacy layout: pointers into the category tables (no copies, the
+// recipe tables are large). Groups are regrouped by tab here; the order inside a
+// tab is the order of the source tables for now.
+struct TabView
+{
+    const char *name = nullptr;
+    int_t groupCount = 0;
+    const RecipeGroup *groups[24] = {nullptr};
+};
+static TabView s_tabs2x2[LegacyCraftingScreen::kTabCount];
+static TabView s_tabs3x3[LegacyCraftingScreen::kTabCount];
+
+inline int_t modeTabCount(bool is2x2)
+{
+    return is2x2 ? 6 : 7;
+}
+
+inline int_t modeGroupCount(bool is2x2, int_t tab)
+{
+    if (tab < 0 || tab >= modeTabCount(is2x2))
+        return 0;
+    return (is2x2 ? s_tabs2x2[tab] : s_tabs3x3[tab]).groupCount;
+}
+
+inline const RecipeGroup *modeGroup(bool is2x2, int_t tab, int_t group)
+{
+    if (group < 0 || group >= modeGroupCount(is2x2, tab))
+        return nullptr;
+    return (is2x2 ? s_tabs2x2[tab] : s_tabs3x3[tab]).groups[group];
+}
 
 inline const RecipeCategory *getCategoriesTable(bool is2x2)
 {
@@ -344,7 +382,7 @@ void initStaticRecipes()
     {
         RecipeGroup &g = cat0.groups[3];
         g.variantCount = 6;
-        const char *names[6] = {"Stone Slab", "Sandstone Slab", "Wooden Slab", "Cobblestone Slab", "Brick Slab", "Stone Brick Slab"};
+        const char *names[6] = {"Stone Slab", "Sandstone Slab", "Oak Slab", "Cobblestone Slab", "Brick Slab", "Stone Brick Slab"};
         const int_t mats[6] = {ID_STONE, ID_SANDSTONE, ID_PLANKS, ID_COBBLE, ID_BRICK_BLOCK, ID_STONE_BRICK};
         for (int i = 0; i < 6; ++i)
         {
@@ -357,7 +395,8 @@ void initStaticRecipes()
             v.gridWidth = 3; v.gridHeight = 1;
             v.gridItemIds[0] = mats[i]; v.gridItemIds[1] = mats[i]; v.gridItemIds[2] = mats[i];
             v.ingredientCount = 1;
-            v.ingredients[0] = {mats[i], 3, -1};
+            // Oak slabs need oak planks (the wood-type backport gave every wood its own slab).
+            v.ingredients[0] = {mats[i], 3, mats[i] == ID_PLANKS ? 0 : -1};
         }
     }
 
@@ -365,7 +404,7 @@ void initStaticRecipes()
     {
         RecipeGroup &g = cat0.groups[4];
         g.variantCount = 4;
-        const char *names[4] = {"Wooden Stairs", "Cobblestone Stairs", "Brick Stairs", "Stone Brick Stairs"};
+        const char *names[4] = {"Oak Stairs", "Cobblestone Stairs", "Brick Stairs", "Stone Brick Stairs"};
         const int_t res[4] = {ID_STAIR_WOOD, ID_STAIR_COBBLE, ID_STAIR_BRICK, ID_STAIR_SBRICK};
         const int_t mats[4] = {ID_PLANKS, ID_COBBLE, ID_BRICK_BLOCK, ID_STONE_BRICK};
         for (int i = 0; i < 4; ++i)
@@ -380,7 +419,7 @@ void initStaticRecipes()
             v.gridItemIds[3] = mats[i]; v.gridItemIds[4] = mats[i];
             v.gridItemIds[6] = mats[i]; v.gridItemIds[7] = mats[i]; v.gridItemIds[8] = mats[i];
             v.ingredientCount = 1;
-            v.ingredients[0] = {mats[i], 6, -1};
+            v.ingredients[0] = {mats[i], 6, mats[i] == ID_PLANKS ? 0 : -1};
         }
     }
 
@@ -559,7 +598,6 @@ void initStaticRecipes()
             v.ingredients[0] = {ID_CLAY_BALL, 4, -1};
         }
     }
-
 
     // ==========================================
     // TAB 1: Decoration
@@ -868,16 +906,14 @@ void initStaticRecipes()
         // Wooden Door
         {
             RecipeVariant &v = g.variants[0];
-            v.name = "Wooden Door";
+            v.name = "Oak Door";
             v.resultId = ID_WOOD_DOOR;
-            v.resultCount = 1;
+            v.resultCount = 3;
             v.requiresWorkbench = true;
             v.gridWidth = 2; v.gridHeight = 3;
-            v.gridItemIds[0] = ID_PLANKS; v.gridItemIds[1] = ID_PLANKS;
-            v.gridItemIds[3] = ID_PLANKS; v.gridItemIds[4] = ID_PLANKS;
-            v.gridItemIds[6] = ID_PLANKS; v.gridItemIds[7] = ID_PLANKS;
+            for (int i = 0; i < 6; ++i) { v.gridItemIds[i] = ID_PLANKS; v.gridItemDamage[i] = 0; }
             v.ingredientCount = 1;
-            v.ingredients[0] = {ID_PLANKS, 6, -1};
+            v.ingredients[0] = {ID_PLANKS, 6, 0};
         }
         // Iron Door
         {
@@ -887,9 +923,7 @@ void initStaticRecipes()
             v.resultCount = 1;
             v.requiresWorkbench = true;
             v.gridWidth = 2; v.gridHeight = 3;
-            v.gridItemIds[0] = ID_IRON_INGOT; v.gridItemIds[1] = ID_IRON_INGOT;
-            v.gridItemIds[3] = ID_IRON_INGOT; v.gridItemIds[4] = ID_IRON_INGOT;
-            v.gridItemIds[6] = ID_IRON_INGOT; v.gridItemIds[7] = ID_IRON_INGOT;
+            for (int i = 0; i < 6; ++i) v.gridItemIds[i] = ID_IRON_INGOT;
             v.ingredientCount = 1;
             v.ingredients[0] = {ID_IRON_INGOT, 6, -1};
         }
@@ -1471,6 +1505,227 @@ void initStaticRecipes()
         v.ingredients[0] = {ID_STRING, 4, -1};
     }
 
+
+    // ======================================================================
+    // Menu additions: merged mineral column, the crafting-table column with the
+    // furnace / enchanting table / brewing stand, and the recipes that had no
+    // entry yet (dyes, brewing ingredients, food extras, lights, ...).
+    // ======================================================================
+    {
+        const int_t ID_DYE         = iId(Item::dyePowder, 351);
+        const int_t ID_BONE        = iId(Item::bone, 352);
+        const int_t ID_BLAZE_ROD   = iId(Item::blazeRod, 369);
+        const int_t ID_BLAZE_POWDER= iId(Item::blazePowder, 377);
+        const int_t ID_MAGMA_CREAM = iId(Item::magmaCream, 378);
+        const int_t ID_BREW_STAND  = iId(Item::brewingStand, 379);
+        const int_t ID_CAULDRON    = iId(Item::cauldron, 380);
+        const int_t ID_EYE_OF_ENDER= iId(Item::eyeOfEnder, 381);
+        const int_t ID_GLIST_MELON = iId(Item::speckledMelon, 382);
+        const int_t ID_FIRE_CHARGE = iId(Item::fireballCharge, 385);
+        const int_t ID_GLASS_BOTTLE= iId(Item::glassBottle, 374);
+        const int_t ID_SPIDER_EYE  = iId(Item::spiderEye, 375);
+        const int_t ID_FERM_EYE    = iId(Item::fermentedSpiderEye, 376);
+        const int_t ID_ENDER_PEARL = iId(Item::enderPearl, 368);
+        const int_t ID_MELON_SLICE = iId(Item::melon, 360);
+        const int_t ID_PUMPKIN_SEED= iId(Item::pumpkinSeeds, 361);
+        const int_t ID_MELON_SEED  = iId(Item::melonSeeds, 362);
+        const int_t ID_COOKIE      = iId(Item::cookie, 357);
+        const int_t ID_PUMPKIN_PIE = iId(Item::itemsList[400], 400);
+        const int_t ID_RABBIT_HIDE = iId(Item::itemsList[415], 415);
+        const int_t ID_PUMPKIN     = bId(Block::pumpkin, 86);
+        const int_t ID_PUMPKIN_LAMP= bId(Block::pumpkinLantern, 91);
+        const int_t ID_ENCHANT_TBL = bId(Block::enchantmentTable, 116);
+        const int_t ID_OBSIDIAN_B  = bId(Block::obsidian, 49);
+        const int_t ID_REDSTONE_LAMP = bId(Block::redstoneLampIdle, 123);
+        const int_t ID_STAIR_NETHER= bId(Block::stairsNetherBrick, 114);
+        const int_t ID_BROWN_MUSH  = bId(Block::mushroomBrown, 39);
+        const int_t ID_FLOWER_RED  = bId(Block::plantRed, 38);
+        const int_t ID_FLOWER_YELLOW = bId(Block::plantYellow, 37);
+
+        // One recipe cell: item id (0 = empty) and damage (-1 = any).
+        struct Cell { int_t id; int_t dmg; };
+        // Adds a variant to `g`. Cells are laid out row by row (stride = w); the
+        // ingredient list is counted from the cells so the grid and the
+        // requirement can never disagree.
+        auto add = [&](RecipeGroup &g, const char *name, int_t resId, int_t resCount, int_t resDmg,
+                       int_t w, int_t h, std::initializer_list<Cell> cells)
+        {
+            RecipeVariant &v = g.variants[g.variantCount++];
+            v.name = name;
+            v.resultId = resId;
+            v.resultCount = resCount;
+            v.resultDamage = resDmg;
+            v.requiresWorkbench = w > 2 || h > 2;
+            v.gridWidth = w;
+            v.gridHeight = h;
+            int_t i = 0;
+            v.ingredientCount = 0;
+            for (const Cell &c : cells)
+            {
+                if (i >= 9) break;
+                v.gridItemIds[i] = c.id;
+                v.gridItemDamage[i] = c.id > 0 ? c.dmg : 0;
+                ++i;
+                if (c.id <= 0) continue;
+                bool found = false;
+                for (int_t k = 0; k < v.ingredientCount; ++k)
+                {
+                    if (v.ingredients[k].itemId == c.id && v.ingredients[k].itemDamage == c.dmg)
+                    {
+                        ++v.ingredients[k].count;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found && v.ingredientCount < 6)
+                    v.ingredients[v.ingredientCount++] = {c.id, 1, c.dmg};
+            }
+        };
+        const Cell E = {0, 0};
+
+        // ---- Mineral column: iron, gold, diamond, emerald, redstone and coal blocks plus
+        // ingot unpacking, glowstone and clay, all in Structures group 7.
+        {
+            RecipeGroup &minerals = cat0.groups[7];
+            RecipeGroup &extra = cat0.groups[8];
+            RecipeVariant ordered[14];
+            const int_t order[14][2] = {{7,0},{7,1},{7,2},{7,3},{7,4},{7,5},   // iron, gold, diamond
+                                        {8,4},{8,5},{8,2},{8,3},{8,0},{8,1},   // emerald, redstone, coal
+                                        {7,6},{7,7}};                          // glowstone, clay
+            for (int_t i = 0; i < 14; ++i)
+                ordered[i] = order[i][0] == 7 ? minerals.variants[order[i][1]] : extra.variants[order[i][1]];
+            for (int_t i = 0; i < 14; ++i)
+                minerals.variants[i] = ordered[i];
+            minerals.variantCount = 14;
+            extra.variantCount = 0; // empty, no longer shown
+        }
+
+        // ---- Crafting table column: + furnace, enchanting table, brewing stand.
+        {
+            RecipeGroup &table = cat1.groups[0];
+            RecipeGroup &furnace = cat1.groups[2];
+            table.variants[table.variantCount++] = furnace.variants[0];
+            furnace.variantCount = 0; // empty, no longer shown
+            add(table, "Enchanting Table", ID_ENCHANT_TBL, 1, 0, 3, 3,
+                {E, {ID_BOOK, -1}, E,
+                 {ID_DIAMOND, -1}, {ID_OBSIDIAN_B, -1}, {ID_DIAMOND, -1},
+                 {ID_OBSIDIAN_B, -1}, {ID_OBSIDIAN_B, -1}, {ID_OBSIDIAN_B, -1}});
+            add(table, "Brewing Stand", ID_BREW_STAND, 1, 0, 3, 2,
+                {E, {ID_BLAZE_ROD, -1}, E,
+                 {ID_COBBLE, -1}, {ID_COBBLE, -1}, {ID_COBBLE, -1}});
+        }
+
+        // ---- Nether brick stairs join the stairs column.
+        add(cat0.groups[4], "Nether Brick Stairs", ID_STAIR_NETHER, 4, 0, 3, 3,
+            {{ID_NETHER_BRICK, -1}, E, E,
+             {ID_NETHER_BRICK, -1}, {ID_NETHER_BRICK, -1}, E,
+             {ID_NETHER_BRICK, -1}, {ID_NETHER_BRICK, -1}, {ID_NETHER_BRICK, -1}});
+
+
+
+
+
+
+
+        // ---- Lights join the torches column.
+        add(cat1.groups[4], "Redstone Lamp", ID_REDSTONE_LAMP, 1, 0, 3, 3,
+            {E, {ID_REDSTONE, -1}, E,
+             {ID_REDSTONE, -1}, {ID_GLOWSTONE, -1}, {ID_REDSTONE, -1},
+             E, {ID_REDSTONE, -1}, E});
+        add(cat1.groups[4], "Pumpkin Lantern", ID_PUMPKIN_LAMP, 1, 0, 1, 2,
+            {{ID_PUMPKIN, -1}, {ID_TORCH, -1}});
+
+        // ---- Dyes (G8): bone meal and every mixed dye.
+        {
+            RecipeGroup &g = cat1.groups[8];
+            g.variantCount = 0;
+            const Cell bone = {ID_DYE, 15}, red = {ID_DYE, 1}, green = {ID_DYE, 2}, lapis = {ID_DYE, 4};
+            const Cell ink = {ID_DYE, 0}, purple = {ID_DYE, 5}, gray = {ID_DYE, 8}, pink = {ID_DYE, 9}, yellow = {ID_DYE, 11};
+            add(g, "Bone Meal",          ID_DYE, 3, 15, 1, 1, {{ID_BONE, -1}});
+            add(g, "Pink Dye",           ID_DYE, 2, 9,  2, 1, {red, bone});
+            add(g, "Orange Dye",         ID_DYE, 2, 14, 2, 1, {red, yellow});
+            add(g, "Lime Dye",           ID_DYE, 2, 10, 2, 1, {green, bone});
+            add(g, "Gray Dye",           ID_DYE, 2, 8,  2, 1, {ink, bone});
+            add(g, "Light Gray Dye",     ID_DYE, 2, 7,  2, 1, {gray, bone});
+            add(g, "Light Gray Dye (Ink)", ID_DYE, 3, 7, 2, 2, {ink, bone, bone, E});
+            add(g, "Light Blue Dye",     ID_DYE, 2, 12, 2, 1, {lapis, bone});
+            add(g, "Cyan Dye",           ID_DYE, 2, 6,  2, 1, {lapis, green});
+            add(g, "Purple Dye",         ID_DYE, 2, 5,  2, 1, {lapis, red});
+            add(g, "Magenta Dye",        ID_DYE, 2, 13, 2, 1, {purple, pink});
+            add(g, "Magenta Dye (3)",    ID_DYE, 3, 13, 2, 2, {lapis, red, pink, E});
+            add(g, "Magenta Dye (4)",    ID_DYE, 4, 13, 2, 2, {lapis, red, red, bone});
+        }
+
+        // ---- Flower dyes (G9).
+        {
+            RecipeGroup &g = cat1.groups[9];
+            g.variantCount = 0;
+            add(g, "Rose Red (Poppy)",            ID_DYE, 2, 1,  1, 1, {{ID_FLOWER_RED, 0}});
+            add(g, "Dandelion Yellow",            ID_DYE, 2, 11, 1, 1, {{ID_FLOWER_YELLOW, -1}});
+            add(g, "Light Blue Dye (Blue Orchid)", ID_DYE, 1, 12, 1, 1, {{ID_FLOWER_RED, 1}});
+            add(g, "Magenta Dye (Allium)",        ID_DYE, 1, 13, 1, 1, {{ID_FLOWER_RED, 2}});
+            add(g, "Light Gray Dye (Azure Bluet)", ID_DYE, 1, 7, 1, 1, {{ID_FLOWER_RED, 3}});
+            add(g, "Rose Red (Red Tulip)",        ID_DYE, 1, 1,  1, 1, {{ID_FLOWER_RED, 4}});
+            add(g, "Orange Dye (Orange Tulip)",   ID_DYE, 1, 14, 1, 1, {{ID_FLOWER_RED, 5}});
+            add(g, "Light Gray Dye (White Tulip)", ID_DYE, 1, 7, 1, 1, {{ID_FLOWER_RED, 6}});
+            add(g, "Pink Dye (Pink Tulip)",       ID_DYE, 1, 9,  1, 1, {{ID_FLOWER_RED, 7}});
+            add(g, "Light Gray Dye (Oxeye Daisy)", ID_DYE, 1, 7, 1, 1, {{ID_FLOWER_RED, 8}});
+        }
+
+        // ---- Brewing and magic ingredients (G10).
+        {
+            RecipeGroup &g = cat1.groups[10];
+            g.variantCount = 0;
+            add(g, "Glass Bottle",         ID_GLASS_BOTTLE, 3, 0, 3, 2, {{ID_GLASS, -1}, E, {ID_GLASS, -1}, E, {ID_GLASS, -1}, E});
+            add(g, "Cauldron",             ID_CAULDRON, 1, 0, 3, 3,
+                {{ID_IRON_INGOT, -1}, E, {ID_IRON_INGOT, -1},
+                 {ID_IRON_INGOT, -1}, E, {ID_IRON_INGOT, -1},
+                 {ID_IRON_INGOT, -1}, {ID_IRON_INGOT, -1}, {ID_IRON_INGOT, -1}});
+            add(g, "Blaze Powder",         ID_BLAZE_POWDER, 2, 0, 1, 1, {{ID_BLAZE_ROD, -1}});
+            add(g, "Magma Cream",          ID_MAGMA_CREAM, 1, 0, 2, 1, {{ID_BLAZE_POWDER, -1}, {ID_SLIMEBALL, -1}});
+            add(g, "Fermented Spider Eye", ID_FERM_EYE, 1, 0, 2, 2, {{ID_SPIDER_EYE, -1}, {ID_BROWN_MUSH, -1}, {ID_SUGAR, -1}, E});
+            add(g, "Glistering Melon",     ID_GLIST_MELON, 1, 0, 2, 1, {{ID_MELON_SLICE, -1}, {ID_GOLD_NUGGET, -1}});
+            add(g, "Fire Charge (Coal)",   ID_FIRE_CHARGE, 3, 0, 2, 2, {{ID_GUNPOWDER, -1}, {ID_BLAZE_POWDER, -1}, {ID_COAL, 0}, E});
+            add(g, "Fire Charge (Charcoal)", ID_FIRE_CHARGE, 3, 0, 2, 2, {{ID_GUNPOWDER, -1}, {ID_BLAZE_POWDER, -1}, {ID_COAL, 1}, E});
+            add(g, "Eye of Ender",         ID_EYE_OF_ENDER, 1, 0, 2, 1, {{ID_ENDER_PEARL, -1}, {ID_BLAZE_POWDER, -1}});
+        }
+
+        // ---- Food extras (G11).
+        {
+            RecipeGroup &g = cat1.groups[11];
+            g.variantCount = 0;
+            add(g, "Cookie",        ID_COOKIE, 8, 0, 3, 1, {{ID_WHEAT, -1}, {ID_DYE, 3}, {ID_WHEAT, -1}});
+            add(g, "Pumpkin Pie",   ID_PUMPKIN_PIE, 1, 0, 2, 2, {{ID_PUMPKIN, -1}, {ID_SUGAR, -1}, {ID_EGG, -1}, E});
+            add(g, "Melon Block",   bId(Block::melon, 103), 1, 0, 3, 3,
+                {{ID_MELON_SLICE, -1}, {ID_MELON_SLICE, -1}, {ID_MELON_SLICE, -1},
+                 {ID_MELON_SLICE, -1}, {ID_MELON_SLICE, -1}, {ID_MELON_SLICE, -1},
+                 {ID_MELON_SLICE, -1}, {ID_MELON_SLICE, -1}, {ID_MELON_SLICE, -1}});
+            add(g, "Melon Seeds",   ID_MELON_SEED, 1, 0, 1, 1, {{ID_MELON_SLICE, -1}});
+            add(g, "Pumpkin Seeds", ID_PUMPKIN_SEED, 4, 0, 1, 1, {{ID_PUMPKIN, -1}});
+        }
+
+        // ---- Leather from rabbit hide (G12).
+        {
+            RecipeGroup &g = cat1.groups[12];
+            g.variantCount = 0;
+            add(g, "Leather", ID_LEATHER, 1, 0, 2, 2,
+                {{ID_RABBIT_HIDE, -1}, {ID_RABBIT_HIDE, -1}, {ID_RABBIT_HIDE, -1}, {ID_RABBIT_HIDE, -1}});
+        }
+        cat1.groupCount = 13;
+
+        // ---- Dyed wool joins the wool column (white wool + a dye; bone meal would only
+        // make white wool again, so it is left out).
+        {
+            RecipeGroup &g = cat4.groups[14];
+            static const char *const woolNames[15] = {
+                "Black Wool", "Red Wool", "Green Wool", "Brown Wool", "Blue Wool", "Purple Wool", "Cyan Wool",
+                "Light Gray Wool", "Gray Wool", "Pink Wool", "Lime Wool", "Yellow Wool", "Light Blue Wool",
+                "Magenta Wool", "Orange Wool"};
+            for (int_t dye = 0; dye < 15; ++dye)
+                add(g, woolNames[dye], ID_WOOL, 1, 15 - dye, 2, 1, {{ID_DYE, dye}, {ID_WOOL, 0}});
+        }
+    }
+
         // Allocate persistent ItemStack objects for zero-allocation rendering
     for (int c = 0; c < LegacyCraftingScreen::kCategoryCount; ++c)
     {
@@ -1509,6 +1764,7 @@ void initStaticRecipes()
         {
             const RecipeGroup &srcGrp = srcCat.groups[g];
             int_t validCount = 0;
+            s_dst2x2[c][g] = -1;
             for (int v = 0; v < srcGrp.variantCount; ++v)
             {
                 const RecipeVariant &var = srcGrp.variants[v];
@@ -1528,6 +1784,7 @@ void initStaticRecipes()
                         dstGrp.variants[dstGrp.variantCount++] = var;
                     }
                 }
+                s_dst2x2[c][g] = dstCat.groupCount;
                 dstCat.groupCount++;
             }
         }
@@ -1542,10 +1799,57 @@ void initStaticRecipes()
         }
     }
 
+    // Tabs of the Legacy layout for the 2x2 inventory screen. Each entry is a group of
+    // the tables above (category, group); groups with no 2x2 variant are skipped.
+    {
+        struct Ref { int_t cat; int_t grp; };
+        static const Ref structures[] = {{0,0},{0,1},{0,2},{0,3},{0,4},{0,5},{0,6},{0,7},{0,9},{1,0},{1,1}};
+        static const Ref tools[]      = {{2,0},{2,1},{2,2},{2,3},{2,4},{2,5},{4,5},{4,6},{4,7},{4,8},{4,9},{4,10},{4,11},{1,10},{1,12}};
+        static const Ref food[]       = {{4,0},{4,1},{4,2},{4,3},{4,4},{1,11}};
+        static const Ref mech[]       = {{3,0},{3,1},{3,2},{3,3},{3,4},{3,5},{3,6},{3,7},{3,8},{3,9}};
+        static const Ref transport[]  = {{3,10},{3,11},{4,13}};
+        static const Ref deco[]       = {{1,3},{1,4},{1,5},{1,6},{1,7},{4,12},{4,14},{1,8},{1,9}};
+        struct TabDef { const char *name; const Ref *refs; int_t count; };
+        const TabDef defs[6] = {
+            {"Structures",         structures, (int_t)(sizeof(structures) / sizeof(Ref))},
+            {"Tools and Weapons",  tools,      (int_t)(sizeof(tools) / sizeof(Ref))},
+            {"Food",               food,       (int_t)(sizeof(food) / sizeof(Ref))},
+            {"Mechanisms",         mech,       (int_t)(sizeof(mech) / sizeof(Ref))},
+            {"Transport",          transport,  (int_t)(sizeof(transport) / sizeof(Ref))},
+            {"Decoration",         deco,       (int_t)(sizeof(deco) / sizeof(Ref))},
+        };
+        static const Ref armor[] = {{2,6},{2,7},{2,8},{2,9}};
+        // Workbench: same tabs with every recipe, plus Armor.
+        for (int t = 0; t < 7; ++t)
+        {
+            const Ref *refs = t == 6 ? armor : defs[t].refs;
+            const int_t count = t == 6 ? (int_t)(sizeof(armor) / sizeof(Ref)) : defs[t].count;
+            TabView &tab3 = s_tabs3x3[t];
+            tab3.name = t == 6 ? "Armor" : defs[t].name;
+            tab3.groupCount = 0;
+            for (int_t i = 0; i < count && tab3.groupCount < 24; ++i)
+                tab3.groups[tab3.groupCount++] = &s_categories[refs[i].cat].groups[refs[i].grp];
+        }
+        for (int t = 0; t < 6; ++t)
+        {
+            TabView &tab = s_tabs2x2[t];
+            tab.name = defs[t].name;
+            tab.groupCount = 0;
+            for (int_t i = 0; i < defs[t].count && tab.groupCount < 24; ++i)
+            {
+                const int_t dst = s_dst2x2[defs[t].refs[i].cat][defs[t].refs[i].grp];
+                if (dst >= 0)
+                    tab.groups[tab.groupCount++] = &s_categories2x2[defs[t].refs[i].cat].groups[dst];
+            }
+        }
+    }
+
     s_recipesInitialized = true;
 }
 
-} // namespace
+} // namespace LegacyCraftingData
+
+using namespace LegacyCraftingData;
 
 LegacyCraftingScreen::LegacyCraftingScreen(InventoryPlayer *playerInventory, World *worldObj,
                                            int_t x, int_t y, int_t z, bool is2x2, EntityPlayer *player)
@@ -1564,7 +1868,7 @@ LegacyCraftingScreen::LegacyCraftingScreen(InventoryPlayer *playerInventory, Wor
     for (int i = 0; i < 9; ++i)
         m_cachedSlotHasIngredient[i] = true;
 
-    for (int i = 0; i < kCategoryCount; ++i)
+    for (int i = 0; i < kTabCount; ++i)
     {
         visibleCategoryIndices[i] = i;
         selectedGroup[i] = 0;
@@ -1573,14 +1877,9 @@ LegacyCraftingScreen::LegacyCraftingScreen(InventoryPlayer *playerInventory, Wor
             selectedVariant[i][j] = 0;
     }
 
-    const RecipeCategory *cats = getCategoriesTable(is2x2);
-    for (int i = 0; i < kCategoryCount; ++i)
-    {
-        if (cats[i].groupCount > 0)
-        {
-            visibleCategoryIndices[visibleCategoryCount++] = i;
-        }
-    }
+    // The Legacy layout always shows every tab (6, or 7 with Armor), even an empty one.
+    for (int i = 0; i < modeTabCount(is2x2); ++i)
+        visibleCategoryIndices[visibleCategoryCount++] = i;
     if (visibleCategoryCount == 0)
     {
         visibleCategoryIndices[0] = 0;
@@ -1608,6 +1907,15 @@ LegacyCraftingScreen::LegacyCraftingScreen(InventoryPlayer *playerInventory, Wor
 
 LegacyCraftingScreen::~LegacyCraftingScreen()
 {
+    if (mc != nullptr && mc->renderEngine != nullptr)
+    {
+        LegacyUiTexture::releaseWithPrefix(mc->renderEngine, "/legacy/crafting/");
+        LegacyUiTexture::releaseWithPrefix(mc->renderEngine, "/legacy/villager/");
+        mc->renderEngine->releaseTexturesWithPrefix("/legacy/crafting/");
+        mc->renderEngine->releaseTexture("/legacy/villager/select.png");
+        mc->renderEngine->releaseTexture("/legacy/villager/missing.png");
+        mc->renderEngine->releaseTexture("/gui/crafting.png");
+    }
     // Outlive check: onGuiClosed normally releases the session container, but
     // a hard world-teardown can skip it.
     if (mpWorkbenchContainer != nullptr)
@@ -1634,6 +1942,13 @@ int LegacyCraftingScreen::getOwnerPlayerIndex() const
 
 void LegacyCraftingScreen::initGui()
 {
+    // GuiScreen::mc is null during construction, so this is the first point
+    // where releasing other panels and transient world textures can actually
+    // free GS VRAM before this screen's large panel is uploaded.
+    if (mc != nullptr && mc->renderEngine != nullptr)
+    {
+        legacyReleaseScreenHeadroom(mc->renderEngine);
+    }
     GuiScreen::initGui();
     xSize = 282;
     ySize = 168;
@@ -1662,14 +1977,8 @@ void LegacyCraftingScreen::initGui()
     }
 
     visibleCategoryCount = 0;
-    const RecipeCategory *cats = getCategoriesTable(is2x2Mode);
-    for (int i = 0; i < kCategoryCount; ++i)
-    {
-        if (cats[i].groupCount > 0)
-        {
-            visibleCategoryIndices[visibleCategoryCount++] = i;
-        }
-    }
+    for (int i = 0; i < modeTabCount(is2x2Mode); ++i)
+        visibleCategoryIndices[visibleCategoryCount++] = i;
     if (visibleCategoryCount == 0)
     {
         visibleCategoryIndices[0] = 0;
@@ -1706,6 +2015,15 @@ void LegacyCraftingScreen::legacyCloseScreen()
 
 void LegacyCraftingScreen::onGuiClosed()
 {
+    if (mc != nullptr && mc->renderEngine != nullptr)
+    {
+        LegacyUiTexture::releaseWithPrefix(mc->renderEngine, "/legacy/crafting/");
+        LegacyUiTexture::releaseWithPrefix(mc->renderEngine, "/legacy/villager/");
+        mc->renderEngine->releaseTexturesWithPrefix("/legacy/crafting/");
+        mc->renderEngine->releaseTexture("/legacy/villager/select.png");
+        mc->renderEngine->releaseTexture("/legacy/villager/missing.png");
+        mc->renderEngine->releaseTexture("/gui/crafting.png");
+    }
     // 3x3 multiplayer sessions created a real workbench container for this
     // screen (see the ctor): run its close semantics (matrix leftovers back to
     // the player) and hand the live container slot back to the inventory one,
@@ -1730,25 +2048,39 @@ void LegacyCraftingScreen::onGuiClosed()
 
 void LegacyCraftingScreen::ensureSelectionVisible()
 {
-    const RecipeCategory *cats = getCategoriesTable(is2x2Mode);
     const int_t cat = selectedCategory;
-    if (cat < 0 || cat >= kCategoryCount) return;
-    const int_t groupCount = cats[cat].groupCount;
+    if (cat < 0 || cat >= kTabCount) return;
+    const int_t groupCount = modeGroupCount(is2x2Mode, cat);
     if (groupCount <= 0) return;
 
     if (selectedGroup[cat] < 0) selectedGroup[cat] = 0;
     if (selectedGroup[cat] >= groupCount) selectedGroup[cat] = groupCount - 1;
 
     const int_t cur = selectedGroup[cat];
-    const int_t varCount = cats[cat].groups[cur].variantCount;
+    const int_t varCount = modeGroup(is2x2Mode, cat, cur)->variantCount;
     if (selectedVariant[cat][cur] < 0) selectedVariant[cat][cur] = 0;
     if (selectedVariant[cat][cur] >= varCount) selectedVariant[cat][cur] = varCount - 1;
 
-    const int_t visibleSlots = 10;
+    const int_t visibleSlots = is2x2Mode ? 10 : 12;
     if (cur < scrollOffset[cat])
         scrollOffset[cat] = cur;
     if (cur >= scrollOffset[cat] + visibleSlots)
         scrollOffset[cat] = cur - visibleSlots + 1;
+}
+
+const RecipeVariant *LegacyCraftingScreen::activeRecipe() const
+{
+    const int_t cat = selectedCategory;
+    if (cat < 0 || cat >= kTabCount)
+        return nullptr;
+    const int_t grp = selectedGroup[cat];
+    const RecipeGroup *group = modeGroup(is2x2Mode, cat, grp);
+    if (group == nullptr)
+        return nullptr;
+    const int_t var = selectedVariant[cat][grp];
+    if (var < 0 || var >= group->variantCount)
+        return nullptr;
+    return &group->variants[var];
 }
 
 void LegacyCraftingScreen::changeCategory(int dir)
@@ -1759,17 +2091,17 @@ void LegacyCraftingScreen::changeCategory(int dir)
     ensureSelectionVisible();
     updateCraftingState();
     if (mc != nullptr && mc->sndManager != nullptr)
-        mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
+        mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
 }
 
 void LegacyCraftingScreen::changeVariant(int dir)
 {
-    const RecipeCategory *cats = getCategoriesTable(is2x2Mode);
     const int_t cat = selectedCategory;
-    if (cat < 0 || cat >= kCategoryCount) return;
+    if (cat < 0 || cat >= kTabCount) return;
     const int_t grp = selectedGroup[cat];
-    if (grp < 0 || grp >= cats[cat].groupCount) return;
-    const int_t varCount = cats[cat].groups[grp].variantCount;
+    const RecipeGroup *group = modeGroup(is2x2Mode, cat, grp);
+    if (group == nullptr) return;
+    const int_t varCount = group->variantCount;
     if (varCount <= 1) return;
 
     // Wraps: the D-pad's second carousel direction became the strip handoff
@@ -1782,11 +2114,55 @@ void LegacyCraftingScreen::changeVariant(int dir)
         mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
 }
 
+void LegacyCraftingScreen::stepVariantClamped(int dir)
+{
+    const int_t tab = selectedCategory;
+    if (tab < 0 || tab >= kTabCount)
+        return;
+    const int_t grp = selectedGroup[tab];
+    const RecipeGroup *group = modeGroup(is2x2Mode, tab, grp);
+    if (group == nullptr || group->variantCount <= 1)
+        return;
+    const int_t next = selectedVariant[tab][grp] + dir;
+    if (next < 0 || next >= group->variantCount)
+        return;
+    selectedVariant[tab][grp] = next;
+    updateCraftingState();
+    if (mc != nullptr && mc->sndManager != nullptr)
+        mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
+}
+
 void LegacyCraftingScreen::handleNavigation(int dirX, int dirY)
 {
     // The strip zone owns the D-pad while it is active; the carousel keeps
     // left/right and its variants ride UP (the touch arrows above/below the
     // selected recipe stay for direct access).
+    {
+        // Legacy layout: LEFT/RIGHT walk the recipe row, UP/DOWN the variant list
+        // beside the selected recipe. The variant list wraps, the row does not, and there is no way down into the
+        // inventory (it is view-only). NOTE: callers pass dirY=+1 for UP.
+        const int_t tab = selectedCategory;
+        const int_t count = modeGroupCount(is2x2Mode, tab);
+        if (count <= 0 || tab < 0 || tab >= kTabCount)
+            return;
+        if (dirX != 0)
+        {
+            const int_t next = selectedGroup[tab] + dirX;
+            if (next < 0 || next >= count)
+                return;
+            selectedGroup[tab] = next;
+            ensureSelectionVisible();
+            updateCraftingState();
+            if (mc != nullptr && mc->sndManager != nullptr)
+                mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
+        }
+        else if (dirY > 0)
+            changeVariant(-1);
+        else if (dirY < 0)
+            changeVariant(1);
+        return;
+    }
+
     if (invZoneActive)
     {
         handleInventoryZoneNavigation(dirX, dirY);
@@ -2005,17 +2381,11 @@ bool LegacyCraftingScreen::playerHasIngredient(int_t itemId, int_t itemDamage) c
     return false;
 }
 
-bool LegacyCraftingScreen::canCraftCurrentRecipe() const
+namespace
 {
-    const RecipeCategory *cats = getCategoriesTable(is2x2Mode);
-    const int_t cat = selectedCategory;
-    if (cat < 0 || cat >= kCategoryCount) return false;
-    const int_t grp = selectedGroup[cat];
-    if (grp < 0 || grp >= cats[cat].groupCount) return false;
-    const int_t var = selectedVariant[cat][grp];
-    if (var < 0 || var >= cats[cat].groups[grp].variantCount) return false;
-    const RecipeVariant &recipe = cats[cat].groups[grp].variants[var];
-
+// Whether `recipe` can be made from the player's inventory in this mode.
+bool canCraftVariant(const RecipeVariant &recipe, InventoryPlayer *inventory, bool is2x2Mode)
+{
     if (is2x2Mode && recipe.requiresWorkbench)
         return false;
 
@@ -2041,6 +2411,13 @@ bool LegacyCraftingScreen::canCraftCurrentRecipe() const
             return false;
     }
     return true;
+}
+} // namespace
+
+bool LegacyCraftingScreen::canCraftCurrentRecipe() const
+{
+    const RecipeVariant *recipe = activeRecipe();
+    return recipe != nullptr && canCraftVariant(*recipe, inventory, is2x2Mode);
 }
 
 // ---------------------------------------------------------------------------
@@ -2117,13 +2494,9 @@ int_t legacyFindDepositSlot(Container *container, InventoryPlayer *inventory, It
 
 bool LegacyCraftingScreen::craftCurrentRecipeViaContainerClicks()
 {
-    const RecipeCategory *cats = getCategoriesTable(is2x2Mode);
-    const int_t cat = selectedCategory;
-    const int_t grp = selectedGroup[cat];
-    if (grp < 0 || grp >= cats[cat].groupCount) return false;
-    const int_t var = selectedVariant[cat][grp];
-    if (var < 0 || var >= cats[cat].groups[grp].variantCount) return false;
-    const RecipeVariant &recipe = cats[cat].groups[grp].variants[var];
+    const RecipeVariant *recipePtr = activeRecipe();
+    if (recipePtr == nullptr) return false;
+    const RecipeVariant &recipe = *recipePtr;
 
     if (is2x2Mode && recipe.requiresWorkbench)
         return false;
@@ -2234,23 +2607,16 @@ void LegacyCraftingScreen::updateCraftingState()
 {
     m_cachedCanCraft = canCraftCurrentRecipe();
 
-    const RecipeCategory *cats = getCategoriesTable(is2x2Mode);
-    const int_t cat = selectedCategory;
-    if (cat >= 0 && cat < kCategoryCount && selectedGroup[cat] >= 0 && selectedGroup[cat] < cats[cat].groupCount)
+    if (const RecipeVariant *vp = activeRecipe())
     {
-        const RecipeGroup &grp = cats[cat].groups[selectedGroup[cat]];
-        const int_t var = selectedVariant[cat][selectedGroup[cat]];
-        if (var >= 0 && var < grp.variantCount)
+        const RecipeVariant &v = *vp;
+        const int slotCount = is2x2Mode ? 4 : 9;
+        for (int s = 0; s < slotCount; ++s)
         {
-            const RecipeVariant &v = grp.variants[var];
-            const int slotCount = is2x2Mode ? 4 : 9;
-            for (int s = 0; s < slotCount; ++s)
-            {
-                if (v.gridStacks[s] != nullptr)
-                    m_cachedSlotHasIngredient[s] = playerHasIngredient(v.gridItemIds[s], v.gridItemDamage[s]);
-                else
-                    m_cachedSlotHasIngredient[s] = true;
-            }
+            if (v.gridStacks[s] != nullptr)
+                m_cachedSlotHasIngredient[s] = playerHasIngredient(v.gridItemIds[s], v.gridItemDamage[s]);
+            else
+                m_cachedSlotHasIngredient[s] = true;
         }
     }
     m_craftingStateDirty = false;
@@ -2279,14 +2645,9 @@ void LegacyCraftingScreen::craftCurrentRecipe()
         return;
     }
 
-    const RecipeCategory *cats = getCategoriesTable(is2x2Mode);
-    const int_t cat = selectedCategory;
-    if (cat < 0 || cat >= kCategoryCount) return;
-    const int_t grp = selectedGroup[cat];
-    if (grp < 0 || grp >= cats[cat].groupCount) return;
-    const int_t var = selectedVariant[cat][grp];
-    if (var < 0 || var >= cats[cat].groups[grp].variantCount) return;
-    const RecipeVariant &recipe = cats[cat].groups[grp].variants[var];
+    const RecipeVariant *recipePtr = activeRecipe();
+    if (recipePtr == nullptr) return;
+    const RecipeVariant &recipe = *recipePtr;
 
     // Deduct ingredients
     for (int_t i = 0; i < recipe.ingredientCount; ++i)
@@ -2369,29 +2730,26 @@ void LegacyCraftingScreen::drawTooltip(ItemStack *stack, int_t mouseX, int_t mou
     if (lines.size() > 1)
         tooltipHeight += 2 + (static_cast<int_t>(lines.size()) - 1) * 10;
 
-    const int_t bg = static_cast<int_t>(0xf0100010u);
-    drawGradientRect(tx - 3, ty - 4, tx + tooltipWidth + 3, ty - 3, bg, bg);
-    drawGradientRect(tx - 3, ty + tooltipHeight + 3, tx + tooltipWidth + 3, ty + tooltipHeight + 4, bg, bg);
-    drawGradientRect(tx - 3, ty - 3, tx + tooltipWidth + 3, ty + tooltipHeight + 3, bg, bg);
-    drawGradientRect(tx - 4, ty - 3, tx - 3, ty + tooltipHeight + 3, bg, bg);
-    drawGradientRect(tx + tooltipWidth + 3, ty - 3, tx + tooltipWidth + 4, ty + tooltipHeight + 3, bg, bg);
+    renderPushMatrix();
+    renderTranslate(static_cast<float_t>(tx), static_cast<float_t>(ty), 0.0f);
+    renderScale(kTooltipScale, kTooltipScale, 1.0f);
+    const auto box = [this](int a, int b, int c, int d, int color) { drawRect(a, b, c, d, color); };
+    drawLegacyTooltipBox(box, -4, -5, tooltipWidth + 4, tooltipHeight + 5);
 
-    const int_t borderTop = 0x505000ff;
-    const int_t borderBottom = (borderTop & 0x00fefefe) >> 1 | (borderTop & static_cast<int_t>(0xff000000u));
-    drawGradientRect(tx - 3, ty - 2, tx - 2, ty + tooltipHeight + 2, borderTop, borderBottom);
-    drawGradientRect(tx + tooltipWidth + 2, ty - 2, tx + tooltipWidth + 3, ty + tooltipHeight + 2, borderTop, borderBottom);
-    drawGradientRect(tx - 3, ty - 3, tx + tooltipWidth + 3, ty - 2, borderTop, borderTop);
-    drawGradientRect(tx - 3, ty + tooltipHeight + 2, tx + tooltipWidth + 3, ty + tooltipHeight + 3, borderBottom, borderBottom);
-
+    int_t lineY = 0;
     for (std::size_t i = 0; i < lines.size(); ++i)
     {
-        fontRenderer->drawStringWithShadow(lines[i], tx, ty, 0xffffffff);
-        ty += (i == 0) ? 12 : 10;
+        fontRenderer->drawString(lines[i], 0, lineY, 0xffffffff);
+        lineY += (i == 0) ? 12 : 10;
     }
+    renderPopMatrix();
 }
 
 void LegacyCraftingScreen::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 {
+    drawInventoryCrafting(mouseX, mouseY);
+    return;
+
     drawDefaultBackground();
 
     const int_t panelLeft = guiLeft;
@@ -2863,6 +3221,506 @@ void LegacyCraftingScreen::drawScreen(int_t mouseX, int_t mouseY, float_t partia
 #endif
 }
 
+
+// ---------------------------------------------------------------------------
+// Legacy Console Edition inventory crafting screen (2x2).
+//
+// Laid out on the supplied art, /legacy/crafting/inventorycrafting.png (578x482).
+// Every coordinate below is a pixel of that image; kArt converts them to GUI units
+// (the panel is kPanelW units wide). Pak files (all optional, a flat fallback is
+// drawn without them), next to the villager ones this screen also reuses:
+//   /legacy/crafting/inventorycrafting.png   panel with six empty tabs
+//   /legacy/crafting/craftingtab.png         selected tab (152x120)
+//   /legacy/crafting/craftingtabedge.png     selected tab when it is the first one (152x117); mirrored for the last tab
+//   /legacy/crafting/category.png            variant list beside the selected recipe (108x315)
+//   /legacy/crafting/structures.png toolsandweapons.png food.png mechanisms.png
+//                     transport.png decoration.png     tab icons
+//   /legacy/villager/select.png, missing.png         selection frame, red "!" tile
+// The inventory is view-only here, like the villager screen.
+// ---------------------------------------------------------------------------
+namespace
+{
+// One art file per mode; both are scaled by the same factor so the slots match.
+constexpr float kUnitsPerArt = 232.0f / 578.0f;
+constexpr int_t kPanelH = 193;           // 482 art px
+
+struct PanelLayout
+{
+    float artW;          // 578 (2x2) / 673 (3x3); the art is 482 tall
+    int_t tabs;
+    int_t rowSlots;
+    float rowX0;         // centre of the first recipe slot
+    int_t gridN;         // 2 or 3 cells per side
+    float gridX[3];
+    float gridY[3];
+    float resultX;
+    float resultY;
+    float invX0;
+    float leftTitleX;
+    float centerX;
+    int_t panelW;
+};
+const PanelLayout kLayout2x2 = {578.0f, 6, 10, 52.0f, 2, {51.5f, 98.5f, 0.0f}, {361.0f, 408.5f, 0.0f},
+                                209.0f, 383.5f, 287.5f, 137.5f, 289.0f, 232};
+const PanelLayout kLayout3x3 = {673.0f, 7, 12, 47.5f, 3, {43.0f, 88.0f, 133.0f}, {348.0f, 393.0f, 438.0f},
+                                254.5f, 393.0f, 357.0f, 158.0f, 336.5f, 270};
+inline const PanelLayout &layoutFor(bool is2x2) { return is2x2 ? kLayout2x2 : kLayout3x3; }
+
+constexpr float kTabPitch = 95.83f;      // tab i starts at x = 95.83 * i
+constexpr float kTabW = 99.0f;
+constexpr float kTabH = 78.0f;
+constexpr float kTabEdgeH = 76.0f;
+constexpr float kTabIconX = 49.0f;       // icon centre inside a tab
+constexpr float kTabIconY = 36.5f;       // unselected; the selected tab is raised by 2.6
+constexpr float kTitleY = 102.0f;        // category title centre line
+constexpr float kRowPitch = 52.78f;
+constexpr float kRowY = 167.0f;
+constexpr float kRowCell = 47.0f;
+constexpr float kListMidX = 35.0f;       // category.png (72x209): centre of its middle cell
+constexpr float kListMidY = 104.0f;
+constexpr float kListW = 72.0f;
+constexpr float kListH = 209.0f;
+constexpr float kListPitch = 53.5f;
+constexpr float kLeftTitleY = 305.0f;
+constexpr float kGridCell3 = 41.0f;
+constexpr float kGridCell2 = 42.0f;
+constexpr float kResultCell = 62.0f;
+constexpr float kInvPitch = 31.3f;
+constexpr float kInvRowY[4] = {341.5f, 373.5f, 404.5f, 445.5f};
+constexpr float kSelectArt = 65.0f;
+
+struct IconArt { int_t w; int_t h; };
+constexpr IconArt kTabIconArt[7] = {{39, 46}, {38, 35}, {38, 31}, {33, 35}, {33, 37}, {40, 42}, {32, 39}};
+
+LegacyUiTexture &texPanel(bool is2x2)
+{
+    static LegacyUiTexture a("/legacy/crafting/inventorycrafting.png");
+    static LegacyUiTexture b("/legacy/crafting/craftingtablecrafting.png");
+    return is2x2 ? a : b;
+}
+LegacyUiTexture &texTab()      { static LegacyUiTexture t("/legacy/crafting/craftingtab.png"); return t; }
+// Same as legacyDrawUiTexture but mirrored left-to-right (U swapped).
+void drawUiTextureFlippedX(int_t texture, int_t x, int_t y, int_t width, int_t height, float_t zLevel)
+{
+    if (texture < 0 || width <= 0 || height <= 0)
+        return;
+    renderDisable(RenderCapability::DepthTest);
+    renderEnable(RenderCapability::Texture2D);
+    renderBindTexture(texture);
+    renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    renderEnable(RenderCapability::Blend);
+    renderBlendFunc(RenderBlendFactor::SrcAlpha, RenderBlendFactor::OneMinusSrcAlpha);
+    Tessellator *tess = &Tessellator::instance;
+    tess->startDrawingQuads();
+    tess->setColorOpaque_I(0xffffff);
+    tess->addVertexWithUV(x, y + height, zLevel, 1.0, 1.0);
+    tess->addVertexWithUV(x + width, y + height, zLevel, 0.0, 1.0);
+    tess->addVertexWithUV(x + width, y, zLevel, 0.0, 0.0);
+    tess->addVertexWithUV(x, y, zLevel, 1.0, 0.0);
+    tess->draw();
+    renderDisable(RenderCapability::Blend);
+}
+
+LegacyUiTexture &texTabEdge()  { static LegacyUiTexture t("/legacy/crafting/craftingtabedge.png"); return t; }
+LegacyUiTexture &texCategory() { static LegacyUiTexture t("/legacy/crafting/category.png"); return t; }
+LegacyUiTexture &texSelect()   { static LegacyUiTexture t("/legacy/villager/select.png"); return t; }
+LegacyUiTexture &texMissing()  { static LegacyUiTexture t("/legacy/villager/missing.png"); return t; }
+LegacyUiTexture &texTabIcon(int t)
+{
+    static LegacyUiTexture a("/legacy/crafting/structures.png");
+    static LegacyUiTexture b("/legacy/crafting/toolsandweapons.png");
+    static LegacyUiTexture c("/legacy/crafting/food.png");
+    static LegacyUiTexture d("/legacy/crafting/mechanisms.png");
+    static LegacyUiTexture e("/legacy/crafting/transport.png");
+    static LegacyUiTexture f("/legacy/crafting/decoration.png");
+    static LegacyUiTexture g("/legacy/crafting/armor.png");
+    switch (t)
+    {
+    case 0: return a;
+    case 1: return b;
+    case 2: return c;
+    case 3: return d;
+    case 4: return e;
+    case 5: return f;
+    default: return g;
+    }
+}
+} // namespace
+
+void LegacyCraftingScreen::drawInventoryCrafting(int_t mouseX, int_t mouseY)
+{
+    (void)mouseX;
+    (void)mouseY;
+    const PanelLayout &L = layoutFor(is2x2Mode);
+    xSize = L.panelW;
+    ySize = kPanelH;
+    guiLeft = (width - xSize) / 2;
+    guiTop = (height - ySize) / 2;
+
+    const float k = kUnitsPerArt;
+    auto ax = [&](float a) -> int_t { return guiLeft + static_cast<int_t>(std::lround(a * k)); };
+    auto ay = [&](float a) -> int_t { return guiTop + static_cast<int_t>(std::lround(a * k)); };
+    auto cx = [&](float a) -> float { return static_cast<float>(guiLeft) + a * k; };
+    auto cy = [&](float a) -> float { return static_cast<float>(guiTop) + a * k; };
+    auto len = [&](float a) -> int_t { return std::max<int_t>(1, static_cast<int_t>(std::lround(a * k))); };
+
+    if (selectedCategory < 0 || selectedCategory >= L.tabs)
+        selectedCategory = 0;
+    if (selectedVisibleTab < 0 || selectedVisibleTab >= visibleCategoryCount)
+        selectedVisibleTab = 0;
+    const int_t tab = selectedCategory;
+    const int_t groupCount = modeGroupCount(is2x2Mode, tab);
+    const int_t curGroup = selectedGroup[tab];
+    const int_t scroll = scrollOffset[tab];
+    const RecipeGroup *curGrp = modeGroup(is2x2Mode, tab, curGroup);
+    const int_t curVar = curGrp != nullptr ? selectedVariant[tab][curGroup] : 0;
+    const RecipeVariant *active = activeRecipe();
+    const bool canCraft = m_cachedCanCraft;
+    const bool showList = curGrp != nullptr && curGrp->variantCount > 1;
+    const int_t selSlot = curGrp != nullptr ? curGroup - scroll : -1; // slot index in the row
+
+    RenderEngine *engine = mc->renderEngine;
+    renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    renderDisable(RenderCapability::Lighting);
+
+    // ---- pass 1: art -------------------------------------------------------
+    {
+        static int s_panelRecoveryCooldown = 0;
+        if (s_panelRecoveryCooldown > 0)
+            --s_panelRecoveryCooldown;
+        int_t panel = texPanel(is2x2Mode).resolve(engine);
+        if (panel < 0 && s_panelRecoveryCooldown == 0)
+        {
+            // Self-heal once if something loaded after initGui still left the
+            // panel without a VRAM slot: drop transient caches and retry.
+            s_panelRecoveryCooldown = 120;
+            legacyReleaseScreenHeadroom(engine);
+            panel = texPanel(is2x2Mode).resolve(engine);
+        }
+        if (panel >= 0)
+            legacyDrawUiTexture(panel, guiLeft, guiTop, xSize, ySize, zLevel);
+        else
+            drawRect(guiLeft, guiTop + len(110.0f), guiLeft + xSize, guiTop + ySize, 0xffc5c5c5);
+    }
+
+    // selected tab (the first tab has its own edge piece)
+    {
+        const bool first = (tab == 0);
+        const bool last = (tab == L.tabs - 1);
+        const bool edge = first || last;
+        const int_t tex = (edge ? texTabEdge() : texTab()).resolve(engine);
+        const float artH = edge ? kTabEdgeH : kTabH;
+        const int_t x0 = ax(kTabPitch * tab);
+        const int_t x1 = ax(kTabPitch * tab + kTabW);
+        const int_t y0 = ay(0.0f);
+        const int_t y1 = ay(artH);
+        if (tex >= 0 && last && !first)
+            drawUiTextureFlippedX(tex, x0, y0, x1 - x0, y1 - y0, zLevel + 1.0f);
+        else if (tex >= 0)
+            legacyDrawUiTexture(tex, x0, y0, x1 - x0, y1 - y0, zLevel + 1.0f);
+        else
+            drawRect(x0, y0, x1, y1, 0xffc5c5c5);
+    }
+    // tab icons
+    for (int t = 0; t < L.tabs; ++t)
+    {
+        const int_t tex = texTabIcon(t).resolve(engine);
+        if (tex < 0)
+            continue;
+        const int_t w = len(static_cast<float>(kTabIconArt[t].w));
+        const int_t h = len(static_cast<float>(kTabIconArt[t].h));
+        const float iconY = kTabIconY - (t == tab ? 2.6f : 0.0f);
+        legacyDrawUiTexture(tex, static_cast<int_t>(std::lround(cx(kTabPitch * t + kTabIconX))) - w / 2,
+                            static_cast<int_t>(std::lround(cy(iconY))) - h / 2, w, h, zLevel + 2.0f);
+    }
+
+    // category title
+    {
+        const char *tabName = (is2x2Mode ? s_tabs2x2[tab] : s_tabs3x3[tab]).name;
+        const char *name = tabName != nullptr ? tabName : "";
+        const std::string title = uiText(name);
+        fontRenderer->drawString(title, static_cast<int_t>(std::lround(cx(L.centerX))) - fontRenderer->getStringWidth(title) / 2,
+                                 static_cast<int_t>(std::lround(cy(kTitleY))) - 4, 0x404040);
+    }
+
+    // variant list beside the selected recipe
+    if (showList && selSlot >= 0 && selSlot < L.rowSlots)
+    {
+        const float slotCx = L.rowX0 + kRowPitch * selSlot;
+        const int_t tex = texCategory().resolve(engine);
+        const int_t x0 = ax(slotCx - kListMidX);
+        const int_t y0 = ay(kRowY - kListMidY);
+        const int_t x1 = ax(slotCx - kListMidX + kListW);
+        const int_t y1 = ay(kRowY - kListMidY + kListH);
+        if (tex >= 0)
+            legacyDrawUiTexture(tex, x0, y0, x1 - x0, y1 - y0, zLevel + 1.0f);
+        else
+            drawRect(x0, y0, x1, y1, 0xff8b8b8b);
+    }
+
+    // missing-ingredient tiles (under the items)
+    if (active != nullptr)
+    {
+        const int_t tex = texMissing().resolve(engine);
+        auto tile = [&](float ccx, float ccy, float cell)
+        {
+            const int_t s = len(cell);
+            const int_t x = static_cast<int_t>(std::lround(cx(ccx))) - s / 2;
+            const int_t y = static_cast<int_t>(std::lround(cy(ccy))) - s / 2;
+            if (tex >= 0)
+                legacyDrawUiTexture(tex, x, y, s, s, zLevel + 1.0f);
+            else
+                drawRect(x, y, x + s, y + s, 0xffcc3333);
+        };
+        const float gridCell = is2x2Mode ? kGridCell2 : kGridCell3;
+        for (int r = 0; r < L.gridN; ++r)
+        {
+            for (int c = 0; c < L.gridN; ++c)
+            {
+                if (c >= active->gridWidth || r >= active->gridHeight)
+                    continue;
+                const int idx = r * active->gridWidth + c;
+                if (active->gridStacks[idx] != nullptr && !m_cachedSlotHasIngredient[idx])
+                    tile(L.gridX[c], L.gridY[r], gridCell);
+            }
+        }
+        if (!canCraft)
+            tile(L.resultX, L.resultY, kResultCell);
+    }
+
+    // selection frame on the selected recipe
+    if (curGrp != nullptr && selSlot >= 0 && selSlot < L.rowSlots)
+    {
+        const int_t tex = texSelect().resolve(engine);
+        const int_t s = len(kSelectArt);
+        const int_t x = static_cast<int_t>(std::lround(cx(L.rowX0 + kRowPitch * selSlot))) - s / 2;
+        const int_t y = static_cast<int_t>(std::lround(cy(kRowY))) - s / 2;
+        if (tex >= 0)
+            legacyDrawUiTexture(tex, x, y, s, s, zLevel + 3.0f);
+        else
+            drawRect(x, y, x + s, y + s, 0x88ffffff);
+    }
+
+    // recipe name above the grid
+    if (active != nullptr && active->name != nullptr)
+    {
+        std::string name = uiText(active->name);
+        const int_t maxW = len(is2x2Mode ? 230.0f : 280.0f);
+        while (name.size() > 3 && fontRenderer->getStringWidth(name) > maxW)
+            name.pop_back();
+        fontRenderer->drawString(name, static_cast<int_t>(std::lround(cx(L.leftTitleX))) - fontRenderer->getStringWidth(name) / 2,
+                                 static_cast<int_t>(std::lround(cy(kLeftTitleY))) - 4, 0x404040);
+    }
+
+    // ---- pass 2: items (lighting on) ---------------------------------------
+    RenderHelper::enableGUIStandardItemLighting();
+    renderPushMatrix();
+    renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+    renderEnable(RenderCapability::RescaleNormal);
+    OpenGlHelper::setLightmapTextureCoords(OpenGlHelper::lightmapTexUnit, 240.0f, 240.0f);
+
+    auto drawItem = [&](ItemStack *stack, float ccx, float ccy, float scale, bool overlay)
+    {
+        if (stack == nullptr)
+            return;
+        renderPushMatrix();
+        renderTranslate(ccx, ccy, 0.0f);
+        renderScale(scale, scale, 1.0f);
+        renderTranslate(-8.0f, -8.0f, 0.0f);
+        itemRenderer->renderItemIntoGUI(fontRenderer, engine, stack, 0, 0);
+        if (overlay)
+            itemRenderer->renderItemOverlayIntoGUI(fontRenderer, engine, stack, 0, 0);
+        renderPopMatrix();
+    };
+    // Icons fill about 85% of a slot, like the console art; the panel is small, so
+    // the inventory icons come out well under 16 px.
+    const float rowScale = kRowCell * k * 0.85f / 16.0f;
+    const float gridScale = (is2x2Mode ? kGridCell2 : kGridCell3) * k * 0.85f / 16.0f;
+    const float resultScale = kResultCell * k * 0.85f / 16.0f;
+    const float invScale = 28.0f * k * 0.9f / 16.0f;
+
+    // recipe row
+    for (int i = 0; i < L.rowSlots; ++i)
+    {
+        const int_t g = scroll + i;
+        if (g >= groupCount)
+            break;
+        if (showList && i == selSlot)
+            continue; // the list's middle cell shows it
+        const RecipeGroup *grp = modeGroup(is2x2Mode, tab, g);
+        if (grp == nullptr)
+            continue;
+        const int_t v = selectedVariant[tab][g];
+        if (v >= 0 && v < grp->variantCount)
+            drawItem(grp->variants[v].resultStack, cx(L.rowX0 + kRowPitch * i), cy(kRowY), rowScale, false);
+    }
+    // variant list: previous / selected / next
+    if (showList && selSlot >= 0 && selSlot < L.rowSlots)
+    {
+        for (int d = -1; d <= 1; ++d)
+        {
+            const int_t v = (curVar + d + curGrp->variantCount) % curGrp->variantCount;
+            drawItem(curGrp->variants[v].resultStack, cx(L.rowX0 + kRowPitch * selSlot), cy(kRowY + kListPitch * d), rowScale, false);
+        }
+    }
+    // ingredients and result
+    if (active != nullptr)
+    {
+        for (int r = 0; r < L.gridN; ++r)
+        {
+            for (int c = 0; c < L.gridN; ++c)
+            {
+                if (c >= active->gridWidth || r >= active->gridHeight)
+                    continue;
+                drawItem(active->gridStacks[r * active->gridWidth + c], cx(L.gridX[c]), cy(L.gridY[r]), gridScale, false);
+            }
+        }
+        drawItem(active->resultStack, cx(L.resultX), cy(L.resultY), resultScale, true);
+    }
+    // inventory (view only)
+    if (inventory != nullptr && inventory->mainInventory != nullptr)
+    {
+        for (int r = 0; r < 4; ++r)
+        {
+            for (int c = 0; c < 9; ++c)
+            {
+                const int slotIndex = (r < 3) ? (9 + r * 9 + c) : c;
+                ItemStack *st = inventory->mainInventory[slotIndex];
+                if (st != nullptr && st->isValid())
+                    drawItem(st, cx(L.invX0 + kInvPitch * c), cy(kInvRowY[r]), invScale, true);
+            }
+        }
+    }
+
+    renderDisable(RenderCapability::RescaleNormal);
+    RenderHelper::disableStandardItemLighting();
+    renderPopMatrix();
+
+    // ---- pass 3: recipes you cannot make yet look washed out ----------------
+    renderDisable(RenderCapability::Lighting);
+    // Block icons are drawn with depth writes, so the wash must ignore the depth test
+    // or it only covers flat items.
+    renderDisable(RenderCapability::DepthTest);
+    auto wash = [&](float ccx, float ccy, float itemUnits)
+    {
+        const int_t half = static_cast<int_t>(std::lround(itemUnits * 0.5f));
+        const int_t x = static_cast<int_t>(std::lround(ccx));
+        const int_t y = static_cast<int_t>(std::lround(ccy));
+        drawRect(x - half, y - half, x + half, y + half, 0x988b8b8b);
+    };
+    auto craftable = [&](const RecipeGroup *grp, int_t v) -> bool
+    {
+        return grp != nullptr && v >= 0 && v < grp->variantCount && canCraftVariant(grp->variants[v], inventory, is2x2Mode);
+    };
+    for (int i = 0; i < L.rowSlots; ++i)
+    {
+        const int_t g = scroll + i;
+        if (g >= groupCount)
+            break;
+        if (showList && i == selSlot)
+            continue;
+        const RecipeGroup *grp = modeGroup(is2x2Mode, tab, g);
+        const int_t v = grp != nullptr ? selectedVariant[tab][g] : 0;
+        if (grp != nullptr && v >= 0 && v < grp->variantCount && grp->variants[v].resultStack != nullptr && !craftable(grp, v))
+            wash(cx(L.rowX0 + kRowPitch * i), cy(kRowY), 16.0f * rowScale);
+    }
+    if (showList && selSlot >= 0 && selSlot < L.rowSlots)
+    {
+        for (int d = -1; d <= 1; ++d)
+        {
+            const int_t v = (curVar + d + curGrp->variantCount) % curGrp->variantCount;
+            if (curGrp->variants[v].resultStack == nullptr)
+                continue;
+            if (!craftable(curGrp, v))
+                wash(cx(L.rowX0 + kRowPitch * selSlot), cy(kRowY + kListPitch * d), 16.0f * rowScale);
+        }
+    }
+
+    renderEnable(RenderCapability::DepthTest);
+
+    // ---- hints -------------------------------------------------------------
+#if PLATFORM_PS2
+    if (is2x2Mode)
+    {
+        const std::string buttons[] = {"L1/R1", "D-Pad", "Cross", "Triangle", "Circle"};
+        const std::string actions[] = {uiText("Category"), uiText("Navigate"), uiText("Craft/Move"), uiText("Inventory"), uiText("Back")};
+        drawControlHintRow(mc, width, legacyHintRowY(height), buttons, actions, 5);
+    }
+    else
+    {
+        const std::string buttons[] = {"L1/R1", "D-Pad", "Cross", "Circle"};
+        const std::string actions[] = {uiText("Category"), uiText("Navigate"), uiText("Craft/Move"), uiText("Back")};
+        drawControlHintRow(mc, width, legacyHintRowY(height), buttons, actions, 4);
+    }
+#else
+    // Y (Show Description) is drawn like the console but does nothing yet: no item
+    // has a description written.
+    if (canCraft)
+    {
+        const std::string buttons[] = {"A", "B", "Y", "L/R"};
+        const std::string actions[] = {uiText("Create"), uiText("Exit"), uiText("Show Description"), uiText("Change Group")};
+        drawControlHintRow(mc, width, legacyHintRowY(height), buttons, actions, 4);
+    }
+    else
+    {
+        const std::string buttons[] = {"B", "Y", "L/R"};
+        const std::string actions[] = {uiText("Exit"), uiText("Show Description"), uiText("Change Group")};
+        drawControlHintRow(mc, width, legacyHintRowY(height), buttons, actions, 3);
+    }
+#endif
+    renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+}
+
+void LegacyCraftingScreen::clickInventoryCrafting(int_t mouseX, int_t mouseY)
+{
+    const PanelLayout &L = layoutFor(is2x2Mode);
+    const float k = kUnitsPerArt;
+    const float ax = (static_cast<float>(mouseX) - static_cast<float>(guiLeft)) / k;
+    const float ay = (static_cast<float>(mouseY) - static_cast<float>(guiTop)) / k;
+
+    // tabs
+    if (ay >= 3.0f && ay < 70.0f && ax >= 0.0f && ax < kTabPitch * static_cast<float>(L.tabs))
+    {
+        const int t = std::min(L.tabs - 1, static_cast<int>(ax / kTabPitch));
+        if (t != selectedCategory)
+        {
+            selectedVisibleTab = t;
+            selectedCategory = t;
+            ensureSelectionVisible();
+            updateCraftingState();
+            if (mc != nullptr && mc->sndManager != nullptr)
+                mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
+        }
+        return;
+    }
+
+    // recipe row
+    const int_t tab = selectedCategory;
+    if (tab >= 0 && tab < L.tabs && std::fabs(ay - kRowY) <= kRowCell * 0.5f)
+    {
+        for (int i = 0; i < L.rowSlots; ++i)
+        {
+            const int_t g = scrollOffset[tab] + i;
+            if (g >= modeGroupCount(is2x2Mode, tab))
+                break;
+            if (std::fabs(ax - (L.rowX0 + kRowPitch * i)) <= kRowCell * 0.5f)
+            {
+                selectedGroup[tab] = g;
+                ensureSelectionVisible();
+                updateCraftingState();
+                if (mc != nullptr && mc->sndManager != nullptr)
+                    mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
+                return;
+            }
+        }
+    }
+
+    // result slot crafts
+    if (std::fabs(ax - L.resultX) <= kResultCell * 0.5f && std::fabs(ay - L.resultY) <= kResultCell * 0.5f)
+        craftCurrentRecipe();
+    // the inventory is view-only on this screen
+}
+
 void LegacyCraftingScreen::updateScreen()
 {
     GuiScreen::updateScreen();
@@ -3035,7 +3893,13 @@ void LegacyCraftingScreen::handleSpecializedMenuInput()
                 craftCurrentRecipe();
         }
 
-        if (pad.pressed & PLATFORM_TEXT_CLOSE)
+#if PLATFORM_WII
+        // B only: the pad's CLOSE bit is the secondary-click button now.
+        const bool closePressed = (pad.pressed & PLATFORM_TEXT_BACK) != 0;
+#else
+        const bool closePressed = (pad.pressed & PLATFORM_TEXT_CLOSE) != 0;
+#endif
+        if (closePressed)
         {
             if (mc != nullptr && mc->sndManager != nullptr)
                 mc->sndManager->playSoundFX("random.back", 1.0f, 1.0f);
@@ -3163,6 +4027,9 @@ void LegacyCraftingScreen::mouseClicked(int_t mouseX, int_t mouseY, int_t button
 {
     GuiScreen::mouseClicked(mouseX, mouseY, button);
 
+    clickInventoryCrafting(mouseX, mouseY);
+    return;
+
     // 1. Click on Category Tabs
     for (int t = 0; t < visibleCategoryCount; ++t)
     {
@@ -3175,7 +4042,7 @@ void LegacyCraftingScreen::mouseClicked(int_t mouseX, int_t mouseY, int_t button
             ensureSelectionVisible();
             updateCraftingState();
             if (mc != nullptr && mc->sndManager != nullptr)
-                mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
+                mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
             return;
         }
     }

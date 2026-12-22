@@ -1455,7 +1455,17 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
     {
         return;
     }
-    
+
+#if PLATFORM_PS2
+    // Wii resets GX's display-copy gamma request every frame and only enables
+    // it while a world frame is being drawn, which keeps the world, HUD and any
+    // screen opened over it on the same curve while leaving world-less menus
+    // ungraded. PS2 has no display-copy stage, so mirror that exact scope on
+    // the per-draw grading flags: in-world stays enabled until the next frame
+    // resets it here.
+    renderSetLegacyPresentationGamma(false);
+#endif
+
     anaglyphEnabled = mc->gameSettings->anaglyph;
     
     ScaledResolution scaledResolution(mc->gameSettings, mc->displayWidth, mc->displayHeight);
@@ -1511,10 +1521,6 @@ void EntityRenderer::updateCameraAndRender(float partialTicks)
 #endif
         {
             renderWorld(partialTicks, targetTime);
-
-#if PLATFORM_PS2
-            renderSetLegacyPresentationGamma(false);
-#endif
 
             legacyLookApplyWorldGrade(mc);
 

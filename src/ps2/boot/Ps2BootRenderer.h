@@ -40,8 +40,16 @@ struct Font
 {
     Texture texture;
     int cell;
+    // Horizontal advance of each glyph cell, in font pixels (proportional like
+    // the in-game FontRenderer; the boot font used to advance a full 8 px cell,
+    // which made every boot message look monospaced and stretched).
+    float advance[256];
 
-    Font() : cell(0) {}
+    Font() : cell(0)
+    {
+        for (int i = 0; i < 256; ++i)
+            advance[i] = 0.0f;
+    }
 };
 
 bool ready();

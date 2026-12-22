@@ -24,9 +24,16 @@ void registerBlocks();
 // Creates the bed/sign items. Call after Item::initItems().
 void registerItems();
 
-// Called after the RenderEngine exists. Opens newfeatures.pak, decodes
-// assets/newfeatures.png and uploads it.
+// Called after the RenderEngine exists. Opens newfeatures.pak. On PS2 the
+// atlas uploads are deferred until ensureAssets() runs for a world with New
+// Features enabled, so worlds/menus that never use them keep the GS VRAM free.
 void loadAssets(RenderEngine *engine);
+// Re-uploads the New Features atlases after releaseTextures() (used when a
+// world with New Features enabled is entered).
+void ensureAssets(RenderEngine *engine);
+// Returns the atlases to GS VRAM for worlds with New Features disabled / when
+// leaving a world, keeping the pak metadata (available()) intact.
+void releaseTextures(RenderEngine *engine);
 
 // Adds the crafting recipes. The recipes are filtered at match time by
 // enabledForCurrentWorld(), so they exist in the manager but only work in a

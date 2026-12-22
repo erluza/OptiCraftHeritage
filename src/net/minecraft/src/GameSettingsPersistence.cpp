@@ -194,6 +194,11 @@ namespace
 void GameSettings::loadOptions()
 {
 	bool loadedLegacyGuiScaleRestore = false;
+	// The unified Legacy GUI toggle is persisted under its own key. Files from
+	// older versions only carry the retired split legacyCrafting/legacyCreative
+	// switches (or neither), so they are migrated to enabled once.
+	bool loadedLegacyInGameGui = false;
+	bool loadedLegacyInGameGuiValue = true;
 #if PLATFORM_PS2
 	// Collected verbatim and applied after the loop (order-independent, like
 	// the performanceMode/unlockFps invariant below); a future ps2TuningVersion
@@ -310,6 +315,11 @@ void GameSettings::loadOptions()
 					pocketOptimizations = value == "true";
 				if (key == "dynamicLights")
 					dynamicLights = value == "true";
+				if (key == "legacyInGameGui")
+				{
+					loadedLegacyInGameGui = true;
+					loadedLegacyInGameGuiValue = value == "true";
+				}
 				if (key == "legacyCrafting")
 					legacyCrafting = value == "true";
 				if (key == "legacyCreative")
@@ -535,6 +545,19 @@ void GameSettings::loadOptions()
 		}
 	}
 #endif
+	// Unified Legacy in-game GUI toggle. New files carry legacyInGameGui and
+	// keep an explicit OFF choice. Older files (including the retired split
+	// legacyCrafting/legacyCreative keys) auto-enable it on first launch.
+	if (loadedLegacyInGameGui)
+	{
+		legacyCrafting = loadedLegacyInGameGuiValue;
+		legacyCreative = loadedLegacyInGameGuiValue;
+	}
+	else
+	{
+		legacyCrafting = true;
+		legacyCreative = true;
+	}
 	genderConfigP1.clamp();
 	genderConfigP2.clamp();
 	platformGameSettingsFinalizeLoad(*this);
@@ -614,7 +637,7 @@ void GameSettings::saveOptions()
 		"music", "sound", "invertYMouse", "mouseSensitivity", "fov", "viewDistance",
 		"guiScale", "particles", "bobView", "anaglyph3d", "advancedOpengl", "fpsLimit",
 		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI", "newMainMenu", "performanceMode", "unlockFps", "newMainMenuDefault101", "welcome101Seen",
-		"legacyLook", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "pocketOptimizations", "dynamicLights", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
+		"legacyLook", "legacyInGameGui", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "pocketOptimizations", "dynamicLights", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
 		"alternativeControllerLayout", "wiiAlternativeControls", "controllerDeadzone", "wiiStickDeadzone",
 		#if defined(CTR_PLATFORM)
 		"faceButtonCamera", "touchMap", "touchCoords", "touchHudSwap", "pocketTouch",
@@ -723,6 +746,7 @@ void GameSettings::saveOptions()
 	printwriter << "showCoordinates:" << (showCoordinates ? "true" : "false") << "\n";
 	printwriter << "pocketOptimizations:" << (pocketOptimizations ? "true" : "false") << "\n";
 	printwriter << "dynamicLights:" << (dynamicLights ? "true" : "false") << "\n";
+	printwriter << "legacyInGameGui:" << (legacyInGameGui() ? "true" : "false") << "\n";
 	printwriter << "legacyCrafting:" << (legacyCrafting ? "true" : "false") << "\n";
 	printwriter << "legacyCreative:" << (legacyCreative ? "true" : "false") << "\n";
 	printwriter << "legacyGuiScaleRestore:" << legacyGuiScaleRestore << "\n";

@@ -57,6 +57,11 @@ void releaseWorldEntryAssets(RenderEngine*)
 {
 }
 
+void releaseWorldExitAssets(RenderEngine*)
+{
+}
+
+
 void shutdownFlush()
 {
     // The last frame is submitted asynchronously (renderSubmitFrame ->

@@ -33,6 +33,9 @@ private:
 	void renderVignette(float_t brightness, int_t w, int_t h);
 	void renderPortalOverlay(float_t intensity, int_t w, int_t h);
 	void renderInventorySlot(int_t slot, int_t x, int_t y, float_t partialTick);
+	// Wii/Legacy Console edition hotbar: opaque border/frame with translucent
+	// slot interiors so the world shows through the empty slots.
+	void drawLegacyHotbarFrame(int_t sw, int_t hudHeight, int_t currentItem);
 	void renderDebugOverlay(FontRenderer *fontRenderer, int_t screenWidth);
 	void renderFpsOverlay(FontRenderer *fontRenderer);
 	void renderCoordinatesOverlay(FontRenderer *fontRenderer);

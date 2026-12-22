@@ -18,7 +18,7 @@ public:
     std::string getVersion() const override { return "v1.0"; }
     std::string getDescription() const override
     {
-        return "Add from Compiled Mods. Locates the nearest village. Combo: TRIANGLE+SELECT (PS2) / F8 (PC)";
+        return "Locates the nearest village in chat. Combo: TRIANGLE+SELECT (PS2) / F8 (PC)";
     }
     std::string getAuthor() const override { return "OptiCraft"; }
 

@@ -1,15 +1,160 @@
 #include "LegacyUiTexture.h"
+#include "LegacyUiTextureData.h"
 
+#include "java/BufferedImage.h"
 #include "net/minecraft/src/RenderEngine.h"
+#include "net/minecraft/src/NewFeatures.h"
+#include "platform/TextureResidencyPolicy.h"
+#include "platform/PlatformConfig.h"
 #include "net/minecraft/src/Tessellator.h"
 #include "platform/RenderAPI.h"
+#include "stb_image.h"
 
 #include <algorithm>
+#include <cstring>
+#include <memory>
+
+namespace
+{
+LegacyUiTexture *&registryHead()
+{
+    static LegacyUiTexture *head = nullptr;
+    return head;
+}
+
+// Decode one of the generated fallbacks (same PNGs the asset pack carries) and
+// upload it directly. Used only when the runtime's assets.pak predates the
+// Legacy art, so the ported menus still render their real textures instead of
+// the grey fallback panel.
+int_t createEmbeddedLegacyTexture(RenderEngine *engine, const char *path)
+{
+    const LegacyUiTextureData::EmbeddedTexture *asset = LegacyUiTextureData::find(path);
+    if (engine == nullptr || asset == nullptr || asset->data == nullptr || asset->size == 0)
+        return -1;
+
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    unsigned char *raw = stbi_load_from_memory(asset->data, static_cast<int>(asset->size),
+                                               &width, &height, &channels, 4);
+    if (raw == nullptr || width <= 0 || height <= 0)
+    {
+        if (raw != nullptr)
+            stbi_image_free(raw);
+        return -1;
+    }
+
+    try
+    {
+        const std::size_t byteCount = BufferedImage::checkedRgbaByteCount(width, height);
+        std::unique_ptr<unsigned char[]> pixels(new unsigned char[byteCount]);
+        std::memcpy(pixels.get(), raw, byteCount);
+        stbi_image_free(raw);
+        raw = nullptr;
+
+        BufferedImage image(width, height, std::move(pixels));
+        const int_t texture = engine->allocateAndSetupTexture(&image);
+        if (texture <= 0)
+            return -1;
+        if (!renderTextureIsValid(texture))
+        {
+            engine->deleteTexture(texture);
+            return -1;
+        }
+#if PLATFORM_PS2
+        // Embedded fallbacks are owned by LegacyUiTexture and recreated from
+        // the compiled-in PNG if needed; do not retain a full RGBA copy (the
+        // 578x482 panel alone is >1 MB) on a 32 MB console.
+        TextureResidencyPolicy::afterNamedTextureUpload(texture, false);
+        engine->dropTextureImageCopy(texture);
+#endif
+        return texture;
+    }
+    catch (...)
+    {
+        if (raw != nullptr)
+            stbi_image_free(raw);
+        return -1;
+    }
+}
+}
 
 LegacyUiTexture::LegacyUiTexture(const char *resourcePath)
     : path(resourcePath), boundEngine(nullptr), texture(-1), resourceChecked(false),
-      resourceAvailable(false)
+      resourceAvailable(false), textureEmbedded(false), embeddedAttempted(false),
+      embeddedRetryFrames(0), nextRegistered(registryHead())
 {
+    registryHead() = this;
+}
+
+void LegacyUiTexture::release(RenderEngine *engine)
+{
+    if (boundEngine != engine)
+        return;
+    if (textureEmbedded && engine != nullptr && texture >= 0 && renderTextureIsValid(texture))
+        engine->deleteTexture(texture);
+    texture = -1;
+    textureEmbedded = false;
+    embeddedAttempted = false;
+    embeddedRetryFrames = 0;
+}
+
+void LegacyUiTexture::releaseWithPrefix(RenderEngine *engine, const char *prefix)
+{
+    if (engine == nullptr || prefix == nullptr)
+        return;
+    const std::size_t prefixLength = std::strlen(prefix);
+    for (LegacyUiTexture *entry = registryHead(); entry != nullptr; entry = entry->nextRegistered)
+    {
+        if (entry->path != nullptr && std::strncmp(entry->path, prefix, prefixLength) == 0)
+            entry->release(engine);
+    }
+}
+
+void legacyReleaseScreenHeadroom(RenderEngine *engine)
+{
+#if PLATFORM_PS2
+    if (engine == nullptr)
+        return;
+
+    // Drop every Legacy panel so the incoming screen only pays for its own
+    // panel and controls, never the previous screen's cached art.
+    static const char *const kLegacyPrefixes[] = {
+        "/legacy/crafting/", "/legacy/creative/", "/legacy/villager/"
+    };
+    for (const char *prefix : kLegacyPrefixes)
+    {
+        LegacyUiTexture::releaseWithPrefix(engine, prefix);
+        engine->releaseTexturesWithPrefix(prefix);
+    }
+
+    // In-world atlases that the active Legacy screen does not draw. RenderEngine
+    // reloads each one on demand when the world/menu asks for it again.
+    static const char *const kTransientPrefixes[] = {
+        "/mob/", "/armor/", "/item/", "/art/",
+        "/misc/", "/environment/", "/achievement/",
+        "/title/", "/gui/newmainmenu/",
+        "/legacy/title.png", "/legacy/title_ps2.png",
+        "/legacy/panorama.png", "/legacy/panorama-night.png",
+        "/legacy/logo1.png", "/legacy/logo2.png",
+        "/gui/inventory.png", "/gui/crafting.png", "/gui/container.png",
+        "/gui/furnace.png", "/gui/enchant.png", "/gui/alchemy.png",
+        "/gui/trap.png", "/gui/allitems.png", "/gui/slot.png",
+        "/gui/particles.png"
+    };
+    for (const char *prefix : kTransientPrefixes)
+        engine->releaseTexturesWithPrefix(prefix);
+
+    if (NewFeatures::available())
+    {
+        if (NewFeatures::enabledForCurrentWorld())
+            NewFeatures::ensureAssets(engine);
+        else
+            NewFeatures::releaseTextures(engine);
+    }
+#else
+    (void)engine;
+#endif
 }
 
 int_t LegacyUiTexture::resolve(RenderEngine *engine)
@@ -25,6 +170,9 @@ int_t LegacyUiTexture::resolve(RenderEngine *engine)
         texture = -1;
         resourceChecked = false;
         resourceAvailable = false;
+        textureEmbedded = false;
+        embeddedAttempted = false;
+        embeddedRetryFrames = 0;
     }
 
     // hasResource() touches the pack index, so the miss is cached too: a missing
@@ -34,25 +182,56 @@ int_t LegacyUiTexture::resolve(RenderEngine *engine)
         resourceAvailable = engine->hasResource(path);
         resourceChecked = true;
     }
-    if (!resourceAvailable)
-        return -1;
 
-    // [Issue #3 Fix]: Verify that the texture is actually loaded in RenderEngine before
-    // returning the handle. If RenderEngine returned the missingTextureImage placeholder or
-    // if the texture failed / is pending, return -1 so UI callers can activate clean procedural
-    // fallbacks instead of binding the checkerboard error texture.
-    if (texture >= 0 && renderTextureIsValid(texture) && engine->isTextureLoaded(path))
-        return texture;
-
-    const int_t resolved = engine->getTexture(path);
-    if (!renderTextureIsValid(resolved) || !engine->isTextureLoaded(path))
+    if (resourceAvailable && !textureEmbedded)
     {
+        // [Issue #3 Fix]: Verify that the texture is actually loaded in RenderEngine before
+        // returning the handle. If RenderEngine returned the missingTextureImage placeholder or
+        // if the texture failed / is pending, return -1 so UI callers can activate clean procedural
+        // fallbacks instead of binding the checkerboard error texture.
+        if (texture >= 0 && renderTextureIsValid(texture) && engine->isTextureLoaded(path))
+            return texture;
+
+        const int_t resolved = engine->getTexture(path);
+        if (renderTextureIsValid(resolved) && engine->isTextureLoaded(path))
+        {
+            texture = resolved;
+            return texture;
+        }
         texture = -1;
-        return -1;
+        if (engine->isTexturePending(path))
+            return -1;
     }
 
-    texture = resolved;
-    return texture;
+    // The asset pack did not carry this Legacy texture (older runtime pak, custom
+    // texture pack, or the load failed). Fall back to the copy embedded in the
+    // executable and keep using it directly, independent of textureMap.
+    if (textureEmbedded)
+    {
+        if (texture >= 0 && renderTextureIsValid(texture))
+            return texture;
+        texture = -1;
+        textureEmbedded = false;
+        embeddedAttempted = false;
+        embeddedRetryFrames = 0;
+    }
+    if (!embeddedAttempted)
+    {
+        embeddedAttempted = true;
+        texture = createEmbeddedLegacyTexture(engine, path);
+        if (texture >= 0 && renderTextureIsValid(texture))
+        {
+            textureEmbedded = true;
+            return texture;
+        }
+        texture = -1;
+        embeddedRetryFrames = 120;
+    }
+    else if (embeddedRetryFrames > 0 && --embeddedRetryFrames <= 0)
+    {
+        embeddedAttempted = false;
+    }
+    return -1;
 }
 
 void legacyDrawUiTexture(int_t texture, int_t x, int_t y, int_t width, int_t height, float_t zLevel)

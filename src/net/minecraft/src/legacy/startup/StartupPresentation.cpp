@@ -101,15 +101,24 @@ void drawFullscreenTexture(Minecraft* minecraft, int_t texture, int_t fillColor)
     float y1 = static_cast<float>(minecraft->displayHeight);
     const float displayWidth = static_cast<float>(minecraft->displayWidth);
     const float displayHeight = static_cast<float>(minecraft->displayHeight);
-    // PS2/Wii widescreen is anamorphic: the 4:3 framebuffer is stretched by
-    // the display. A 4:3 source therefore has to occupy a square physical
-    // rectangle on screen; filling the framebuffer would stretch the logo.
+    // On a widescreen display the 4:3 logos are centred instead of stretched.
+    // PS2/Wii widescreen is anamorphic: the full 4:3 logical framebuffer is
+    // stretched to 16:9 by the output, so a 4:3 image keeps its proportions by
+    // occupying 3/4 of the framebuffer width. Desktop panels have square pixels,
+    // so there the 4:3 image is sized from the display height.
     const bool widescreen = minecraft->gameSettings != nullptr && minecraft->gameSettings->widescreen;
     if (widescreen && displayWidth > displayHeight)
     {
-        const float side = displayHeight;
-        x0 = (displayWidth - side) * 0.5f;
-        x1 = x0 + side;
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
+        const float side = displayWidth * 0.75f;
+#else
+        const float side = displayHeight * (4.0f / 3.0f);
+#endif
+        if (side < displayWidth)
+        {
+            x0 = (displayWidth - side) * 0.5f;
+            x1 = x0 + side;
+        }
     }
 
     renderEnable(RenderCapability::Texture2D);

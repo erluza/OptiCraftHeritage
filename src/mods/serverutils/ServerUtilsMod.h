@@ -12,7 +12,7 @@ public:
 
     std::string getId() const override { return "serverutils"; }
     std::string getName() const override { return "Server Utils"; }
-    std::string getVersion() const override { return "1.0"; }
+    std::string getVersion() const override { return "v1.0"; }
     std::string getDescription() const override
     {
         return "Server Information and Player List buttons in the multiplayer server list";
