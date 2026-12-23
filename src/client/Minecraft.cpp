@@ -1,6 +1,7 @@
 #include "net/minecraft/src/WorldSettings.h"
 #include "net/minecraft/src/WorldType.h"
 #include "net/minecraft/src/WorldInfo.h"
+#include "net/minecraft/src/SaveFormatComparator.h"
 #include "net/minecraft/src/PlayerControllerCreative.h"
 #include "net/minecraft/src/PlayerControllerSP.h"
 #include "net/minecraft/src/NBTTagCompound.h"
@@ -65,8 +66,10 @@
 #include "net/minecraft/src/EnumOptionsMappingHelper.h"
 #include "net/minecraft/src/Item.h"
 #include "net/minecraft/src/ItemBlock.h"
+#include "net/minecraft/src/ItemArmor.h"
 #include "net/minecraft/src/Material.h"
 #include "net/minecraft/src/BlockGrass.h"
+#include "net/minecraft/src/Chunk.h"
 #include "net/minecraft/src/ChunkCoordinates.h"
 #include "net/minecraft/src/ChunkProviderLoadOrGenerate.h"
 #include "net/minecraft/src/ChunkProvider.h"
@@ -1767,8 +1770,13 @@ void Minecraft::clickMouse(int_t i)
     if (flag && i == 1)
     {
         ItemStack *itemstack = thePlayer->inventory->getCurrentItem();
+        const bool usedArmor = itemstack != nullptr && dynamic_cast<ItemArmor *>(itemstack->getItem()) != nullptr;
         if (itemstack != nullptr && playerController->sendUseItem(thePlayer, theWorld, itemstack))
+        {
             entityRenderer->getItemRenderer()->resetEquippedProgressAfterItemUse();
+            if (usedArmor)
+                rightClickDelayTimer[pIdx] = 12;
+        }
     }
 }
 
@@ -2645,6 +2653,13 @@ void Minecraft::startWorld(ISaveFormat *saveFormat, const std::string &s, const 
 
     WorldLoadTrace::step("getSaveLoader");
     ISaveHandler *isavehandler = saveFormat->getSaveLoader(s, false);
+    if (isavehandler != nullptr && !isavehandler->isReadOnly() &&
+        saveFormat != nullptr && WorldInfo::getMaxObservedLastPlayed() == 0)
+    {
+        std::vector<SaveFormatComparator *> existingSaves = saveFormat->getSaveList();
+        for (SaveFormatComparator *entry : existingSaves)
+            delete entry;
+    }
     WorldLoadTrace::step("new World");
     platformHardwareCheckpoint("before new World");
     World *world = new World(isavehandler, s1, settings);
@@ -3019,7 +3034,25 @@ void Minecraft::changeWorld(World *world, const std::string &s, EntityPlayerSP *
         if (world->isNewWorld)
             playerController->flipPlayer(thePlayer);
         platformMemoryCheckpoint("changeWorld post-spawnChunks");
-        if (world->isNewWorld)
+        if (!world->multiplayerWorld && world->getWorldInfo() != nullptr &&
+            world->getSaveHandler() != nullptr && !world->getSaveHandler()->isReadOnly())
+        {
+            world->getWorldInfo()->touchLastTimePlayed();
+            if (world->isNewWorld)
+            {
+#if PLATFORM_SKIP_NEW_WORLD_FULL_SAVE
+                MC_LOG_DEBUG("save", "new world initial full save skipped by platform policy; saving level.dat\n");
+                world->saveLevel();
+#else
+                world->saveWorldIndirectly(loadingScreen);
+#endif
+            }
+            else
+            {
+                world->saveLevel();
+            }
+        }
+        else if (world->isNewWorld)
         {
 #if PLATFORM_SKIP_NEW_WORLD_FULL_SAVE
             MC_LOG_DEBUG("save", "new world initial full save skipped by platform policy\n");
@@ -3211,43 +3244,70 @@ void Minecraft::changeWorld(World *world, const std::string &s, EntityPlayerSP *
 void Minecraft::respawn(bool flag, int_t i, bool copyPlayerState)
 {
     if (!theWorld->multiplayerWorld && !theWorld->worldProvider->canRespawnHere())
+    {
+#if PLATFORM_DEFER_PORTAL_TRANSITION
+        const bool prevRunning = runningPortalTransition;
+        pendingPortalTransition = false;
+        runningPortalTransition = true;
         usePortal(0);
+        runningPortalTransition = prevRunning;
+#else
+        usePortal(0);
+#endif
+    }
 
-    ChunkCoordinates *chunkcoordinates  = nullptr; // borrowed from the old player
-    ChunkCoordinates *chunkcoordinates1 = nullptr;
-    ChunkCoordinates fallbackSpawn;
-    bool ownsBedSpawn = false;
-    bool flag1 = true;
+    ChunkCoordinates savedBedCoord;
+    bool hasSavedBedCoord = false;
+    ChunkCoordinates resolvedRespawn;
+    bool hasBedRespawn = false;
 
     IChunkProvider *ichunkprovider = theWorld->getIChunkProvider();
 
     if (thePlayer != nullptr && !flag)
     {
-        chunkcoordinates = thePlayer->getPlayerSpawnCoordinate();
-        if (chunkcoordinates != nullptr)
+        ChunkCoordinates *playerBedCoord = thePlayer->getPlayerSpawnCoordinate();
+        if (playerBedCoord != nullptr)
         {
+            savedBedCoord = *playerBedCoord;
+            hasSavedBedCoord = true;
             // Configure chunk cache over bed location prior to bed validity check.
-            // In bounded worlds / memory-constrained platforms, chunks outside the current
-            // player position return blankChunk (air), which erroneously triggers "tile.bed.notValid".
-            configureChunkProviderCache(ichunkprovider, chunkcoordinates->x >> 4, chunkcoordinates->z >> 4, gameSettings->renderDistance);
+            // Keep findingSpawnPoint enabled so bounded/async chunk providers load
+            // the bed chunks synchronously instead of substituting blankChunk.
+            configureChunkProviderCache(ichunkprovider, savedBedCoord.x >> 4, savedBedCoord.z >> 4, gameSettings->renderDistance);
 
-            chunkcoordinates1 = EntityPlayer::getNearestBedSpawnLocation(theWorld, chunkcoordinates);
-            ownsBedSpawn = chunkcoordinates1 != nullptr;
-            if (chunkcoordinates1 == nullptr)
+            const bool previousFindingSpawn = theWorld->findingSpawnPoint;
+            theWorld->findingSpawnPoint = true;
+            ChunkCoordinates *bedSpawn = EntityPlayer::getNearestBedSpawnLocation(theWorld, &savedBedCoord);
+            theWorld->findingSpawnPoint = previousFindingSpawn;
+
+            if (bedSpawn != nullptr)
+            {
+                resolvedRespawn = *bedSpawn;
+                hasBedRespawn = true;
+                delete bedSpawn;
+            }
+            else
+            {
                 thePlayer->addChatMessage("tile.bed.notValid");
+            }
         }
     }
 
-    if (chunkcoordinates1 == nullptr)
+    if (!hasBedRespawn)
     {
-        fallbackSpawn = theWorld->getSpawnPoint();
-        chunkcoordinates1 = &fallbackSpawn;
-        flag1 = false;
+        resolvedRespawn = theWorld->getSpawnPoint();
+        configureChunkProviderCache(ichunkprovider, resolvedRespawn.x >> 4, resolvedRespawn.z >> 4, gameSettings->renderDistance);
+        if (!theWorld->multiplayerWorld)
+        {
+            theWorld->setSpawnLocation();
+            resolvedRespawn = theWorld->getSpawnPoint();
+        }
+    }
+    else
+    {
+        configureChunkProviderCache(ichunkprovider, resolvedRespawn.x >> 4, resolvedRespawn.z >> 4, gameSettings->renderDistance);
     }
 
-    configureChunkProviderCache(ichunkprovider, chunkcoordinates1->x >> 4, chunkcoordinates1->z >> 4, gameSettings->renderDistance);
-
-    theWorld->setSpawnLocation();
     theWorld->updateEntityList();
     int_t j = 0;
     EntityPlayerSP *oldPlayer = thePlayer;
@@ -3266,24 +3326,50 @@ void Minecraft::respawn(bool flag, int_t i, bool copyPlayerState)
         thePlayer->inventory->copyInventory(oldPlayer->inventory);
     thePlayer->dimension = i;
     renderViewEntity     = thePlayer;
-    thePlayer->preparePlayerToSpawn();
 
-    if (flag1)
+    if (theWorld->getWorldInfo() != nullptr)
+        theWorld->getWorldInfo()->setPlayerNBTTagCompound(nullptr);
+
+    if (hasBedRespawn)
+        thePlayer->setPlayerSpawnCoordinate(&savedBedCoord);
+
+    if (hasBedRespawn || !theWorld->multiplayerWorld)
     {
-        thePlayer->setPlayerSpawnCoordinate(chunkcoordinates);
         thePlayer->setLocationAndAngles(
-            (float)chunkcoordinates1->x + 0.5f,
-            (float)chunkcoordinates1->y + 0.1f,
-            (float)chunkcoordinates1->z + 0.5f,
+            (float)resolvedRespawn.x + 0.5f,
+            (float)resolvedRespawn.y + 0.1f,
+            (float)resolvedRespawn.z + 0.5f,
             0.0f, 0.0f);
     }
 
-    if (ownsBedSpawn)
-        delete chunkcoordinates1;
-
     playerController->flipPlayer(thePlayer);
     theWorld->spawnPlayerWithLoadedChunks(thePlayer);
+    preloadWorld("Respawning");
+
+    if (!theWorld->multiplayerWorld)
+    {
+        const int_t px = MathHelper::floor_double(thePlayer->posX);
+        const int_t pz = MathHelper::floor_double(thePlayer->posZ);
+        if (ichunkprovider != nullptr)
+            ichunkprovider->loadChunk(px >> 4, pz >> 4);
+        if (thePlayer->posY <= 1.0)
+        {
+            const int_t safeY = std::max<int_t>(1, theWorld->getTopSolidOrLiquidBlock(px, pz));
+            thePlayer->setLocationAndAngles(
+                (double)px + 0.5,
+                (double)safeY + 0.1,
+                (double)pz + 0.5,
+                thePlayer->rotationYaw,
+                0.0f);
+        }
+    }
+
     thePlayer->preparePlayerToSpawn();
+    thePlayer->motionX = thePlayer->motionY = thePlayer->motionZ = 0.0;
+    thePlayer->fallDistance = 0.0f;
+    thePlayer->prevPosX = thePlayer->lastTickPosX = thePlayer->posX;
+    thePlayer->prevPosY = thePlayer->lastTickPosY = thePlayer->posY;
+    thePlayer->prevPosZ = thePlayer->lastTickPosZ = thePlayer->posZ;
     playerController->flipPlayer(thePlayer);
     thePlayer->movementInput = new MovementInputFromOptions(gameSettings);
     thePlayer->entityId      = j;
@@ -3292,7 +3378,35 @@ void Minecraft::respawn(bool flag, int_t i, bool copyPlayerState)
     thePlayerOne = thePlayer;
     if (isPlayerScreenActive(0))
         closePlayerScreen(0);
-    preloadWorld("Respawning");
+
+    if (!theWorld->multiplayerWorld && renderGlobal != nullptr && thePlayer != nullptr)
+    {
+        renderGlobal->prepareRenderersForRespawn(thePlayer);
+        const long_t respawnWarmupBudgetMs = PLATFORM_LOAD_TERRAIN_WARMUP_MS > 0
+            ? std::min<long_t>(1200L, static_cast<long_t>(PLATFORM_LOAD_TERRAIN_WARMUP_MS))
+            : 0L;
+        if (respawnWarmupBudgetMs > 0)
+        {
+            const long_t warmupEnd = System::currentTimeMillis() + respawnWarmupBudgetMs;
+            int_t stagnantPasses = 0;
+            while (renderGlobal->pendingRendererUpdateCount() > 0 &&
+                   System::currentTimeMillis() < warmupEnd)
+            {
+                const int_t before = renderGlobal->pendingRendererUpdateCount();
+                renderGlobal->updateRenderers(thePlayer, false);
+                const int_t after = renderGlobal->pendingRendererUpdateCount();
+                if (after >= before)
+                {
+                    if (++stagnantPasses >= 8)
+                        break;
+                }
+                else
+                {
+                    stagnantPasses = 0;
+                }
+            }
+        }
+    }
 
     if (dynamic_cast<GuiGameOver *>(currentScreen) != nullptr)
         displayGuiScreen(nullptr);
@@ -3346,8 +3460,8 @@ void Minecraft::preloadWorld(const std::string &s)
     ChunkCoordinates chunkcoordinates = theWorld->getSpawnPoint();
     if (thePlayer != nullptr)
     {
-        chunkcoordinates.x = (int_t)thePlayer->posX;
-        chunkcoordinates.z = (int_t)thePlayer->posZ;
+        chunkcoordinates.x = MathHelper::floor_double(thePlayer->posX);
+        chunkcoordinates.z = MathHelper::floor_double(thePlayer->posZ);
     }
 
     configureChunkProviderCache(ichunkprovider, chunkcoordinates.x >> 4, chunkcoordinates.z >> 4, gameSettings->renderDistance);

@@ -290,6 +290,9 @@ bool readLevelInfo(const std::vector<unsigned char>& bytes, WorldPackInfo& info)
 
     info.levelName = data->getString("LevelName");
     info.saveVersion = data->getInteger("version");
+    info.lastPlayed = data->getLong("LastPlayed");
+    info.gameType = data->getInteger("GameType");
+    info.hardcore = data->getBoolean("hardcore");
     return true;
 }
 
@@ -663,7 +666,7 @@ std::string savesDirectory(const std::string& dataDir)
     return dataDir;
 }
 
-bool readDirectoryInfo(const std::string& directoryPath, WorldPackInfo& outInfo)
+bool readDirectoryLevelMetadata(const std::string& directoryPath, WorldPackInfo& outInfo)
 {
     outInfo = WorldPackInfo();
 
@@ -709,8 +712,16 @@ bool readDirectoryInfo(const std::string& directoryPath, WorldPackInfo& outInfo)
     if (!outInfo.levelName.empty())
         outInfo.name = outInfo.levelName;
 
+    return true;
+}
+
+bool readDirectoryInfo(const std::string& directoryPath, WorldPackInfo& outInfo)
+{
+    if (!readDirectoryLevelMetadata(directoryPath, outInfo))
+        return false;
+
     std::int64_t bytes = 0;
-    accumulateDirectoryWorldBytes(normalized, std::string(), outInfo.saveVersion, bytes);
+    accumulateDirectoryWorldBytes(outInfo.filePath, std::string(), outInfo.saveVersion, bytes);
     outInfo.worldBytes = bytes;
     outInfo.archiveSize = bytes;
     outInfo.valid = true;
@@ -973,6 +984,18 @@ std::vector<WorldPackInfo> scan(const std::string& dataDir, std::vector<std::str
             }
         }
     }
+    std::stable_sort(results.begin(), results.end(), [](const WorldPackInfo& a, const WorldPackInfo& b)
+    {
+        if (a.valid != b.valid)
+            return a.valid;
+        if (a.lastPlayed != b.lastPlayed)
+            return a.lastPlayed > b.lastPlayed;
+        const std::string nameA = lowerAscii(!a.name.empty() ? a.name : a.fileName);
+        const std::string nameB = lowerAscii(!b.name.empty() ? b.name : b.fileName);
+        if (nameA != nameB)
+            return nameA < nameB;
+        return a.fileName < b.fileName;
+    });
     return results;
 }
 

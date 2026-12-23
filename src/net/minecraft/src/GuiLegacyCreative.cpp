@@ -387,8 +387,6 @@ bool GuiLegacyCreative::buildHintRow(bool carrying, bool overItem, const std::st
         buttons.clear();
         actions.clear();
     }
-    buttons.push_back(kExit);
-    actions.push_back(uiText("Exit"));
     buttons.push_back(kX);
     actions.push_back(uiText("Clear Quick"));
     if (overItem)
@@ -396,6 +394,8 @@ bool GuiLegacyCreative::buildHintRow(bool carrying, bool overItem, const std::st
         buttons.push_back(kY);
         actions.push_back(uiText("Quick Move"));
     }
+    buttons.push_back(kExit);
+    actions.push_back(uiText("Exit"));
     return true;
 }
 
@@ -465,6 +465,13 @@ void GuiLegacyCreative::handleMouseClick(Slot *slot, int_t slotId, int_t button,
             return;
         }
 
+        if (button == 0 && shift && slot->getInventory() != &inventory)
+        {
+            slot->putStack(nullptr);
+            const int_t packetSlot = slot->slotNumber - static_cast<int_t>(inventorySlots->slots.size()) + 45;
+            mc->playerController->sendSlotPacket(nullptr, packetSlot);
+            return;
+        }
         inventorySlots->slotClick(slot->slotNumber, button, shift, p);
         ItemStack *stack = inventorySlots->getSlot(slot->slotNumber)->getStack();
         int_t packetSlot = slot->slotNumber - (int_t)inventorySlots->slots.size() + 45;

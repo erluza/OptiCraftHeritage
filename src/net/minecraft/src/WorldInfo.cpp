@@ -6,6 +6,20 @@
 #include "WorldSettings.h"
 #include "java/System.h"
 
+#include <algorithm>
+#if !defined(PS2_PLATFORM) && !defined(WII_PLATFORM) && !defined(CTR_PLATFORM) && !defined(PSP)
+#include <mutex>
+#endif
+
+namespace
+{
+constexpr long_t MAX_SANE_LAST_PLAYED_MS = 4102444800000LL; // 2100-01-01T00:00:00Z
+long_t g_maxObservedLastPlayed = 0;
+#if !defined(PS2_PLATFORM) && !defined(WII_PLATFORM) && !defined(CTR_PLATFORM) && !defined(PSP)
+std::mutex g_maxObservedLastPlayedMutex;
+#endif
+}
+
 WorldInfo::WorldInfo(NBTTagCompound *nbttagcompound)
 {
 	WorldType::initialize();
@@ -39,6 +53,7 @@ WorldInfo::WorldInfo(NBTTagCompound *nbttagcompound)
 	spawnZ = nbttagcompound->getInteger("SpawnZ");
 	worldTime = nbttagcompound->getLong("Time");
 	lastTimePlayed = nbttagcompound->getLong("LastPlayed");
+	recordObservedLastPlayed(lastTimePlayed);
 	sizeOnDisk = nbttagcompound->getLong("SizeOnDisk");
 	levelName = nbttagcompound->getString("LevelName");
 	saveVersion = nbttagcompound->getInteger("version");
@@ -82,7 +97,7 @@ WorldInfo::WorldInfo(long_t l, const jstring &s)
 	spawnY = 0;
 	spawnZ = 0;
 	worldTime = 0;
-	lastTimePlayed = 0;
+	lastTimePlayed = nextMonotonicLastPlayed(0);
 	sizeOnDisk = 0;
 	playerTag = nullptr;
 	player2Tag = nullptr;
@@ -118,7 +133,7 @@ WorldInfo::WorldInfo(WorldSettings *settings, const jstring &s)
 	spawnY = 0;
 	spawnZ = 0;
 	worldTime = 0;
-	lastTimePlayed = 0;
+	lastTimePlayed = nextMonotonicLastPlayed(0);
 	sizeOnDisk = 0;
 	playerTag = nullptr;
 	player2Tag = nullptr;
@@ -146,6 +161,7 @@ WorldInfo::WorldInfo(WorldInfo *worldinfo)
 	spawnZ = worldinfo->spawnZ;
 	worldTime = worldinfo->worldTime;
 	lastTimePlayed = worldinfo->lastTimePlayed;
+	recordObservedLastPlayed(lastTimePlayed);
 	sizeOnDisk = worldinfo->sizeOnDisk;
 	playerTag = worldinfo->playerTag != nullptr
 		? static_cast<NBTTagCompound *>(worldinfo->playerTag->copy())
@@ -235,7 +251,8 @@ void WorldInfo::updateTagCompound(NBTTagCompound *nbttagcompound, NBTTagCompound
 	nbttagcompound->setInteger("SpawnZ", spawnZ);
 	nbttagcompound->setLong("Time", worldTime);
 	nbttagcompound->setLong("SizeOnDisk", sizeOnDisk);
-	nbttagcompound->setLong("LastPlayed", System::currentTimeMillis());
+	lastTimePlayed = nextMonotonicLastPlayed(lastTimePlayed);
+	nbttagcompound->setLong("LastPlayed", lastTimePlayed);
 	nbttagcompound->setString("LevelName", levelName);
 	nbttagcompound->setInteger("version", saveVersion);
 	nbttagcompound->setInteger("rainTime", rainTime);
@@ -309,6 +326,49 @@ void WorldInfo::setWorldName(const jstring &s) { levelName = s; }
 int_t WorldInfo::getSaveVersion() { return saveVersion; }
 void WorldInfo::setSaveVersion(int_t i) { saveVersion = i; }
 long_t WorldInfo::getLastTimePlayed() { return lastTimePlayed; }
+
+void WorldInfo::setLastTimePlayed(long_t timestamp)
+{
+	lastTimePlayed = timestamp;
+	recordObservedLastPlayed(timestamp);
+}
+
+void WorldInfo::touchLastTimePlayed()
+{
+	lastTimePlayed = nextMonotonicLastPlayed(lastTimePlayed);
+}
+
+long_t WorldInfo::recordObservedLastPlayed(long_t timestamp)
+{
+#if !defined(PS2_PLATFORM) && !defined(WII_PLATFORM) && !defined(CTR_PLATFORM) && !defined(PSP)
+	std::lock_guard<std::mutex> lock(g_maxObservedLastPlayedMutex);
+#endif
+	if (timestamp > g_maxObservedLastPlayed && timestamp < MAX_SANE_LAST_PLAYED_MS)
+		g_maxObservedLastPlayed = timestamp;
+	return g_maxObservedLastPlayed;
+}
+
+long_t WorldInfo::getMaxObservedLastPlayed()
+{
+#if !defined(PS2_PLATFORM) && !defined(WII_PLATFORM) && !defined(CTR_PLATFORM) && !defined(PSP)
+	std::lock_guard<std::mutex> lock(g_maxObservedLastPlayedMutex);
+#endif
+	return g_maxObservedLastPlayed;
+}
+
+long_t WorldInfo::nextMonotonicLastPlayed(long_t previous)
+{
+	const long_t now = System::currentTimeMillis();
+	const long_t observed = getMaxObservedLastPlayed();
+	const long_t floorTs = (previous > observed && previous < MAX_SANE_LAST_PLAYED_MS)
+		? previous
+		: observed;
+	const long_t next = (now > floorTs && now < MAX_SANE_LAST_PLAYED_MS)
+		? now
+		: (floorTs + 1);
+	recordObservedLastPlayed(next);
+	return next;
+}
 bool WorldInfo::getThundering() { return thundering; }
 bool WorldInfo::isThundering() { return thundering; }
 void WorldInfo::setThundering(bool flag) { thundering = flag; }

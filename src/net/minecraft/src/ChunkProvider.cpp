@@ -236,6 +236,8 @@ void ChunkProvider::setCurrentChunkOver(int_t i, int_t j)
 #if PLATFORM_INCREMENTAL_CHUNK_GENERATION
 	if (generationCenterInitialized)
 	{
+		if (curChunkX == i && curChunkZ == j)
+			return;
 		const int_t deltaX = JavaArithmetic::intSub(i, curChunkX);
 		const int_t deltaZ = JavaArithmetic::intSub(j, curChunkZ);
 		if (deltaX != 0 || deltaZ != 0)
@@ -1603,6 +1605,7 @@ bool ChunkProvider::unload100OldestChunks()
 	ISaveHandler *saveHandler = worldObj != nullptr ? worldObj->getSaveHandler() : nullptr;
 	const ChunkMemoryPolicy::RetentionPolicy retentionPolicy =
 		ChunkMemoryPolicy::retentionPolicy(saveHandler != nullptr && saveHandler->isReadOnly());
+	std::vector<std::uintptr_t> removedChunkPtrs;
 
 	// Old explicit drop queue, kept for compatibility with the decompiled layout.
 	while (!droppedChunksSet.empty() && unloaded < retentionPolicy.maxUnloadsPerTick)
@@ -1615,10 +1618,10 @@ bool ChunkProvider::unload100OldestChunks()
 			continue;
 
 		Chunk *chunk = it->second;
+		removedChunkPtrs.push_back(reinterpret_cast<std::uintptr_t>(chunk));
 		unloadChunk(key, chunk);
 		chunkMap.erase(it);
 		markChunkTopologyChanged();
-		chunkList.erase(std::remove(chunkList.begin(), chunkList.end(), chunk), chunkList.end());
 		unloaded++;
 	}
 
@@ -1656,9 +1659,9 @@ bool ChunkProvider::unload100OldestChunks()
 		Chunk *chunk = it->second;
 		if (chunk == nullptr || chunk == blankChunk)
 		{
+			removedChunkPtrs.push_back(reinterpret_cast<std::uintptr_t>(chunk));
 			it = chunkMap.erase(it);
 			markChunkTopologyChanged();
-			chunkList.erase(std::remove(chunkList.begin(), chunkList.end(), chunk), chunkList.end());
 			continue;
 		}
 
@@ -1667,10 +1670,10 @@ bool ChunkProvider::unload100OldestChunks()
 		if (isOutsideUnloadRadius(chunk->xPosition, chunk->zPosition)
 			&& (emergency || JavaArithmetic::longSub(now, lastAccess) >= retentionPolicy.minUnusedTicksBeforeUnload))
 		{
+			removedChunkPtrs.push_back(reinterpret_cast<std::uintptr_t>(chunk));
 			unloadChunk(it->first, chunk);
 			it = chunkMap.erase(it);
 			markChunkTopologyChanged();
-			chunkList.erase(std::remove(chunkList.begin(), chunkList.end(), chunk), chunkList.end());
 			unloaded++;
 			if (chunksOutsideRadius > 0)
 				chunksOutsideRadius--;
@@ -1681,6 +1684,18 @@ bool ChunkProvider::unload100OldestChunks()
 		{
 			++it;
 		}
+	}
+
+	if (!removedChunkPtrs.empty())
+	{
+		chunkList.erase(
+			std::remove_if(chunkList.begin(), chunkList.end(),
+				[&](const Chunk *c)
+				{
+					const std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(c);
+					return std::find(removedChunkPtrs.begin(), removedChunkPtrs.end(), addr) != removedChunkPtrs.end();
+				}),
+			chunkList.end());
 	}
 
 #if PLATFORM_PROFILE_STREAMING

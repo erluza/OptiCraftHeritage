@@ -7,6 +7,8 @@
 #include "InventoryPlayer.h"
 #include "IInventory.h"
 
+#include <algorithm>
+
 Container::Container()
 {
 	inventoryItemStacks.clear();
@@ -323,13 +325,17 @@ bool Container::mergeItemStack(ItemStack *itemstack, int_t startSlot, int_t endS
 		while(!lastToFirst && slotIndex < endSlot || lastToFirst && slotIndex >= startSlot)
 		{
 			Slot *slot = slots[slotIndex];
-			if(slot->getStack() == nullptr)
+			if(slot->getStack() == nullptr && slot->isItemValid(itemstack))
 			{
-				slot->putStack(itemstack->copy());
-				slot->onSlotChanged();
-				itemstack->stackSize = 0;
-				changed = true;
-				break;
+				const int_t slotLimit = std::min(slot->getSlotStackLimit(), itemstack->getMaxStackSize());
+				const int_t moveCount = std::min(itemstack->stackSize, slotLimit);
+				if (moveCount > 0)
+				{
+					slot->putStack(itemstack->splitStack(moveCount));
+					slot->onSlotChanged();
+					changed = true;
+					break;
+				}
 			}
 
 			slotIndex += lastToFirst ? -1 : 1;

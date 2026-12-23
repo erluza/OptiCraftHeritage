@@ -12,6 +12,7 @@
 #include "platform/Storage.h"
 #include "RegionFileCache.h"
 
+#include <algorithm>
 #include <exception>
 #include <memory>
 #include <sstream>
@@ -118,8 +119,14 @@ std::vector<SaveFormatComparator *> SaveFormatOld::getSaveList()
     {
         std::unique_ptr<WorldInfo> info(getWorldInfoUTF8(s));
         if (info)
-            list.push_back(new SaveFormatComparator(s, s, info->getLastTimePlayed(), info->getSizeOnDisk(),
-                                                        info->getGameType(), false, info->isHardcoreModeEnabled()));
+        {
+            WorldInfo::recordObservedLastPlayed(info->getLastTimePlayed());
+            std::string displayName = info->getWorldName();
+            if (displayName.empty())
+                displayName = s;
+            list.push_back(new SaveFormatComparator(s, displayName, info->getLastTimePlayed(), info->getSizeOnDisk(),
+                                                        info->getGameType(), false, info->isHardcoreModeEnabled(), info->getSeed()));
+        }
     }
 #else
     // Preserve Beta 1.7.3's desktop slot probing. Consoles that use typed world
@@ -129,10 +136,20 @@ std::vector<SaveFormatComparator *> SaveFormatOld::getSaveList()
         const std::string s = "World" + std::to_string(i + 1);
         std::unique_ptr<WorldInfo> info(getWorldInfoUTF8(s));
         if (info)
+        {
+            WorldInfo::recordObservedLastPlayed(info->getLastTimePlayed());
             list.push_back(new SaveFormatComparator(s, "", info->getLastTimePlayed(), info->getSizeOnDisk(),
-                                                        info->getGameType(), false, info->isHardcoreModeEnabled()));
+                                                        info->getGameType(), false, info->isHardcoreModeEnabled(), info->getSeed()));
+        }
     }
 #endif
+    std::stable_sort(list.begin(), list.end(),
+                     [](const SaveFormatComparator *a, const SaveFormatComparator *b)
+                     {
+                         if (a == nullptr || b == nullptr)
+                             return b != nullptr;
+                         return *a < *b;
+                     });
     return list;
 }
 

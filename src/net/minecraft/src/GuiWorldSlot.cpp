@@ -4,6 +4,7 @@
 #include "SaveFormatComparator.h"
 #include "MathHelper.h"
 #include "StatCollector.h"
+#include "WorldModeIconRenderer.h"
 
 GuiWorldSlot::GuiWorldSlot(GuiSelectWorld *parent)
 	: GuiSlot(parent->mc, parent->width, parent->height, 32, parent->height - 64, 46)
@@ -70,8 +71,11 @@ void GuiWorldSlot::drawSlot(int_t i, int_t x, int_t y, int_t h, Tessellator *tes
 	int64_t seedValue = entry->getSeed();
 	std::string line4 = "Seed: " + std::to_string(seedValue);
 
-	parentWorldGui->drawString(parentWorldGui->fontRenderer, name,  x + 2, y + 1,  0xffffff);
-	parentWorldGui->drawString(parentWorldGui->fontRenderer, line2, x + 2, y + 12, 0x808080);
-	parentWorldGui->drawString(parentWorldGui->fontRenderer, line3, x + 2, y + 22, 0x808080);
-	parentWorldGui->drawString(parentWorldGui->fontRenderer, line4, x + 2, y + 32, 0x808080);
+	drawWorldModeIconTile(parentWorldGui->mc, entry->getGameType(), entry->isHardcoreModeEnabled(),
+	                      x + 4, y + 11, 0.0f, 16);
+
+	parentWorldGui->drawString(parentWorldGui->fontRenderer, name,  x + 26, y + 1,  0xffffff);
+	parentWorldGui->drawString(parentWorldGui->fontRenderer, line2, x + 26, y + 12, 0x808080);
+	parentWorldGui->drawString(parentWorldGui->fontRenderer, line3, x + 26, y + 22, 0x808080);
+	parentWorldGui->drawString(parentWorldGui->fontRenderer, line4, x + 26, y + 32, 0x808080);
 }

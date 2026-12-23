@@ -36,10 +36,40 @@ long_t SaveFormatComparator::getLastTimePlayed() const { return lastTimePlayed; 
 int_t SaveFormatComparator::getGameType() const { return gameType_; }
 bool SaveFormatComparator::isHardcoreModeEnabled() const { return hardcore_; }
 
+#include <algorithm>
+#include <cctype>
+
+namespace
+{
+int compareIgnoreCaseAscii(const std::string &a, const std::string &b)
+{
+    const std::size_t n = std::min(a.size(), b.size());
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const unsigned char ca = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(a[i])));
+        const unsigned char cb = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(b[i])));
+        if (ca != cb)
+            return ca < cb ? -1 : 1;
+    }
+    if (a.size() != b.size())
+        return a.size() < b.size() ? -1 : 1;
+    return 0;
+}
+}
+
 int SaveFormatComparator::compareTo(const SaveFormatComparator &other) const
 {
     if (lastTimePlayed < other.lastTimePlayed) return 1;
     if (lastTimePlayed > other.lastTimePlayed) return -1;
+
+    const std::string &nameA = displayName.empty() ? fileName : displayName;
+    const std::string &nameB = other.displayName.empty() ? other.fileName : other.displayName;
+    const int ciCmp = compareIgnoreCaseAscii(nameA, nameB);
+    if (ciCmp != 0)
+        return ciCmp;
+    const int exactNameCmp = nameA.compare(nameB);
+    if (exactNameCmp != 0)
+        return exactNameCmp;
     return fileName.compare(other.fileName);
 }
 

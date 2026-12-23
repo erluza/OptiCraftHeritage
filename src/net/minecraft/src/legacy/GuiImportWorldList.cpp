@@ -8,6 +8,7 @@
 #include "net/minecraft/src/GuiButton.h"
 #include "net/minecraft/src/Minecraft.h"
 #include "net/minecraft/src/SoundManager.h"
+#include "net/minecraft/src/WorldModeIconRenderer.h"
 #include "platform/PlatformConfig.h"
 #include "platform/Storage.h"
 
@@ -155,12 +156,20 @@ public:
         std::string title = world.name;
         if (!world.version.empty())
             title += " " + SECTION + "7" + world.version;
-        parent->drawString(font, font->trimStringToWidth(title, 150), x + 4, y + 3, 0xFFFFFF);
+        const int_t textX = world.valid ? (x + 24) : (x + 4);
+        const int_t titleMaxW = world.valid ? 132 : 150;
+        const int_t bodyMaxW = world.valid ? 192 : 212;
+        if (world.valid)
+        {
+            drawWorldModeIconTile(parent->mc, world.gameType, world.hardcore,
+                                  x + 4, y + 10, 0.0f, 16);
+        }
+        parent->drawString(font, font->trimStringToWidth(title, titleMaxW), textX, y + 3, 0xFFFFFF);
 
         std::string description = world.description;
         if (!world.author.empty() && world.author != "Unknown")
             description += " " + SECTION + "8(" + world.author + ")";
-        parent->drawString(font, font->trimStringToWidth(description, 212), x + 4, y + 15, 0x888888);
+        parent->drawString(font, font->trimStringToWidth(description, bodyMaxW), textX, y + 15, 0x888888);
 
         std::string detail;
         if (!world.valid)
@@ -173,7 +182,7 @@ public:
             detail = SECTION + "7Level: " + SECTION + "f" + levelName +
                      "  " + SECTION + "7Size: " + SECTION + "f" + formatWorldSize(world.worldBytes);
         }
-        parent->drawString(font, font->trimStringToWidth(detail, 212), x + 4, y + 27, 0x888888);
+        parent->drawString(font, font->trimStringToWidth(detail, bodyMaxW), textX, y + 27, 0x808080);
 
         const int_t badgeWidth = 56;
         const int_t badgeHeight = 14;

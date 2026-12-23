@@ -367,15 +367,23 @@ void Entity::preparePlayerToSpawn()
 	}
 	if (worldObj->isLimitedWorld() && worldObj->worldProvider != nullptr && worldObj->worldProvider->worldType == 0)
 	{
-		constexpr double SAFE_BOUND = 100.0;
-		if (posX < -SAFE_BOUND) posX = -SAFE_BOUND;
-		else if (posX > SAFE_BOUND) posX = SAFE_BOUND;
-		if (posZ < -SAFE_BOUND) posZ = -SAFE_BOUND;
-		else if (posZ > SAFE_BOUND) posZ = SAFE_BOUND;
+		const double boundary = worldObj->getWorldInfo() != nullptr
+			? worldObj->getWorldInfo()->getLimitedWorldBoundary()
+			: 127.5;
+		const double safeBound = std::max(16.0, boundary - 1.5);
+		bool clamped = false;
+		if (posX < -safeBound) { posX = -safeBound; clamped = true; }
+		else if (posX > safeBound) { posX = safeBound; clamped = true; }
+		if (posZ < -safeBound) { posZ = -safeBound; clamped = true; }
+		else if (posZ > safeBound) { posZ = safeBound; clamped = true; }
+		if (clamped)
+		{
+			setPosition(posX, posY, posZ);
+		}
 	}
 	do
 	{
-		if (posY <= 0.0)
+		if (posY <= 0.0 || posY >= static_cast<double>(WorldHeight::HEIGHT + 2))
 		{
 			break;
 		}

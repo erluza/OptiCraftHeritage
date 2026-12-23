@@ -584,12 +584,17 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 	{
 		int_t ccx0 = JavaArithmetic::intShr(x0 - 1, 4), ccx1 = JavaArithmetic::intShr(x1 + 1, 4);
 		int_t ccz0 = JavaArithmetic::intShr(z0 - 1, 4), ccz1 = JavaArithmetic::intShr(z1 + 1, 4);
+		const int_t centerCx = JavaArithmetic::intShr(x0, 4);
+		const int_t centerCz = JavaArithmetic::intShr(z0, 4);
 		unsigned int sourceAvailability = 0u;
+		unsigned int centerSourceBit = 0u;
 		unsigned int sourceBit = 1u;
 		for (int_t ccx = ccx0; ccx <= ccx1; ccx++)
 		{
 			for (int_t ccz = ccz0; ccz <= ccz1; ccz++, sourceBit <<= 1)
 			{
+				if (ccx == centerCx && ccz == centerCz)
+					centerSourceBit = sourceBit;
 				if (worldObj->chunkExists(ccx, ccz))
 					sourceAvailability |= sourceBit;
 			}
@@ -598,15 +603,30 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 		if (ps2BuildActive && ps2BuildSourceAvailabilityValid &&
 			ps2BuildSourceAvailability != sourceAvailability)
 		{
-			// A source column changed while this section was partially staged.
-			// Release the slot now; if the full source set is ready below, this
-			// same call can immediately start a clean mesh.
+			const unsigned int removedSources = ps2BuildSourceAvailability & ~sourceAvailability;
+			const unsigned int addedSources = sourceAvailability & ~ps2BuildSourceAvailability;
+			const bool centerPresent = (sourceAvailability & centerSourceBit) != 0u;
+			const bool centerJustAppeared = (addedSources & centerSourceBit) != 0u;
+			if (removedSources != 0u || !centerPresent || centerJustAppeared)
+			{
+				// A source column disappeared or the center column itself just
+				// loaded over blankChunk; discard and rebuild cleanly.
 #if MC_LOG_LEVEL > 2
-			platformProfileMeshReset(PlatformMeshResetReason::SourceChanged);
+				platformProfileMeshReset(PlatformMeshResetReason::SourceChanged);
 #endif
-			ps2ResetBuildState();
+				ps2ResetBuildState();
+			}
+			else
+			{
+				// Outer neighbor finished streaming while our center chunk was
+				// already resident: publish the in-progress mesh instead of
+				// discarding partial progress, then refresh the 1-block seam.
+				ps2BuildDirtyDuringBuild = true;
+				ps2BuildSourceAvailability = sourceAvailability;
+			}
 		}
 
+		bool loadedMissingChunkThisStep = false;
 		sourceBit = 1u;
 		for (int_t ccx = ccx0; ccx <= ccx1; ccx++)
 		{
@@ -615,26 +635,44 @@ bool WorldRenderer::ps2BuildRendererStep(int_t blockBudget)
 				if ((sourceAvailability & sourceBit) != 0u)
 					continue;
 
-				// With the gameplay generation throttle this may generate the chunk
-				// now or leave it pending until a later world tick.
-				worldObj->getChunkFromChunkCoords(ccx, ccz);
-				if (worldObj->chunkExists(ccx, ccz))
+				if (!ps2BuildActive && loadedMissingChunkThisStep)
 				{
-					// The source set changed after the snapshot. Any active partial
-					// build must be discarded, but do not reacquire a staging slot on
-					// an early-return path.
-					if (ps2BuildActive)
-					{
-#if MC_LOG_LEVEL > 2
-						platformProfileMeshReset(PlatformMeshResetReason::SourceGenerated);
-#endif
-						ps2ResetBuildState();
-					}
+					// Bound synchronous old-world chunk disk loads to at most
+					// one missing source column per scheduler step.
 #if MC_LOG_LEVEL > 2
 					platformProfileMeshStage(ps2SourceGateStart, PlatformMeshStage::SourceGate);
 #endif
 					platformProfileChunkBuild((long long)(PlatformCompat::getMonotonicMicros() * 1000ULL) - ps2BuildStartNs, 0);
 					return false;
+				}
+
+				// With the gameplay generation throttle this may generate the chunk
+				// now or leave it pending until a later world tick.
+				worldObj->getChunkFromChunkCoords(ccx, ccz);
+				if (worldObj->chunkExists(ccx, ccz))
+				{
+					sourceAvailability |= sourceBit;
+					if (ps2BuildActive)
+					{
+						if (sourceBit != centerSourceBit &&
+						    (sourceAvailability & centerSourceBit) != 0u)
+						{
+							ps2BuildDirtyDuringBuild = true;
+							ps2BuildSourceAvailability = sourceAvailability;
+							continue;
+						}
+#if MC_LOG_LEVEL > 2
+						platformProfileMeshReset(PlatformMeshResetReason::SourceGenerated);
+#endif
+						ps2ResetBuildState();
+#if MC_LOG_LEVEL > 2
+						platformProfileMeshStage(ps2SourceGateStart, PlatformMeshStage::SourceGate);
+#endif
+						platformProfileChunkBuild((long long)(PlatformCompat::getMonotonicMicros() * 1000ULL) - ps2BuildStartNs, 0);
+						return false;
+					}
+					loadedMissingChunkThisStep = true;
+					continue;
 				}
 
 #if PLATFORM_MESH_WAIT_FOR_PENDING_SOURCES

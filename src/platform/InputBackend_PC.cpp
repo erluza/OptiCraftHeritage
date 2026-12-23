@@ -274,12 +274,22 @@ PadAction gameplayActionForButton(int button)
     }
 }
 
+PadAction menuActionForTrigger(int trigger)
+{
+    return keyAction(trigger == 0 ? lwjgl::Keyboard::KEY_PRIOR : lwjgl::Keyboard::KEY_NEXT, true);
+}
+
 PadAction gameplayActionForTrigger(int trigger)
 {
     // RT (index 1) attacks with the left mouse button, LT (index 0) uses or
     // places with the right one, matching the console editions. Triggers only
-    // act in game; in a menu they are inert rather than stray clicks.
+    // act in game; in a menu they page tabs cleanly.
     return mouseAction(trigger == 1 ? 0 : 1);
+}
+
+std::uint32_t textBitsForTrigger(int trigger)
+{
+    return trigger == 0 ? PLATFORM_TEXT_PREV_PAGE : PLATFORM_TEXT_NEXT_PAGE;
 }
 
 // Raw menu mapping for the shared GUI helpers (ContainerSlotNavigator and the
@@ -530,10 +540,17 @@ void platformPollGamepad(bool menuContext)
     {
         const bool down = SDL_GetGamepadAxis(
             s_pad, static_cast<SDL_GamepadAxis>(triggerAxes[i])) >= kTriggerPressThreshold;
+        if (menuContext)
+        {
+            const std::uint32_t textBits = down ? textBitsForTrigger(i) : 0;
+            s_textHeld |= textBits;
+            if (!freshPad && down && !s_prevTrigger[i])
+                s_textPressed |= textBits;
+        }
         if (!freshPad)
         {
-            const PadAction target = (!menuContext && down)
-                ? gameplayActionForTrigger(i)
+            const PadAction target = down
+                ? (menuContext ? menuActionForTrigger(i) : gameplayActionForTrigger(i))
                 : PadAction();
             processEdgeLocked(down, s_prevTrigger[i], s_heldTrigger[i],
                               s_triggerRepeat[i], target, menuContext);

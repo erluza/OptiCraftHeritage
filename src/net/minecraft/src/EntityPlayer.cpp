@@ -1507,6 +1507,7 @@ void EntityPlayer::copyPlayer(EntityPlayer *player)
 	experienceTotal = player->experienceTotal;
 	experience = player->experience;
 	score = player->score;
+	setPlayerSpawnCoordinate(player->getPlayerSpawnCoordinate());
 }
 
 bool EntityPlayer::canTriggerWalking()

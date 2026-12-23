@@ -5,6 +5,8 @@
 #include "GuiTextField.h"
 #include "Minecraft.h"
 #include "SoundManager.h"
+#include "WorldModeIconRenderer.h"
+#include "WorldPackReader.h"
 #include "java/String.h"
 #include "net/minecraft/src/UiStrings.h"
 #include "pc/lwjgl/Keyboard.h"
@@ -50,6 +52,9 @@ constexpr int_t BROWSER_BOTTOM_MARGIN = 30;
 struct NamedEntry
 {
     std::string name;
+    std::int64_t lastPlayed = 0;
+    int_t gameType = 0;
+    bool hardcore = false;
     bool directory = false;
     bool world = false;
 };
@@ -64,9 +69,14 @@ std::string lowerCase(const std::string &text)
 
 bool entryLess(const NamedEntry &a, const NamedEntry &b)
 {
-    // Folders first, then the files, each group in alphabetical order.
+    // Folders first, then files. Detected world folders appear above plain
+    // folders sorted by Last Played descending, then alphabetically.
     if (a.directory != b.directory)
         return a.directory;
+    if (a.world != b.world)
+        return a.world;
+    if (a.world && b.world && a.lastPlayed != b.lastPlayed)
+        return a.lastPlayed > b.lastPlayed;
     const std::string lowerA = lowerCase(a.name);
     const std::string lowerB = lowerCase(b.name);
     if (lowerA != lowerB)
@@ -204,6 +214,16 @@ void GuiFileBrowser::listFolder(const std::string &path)
             // selectable so they can be opened where they are.
             named.world = mode != FileBrowserMode::Files &&
                 PlatformStorage::exists(PlatformStorage::join(fullPath, "level.dat"));
+            if (named.world)
+            {
+                WorldPackInfo header;
+                if (WorldPackReader::readDirectoryLevelMetadata(fullPath, header))
+                {
+                    named.lastPlayed = header.lastPlayed;
+                    named.gameType = header.gameType;
+                    named.hardcore = header.hardcore;
+                }
+            }
             folders.push_back(named);
         }
         else if (isAcceptedFile(entry))
@@ -221,6 +241,9 @@ void GuiFileBrowser::listFolder(const std::string &path)
         row.kind = FileBrowserRowKind::Folder;
         row.label = folder.name;
         row.fullPath = PlatformStorage::join(path, folder.name);
+        row.lastPlayed = folder.lastPlayed;
+        row.gameType = folder.gameType;
+        row.hardcore = folder.hardcore;
         row.isWorld = folder.world;
         rows.push_back(row);
     }
@@ -763,7 +786,7 @@ void GuiFileBrowser::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
         : width - BROWSER_MARGIN;
     const int_t rowWidth = std::max<int_t>(40, rowRight - rowX);
     const auto drawListRow = [&](int_t displayRow, int_t selectionRow, const std::string &label,
-        bool directory, bool file, bool world)
+        bool directory, bool file, bool world, int_t gameType, bool hardcore)
     {
         const int_t rowY = BROWSER_LIST_TOP + displayRow * BROWSER_ROW_HEIGHT;
         const bool selected = selectedRow == selectionRow;
@@ -774,10 +797,19 @@ void GuiFileBrowser::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
         drawRect(rowX, rowY + BROWSER_ROW_HEIGHT - 1, rowX + rowWidth, rowY + BROWSER_ROW_HEIGHT,
             selected ? 0xC0A0B8E8 : 0x60404040);
 
-        std::string prefix;
         if (world)
-            prefix = "[WORLD] ";
-        else if (directory)
+        {
+            drawWorldModeIconTile(mc, gameType, hardcore, rowX + 4, rowY + 2, zLevel + 2.0f, 16);
+            const std::string text = fontRenderer != nullptr
+                ? fontRenderer->trimStringToWidth(label, rowWidth - 28)
+                : label;
+            drawString(fontRenderer, text, rowX + 24, rowY + 6,
+                selected ? 0xFFFFFF : 0xE0E0A0);
+            return;
+        }
+
+        std::string prefix;
+        if (directory)
             prefix = "[DIR]  ";
         else if (file)
             prefix = "[FILE] ";
@@ -788,8 +820,8 @@ void GuiFileBrowser::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
             selected ? 0xFFFFFF : (directory ? 0xE0E0A0 : 0xD0D0D0));
     };
 
-    drawListRow(0, 0, uiText("Type path"), false, false, false);
-    drawListRow(1, 1, uiText("Cancel"), false, false, false);
+    drawListRow(0, 0, uiText("Type path"), false, false, false, 0, false);
+    drawListRow(1, 1, uiText("Cancel"), false, false, false, 0, false);
     const int_t first = page * visibleRowCount();
     const int_t count = std::min<int_t>(visibleRowCount(),
         std::max<int_t>(0, static_cast<int_t>(rows.size()) - first));
@@ -799,7 +831,7 @@ void GuiFileBrowser::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
         drawListRow(FIXED_ROW_COUNT + i, FIXED_ROW_COUNT + first + i, row.label,
             row.kind == FileBrowserRowKind::Location || row.kind == FileBrowserRowKind::Folder ||
             row.kind == FileBrowserRowKind::Parent,
-            row.kind == FileBrowserRowKind::File, row.isWorld);
+            row.kind == FileBrowserRowKind::File, row.isWorld, row.gameType, row.hardcore);
     }
 
 #if PLATFORM_PC

@@ -146,7 +146,7 @@ bool RenderGlobal::trimPs2MeshCache(EntityLiving *viewer)
     }
 #endif
 
-    return true;
+    return pressure == Ps2MeshMemoryPolicy::PressureLevel::Hard;
 }
 
 int_t RenderGlobal::ps2RendererIndexAtSection(int_t sectionX, int_t sectionY, int_t sectionZ) const

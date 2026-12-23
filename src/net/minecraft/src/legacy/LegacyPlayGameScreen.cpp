@@ -25,8 +25,9 @@
 #include "net/minecraft/src/GuiRenameWorld.h"
 #include "net/minecraft/src/Minecraft.h"
 #include "net/minecraft/src/RenderEngine.h"
+#include "net/minecraft/src/SaveFormatComparator.h"
 #include "net/minecraft/src/SoundManager.h"
-#include "net/minecraft/src/Tessellator.h"
+#include "net/minecraft/src/WorldModeIconRenderer.h"
 #include "platform/RenderAPI.h"
 #include "platform/Input.h"
 #include "platform/PlatformConfig.h"
@@ -118,79 +119,19 @@ LegacyOptionsLayout buildPlayLayout(int_t screenWidth, int_t screenHeight, int_t
     return result;
 }
 
-Block *entryIconBlock(int_t buttonId)
+WorldModeBlockSpec actionButtonIcon(int_t buttonId)
 {
     if (buttonId == BUTTON_CREATE_WORLD)
-        return Block::grass;
-    if (buttonId == BUTTON_TUTORIAL || buttonId == BUTTON_IMPORT_WORLD)
-        return nullptr;
+        return {Block::grass, 1};
     if (buttonId == BUTTON_WORLD_ACTION_PLAY)
-        return Block::grass;
+        return {Block::grass, 1};
     if (buttonId == BUTTON_WORLD_ACTION_RENAME)
-        return Block::bookShelf;
+        return {Block::bookShelf, 2};
     if (buttonId == BUTTON_WORLD_ACTION_DELETE)
-        return Block::tnt;
+        return {Block::tnt, 2};
     if (buttonId == BUTTON_WORLD_ACTION_BACK)
-        return Block::cobblestone;
-    if (buttonId < BUTTON_WORLD_BASE)
-        return nullptr;
-
-    switch ((buttonId - BUTTON_WORLD_BASE) % 4)
-    {
-    case 0: return Block::grass;
-    case 1: return Block::bookShelf;
-    case 2: return Block::stone;
-    default: return Block::cobblestone;
-    }
-}
-
-int_t entryIconTextureSide(int_t buttonId)
-{
-    if (buttonId == BUTTON_CREATE_WORLD)
-        return 1;
-    if (buttonId == BUTTON_TUTORIAL)
-        return 1;
-    if (buttonId == BUTTON_IMPORT_WORLD)
-        return 1;
-    return 2;
-}
-
-void drawEntryIconTile(Minecraft *mc, Block *block, int_t side, int_t x, int_t y, float_t zLevel)
-{
-    if (mc == nullptr || mc->renderEngine == nullptr || block == nullptr)
-        return;
-
-    constexpr int_t ICON_SIZE = 16;
-    constexpr float_t ATLAS_SIZE = 256.0f;
-    constexpr float_t TILE_SIZE = 16.0f;
-    constexpr float_t TEXEL_INSET = 0.01f;
-
-    const int_t textureIndex = block->getBlockTextureFromSide(side);
-    const int_t tileX = textureIndex & 15;
-    const int_t tileY = textureIndex >> 4;
-    const float_t u0 = (tileX * TILE_SIZE + TEXEL_INSET) / ATLAS_SIZE;
-    const float_t v0 = (tileY * TILE_SIZE + TEXEL_INSET) / ATLAS_SIZE;
-    const float_t u1 = ((tileX + 1) * TILE_SIZE - TEXEL_INSET) / ATLAS_SIZE;
-    const float_t v1 = ((tileY + 1) * TILE_SIZE - TEXEL_INSET) / ATLAS_SIZE;
-
-    const int_t tint = block->getRenderColor(0);
-    const float_t red = static_cast<float_t>((tint >> 16) & 255) / 255.0f;
-    const float_t green = static_cast<float_t>((tint >> 8) & 255) / 255.0f;
-    const float_t blue = static_cast<float_t>(tint & 255) / 255.0f;
-
-    renderEnable(RenderCapability::Texture2D);
-    renderBindTexture(mc->renderEngine->getTexture("/terrain.png"));
-    renderColor4f(red, green, blue, 1.0f);
-
-    Tessellator *tess = &Tessellator::instance;
-    tess->startDrawingQuads();
-    tess->addVertexWithUV(x, y + ICON_SIZE, zLevel, u0, v1);
-    tess->addVertexWithUV(x + ICON_SIZE, y + ICON_SIZE, zLevel, u1, v1);
-    tess->addVertexWithUV(x + ICON_SIZE, y, zLevel, u1, v0);
-    tess->addVertexWithUV(x, y, zLevel, u0, v0);
-    tess->draw();
-
-    renderColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+        return {Block::cobblestone, 2};
+    return {nullptr, 0};
 }
 
 void drawPanelTitle(FontRenderer *font, const std::string &text, int_t centerX, int_t y)
@@ -604,12 +545,35 @@ void LegacyPlayGameScreen::drawEntryIcons()
 
     for (GuiButton *button : controlList)
     {
-        Block *block = button != nullptr ? entryIconBlock(button->id) : nullptr;
-        if (block == nullptr)
+        if (button == nullptr)
             continue;
         const int_t iconX = button->xPosition + 8;
         const int_t iconY = button->yPosition + (button->getButtonHeight() - 16) / 2;
-        drawEntryIconTile(mc, block, entryIconTextureSide(button->id), iconX, iconY, zLevel + 2.0f);
+        if (button->id >= BUTTON_WORLD_BASE)
+        {
+            const int_t saveIndex = button->id - BUTTON_WORLD_BASE;
+            if (saveIndex >= 0 && static_cast<std::size_t>(saveIndex) < saveList.size() &&
+                saveList[saveIndex] != nullptr)
+            {
+                const SaveFormatComparator *entry = saveList[saveIndex];
+                drawWorldModeIconTile(mc, entry->getGameType(), entry->isHardcoreModeEnabled(),
+                                      iconX, iconY, zLevel + 2.0f);
+            }
+            else
+            {
+                drawBlockIconTile(mc, Block::cobblestone, 2, iconX, iconY, zLevel + 2.0f);
+            }
+            continue;
+        }
+        const WorldModeBlockSpec spec = (button->id == BUTTON_WORLD_ACTION_PLAY &&
+                                         actionWorldIndex >= 0 &&
+                                         static_cast<std::size_t>(actionWorldIndex) < saveList.size() &&
+                                         saveList[actionWorldIndex] != nullptr)
+            ? worldModeBlockSpec(saveList[actionWorldIndex]->getGameType(),
+                                 saveList[actionWorldIndex]->isHardcoreModeEnabled())
+            : actionButtonIcon(button->id);
+        if (spec.block != nullptr)
+            drawBlockIconTile(mc, spec.block, spec.side, iconX, iconY, zLevel + 2.0f);
     }
 }
 

@@ -10,6 +10,8 @@
 #include "IInventory.h"
 #include "EntityPlayer.h"
 #include "ItemStack.h"
+#include "ItemArmor.h"
+#include "Block.h"
 
 ContainerPlayer::ContainerPlayer(InventoryPlayer *inventoryplayer) :
 	ContainerPlayer(inventoryplayer, true)
@@ -105,12 +107,37 @@ ItemStack *ContainerPlayer::getStackInSlot(int_t slotIndex)
 		if(moved)
 			slot->onSlotChange(source, original);
 	}
-	else if(slotIndex >= 9 && slotIndex < 36)
-		moved = mergeItemStack(source, 36, 45, false);
-	else if(slotIndex >= 36 && slotIndex < 45)
-		moved = mergeItemStack(source, 9, 36, false);
-	else
+	else if(slotIndex >= 5 && slotIndex < 9)
+	{
 		moved = mergeItemStack(source, 9, 45, false);
+	}
+	else if(slotIndex >= 9 && slotIndex < 45)
+	{
+		// Quick-move armor (and pumpkin) directly into its empty armor slot first.
+		int_t armorSlot = -1;
+		if(ItemArmor *armor = dynamic_cast<ItemArmor *>(source->getItem()))
+			armorSlot = 5 + armor->armorType;
+		else if(Block::pumpkin != nullptr && source->itemID == Block::pumpkin->blockID)
+			armorSlot = 5;
+
+		if(armorSlot >= 5 && armorSlot < 9 &&
+		   slots[armorSlot] != nullptr && !slots[armorSlot]->getHasStack() &&
+		   slots[armorSlot]->isItemValid(source))
+		{
+			moved = mergeItemStack(source, armorSlot, armorSlot + 1, false);
+		}
+		if(!moved)
+		{
+			if(slotIndex >= 9 && slotIndex < 36)
+				moved = mergeItemStack(source, 36, 45, false);
+			else
+				moved = mergeItemStack(source, 9, 36, false);
+		}
+	}
+	else
+	{
+		moved = mergeItemStack(source, 9, 45, false);
+	}
 
 	if(!moved)
 	{

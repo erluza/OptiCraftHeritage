@@ -62,6 +62,8 @@ void ContainerSlotNavigator::notifyOpen(GuiContainer *guiContainer, const Layout
         controllerActive = false;
         pendingPrimary = false;
         pendingSecondary = false;
+        pendingShiftMove = false;
+        pendingPointerShift = false;
         freeCursor = false;
         stickHeld = false;
         nextRepeatMs = consoleInputNowMs() + REPEAT_DELAY_MS;
@@ -84,6 +86,8 @@ void ContainerSlotNavigator::notifyClosed(const GuiContainer *guiContainer)
     stickHeld = false;
     pendingPrimary = false;
     pendingSecondary = false;
+    pendingShiftMove = false;
+    pendingPointerShift = false;
     nextRepeatMs = 0;
     if (!instance(0).isActive() && !instance(1).isActive())
         platformSetContainerNavigationActive(false);
@@ -125,6 +129,8 @@ void ContainerSlotNavigator::clearControllerSelection()
     stickHeld = false;
     pendingPrimary = false;
     pendingSecondary = false;
+    pendingShiftMove = false;
+    pendingPointerShift = false;
 }
 
 void ContainerSlotNavigator::notePointerActivity()
@@ -460,12 +466,10 @@ void ContainerSlotNavigator::tickWithInput(const PlatformTextInputSnapshot &pad)
 #else
         const unsigned int quickMoveBit = PLATFORM_TEXT_SHIFT;
 #endif
-#ifdef WII_PLATFORM
-        // Pointing at a slot: quick-move the slot under the pointer. (It used
-        // to be ignored here, so quick move only worked with the D-pad.)
+        // Pointing at a slot (mouse, PS2 stick cursor, or before D-pad): quick-move
+        // the hovered slot directly instead of dropping the button press.
         if (pointerOwnsClick && (pad.pressed & quickMoveBit) != 0)
             pendingPointerShift = true;
-#endif
         if (!pointerOwnsClick && (pad.pressed & quickMoveBit) != 0)
         {
             if (!freeCursor)

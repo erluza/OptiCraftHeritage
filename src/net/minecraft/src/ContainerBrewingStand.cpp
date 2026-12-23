@@ -70,12 +70,20 @@ ItemStack *ContainerBrewingStand::getStackInSlot(int_t slotIndex)
 
     if ((slotIndex < 0 || slotIndex > 2) && slotIndex != 3)
     {
-        if (slotIndex >= 4 && slotIndex < 31)
-            moved = mergeItemStack(source, 31, 40, false);
-        else if (slotIndex >= 31 && slotIndex < 40)
-            moved = mergeItemStack(source, 4, 31, false);
-        else
-            moved = mergeItemStack(source, 4, 40, false);
+        if (slots[3] != nullptr && !slots[3]->getHasStack() && slots[3]->isItemValid(source))
+            moved = mergeItemStack(source, 3, 4, false);
+        else if (slots[0] != nullptr && slots[0]->isItemValid(source))
+            moved = mergeItemStack(source, 0, 3, false);
+
+        if (!moved)
+        {
+            if (slotIndex >= 4 && slotIndex < 31)
+                moved = mergeItemStack(source, 31, 40, false);
+            else if (slotIndex >= 31 && slotIndex < 40)
+                moved = mergeItemStack(source, 4, 31, false);
+            else
+                moved = mergeItemStack(source, 4, 40, false);
+        }
     }
     else
     {

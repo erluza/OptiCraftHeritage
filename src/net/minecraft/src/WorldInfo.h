@@ -52,6 +52,11 @@ public:
 	int_t getSaveVersion();
 	void setSaveVersion(int_t i);
 	long_t getLastTimePlayed();
+	void setLastTimePlayed(long_t timestamp);
+	void touchLastTimePlayed();
+	static long_t recordObservedLastPlayed(long_t timestamp);
+	static long_t getMaxObservedLastPlayed();
+	static long_t nextMonotonicLastPlayed(long_t previous = 0);
 	bool getThundering();
 	bool isThundering();
 	void setThundering(bool flag);

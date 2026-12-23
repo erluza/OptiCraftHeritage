@@ -20,6 +20,9 @@ struct WorldPackInfo
     std::string rootPrefix; // internal directory that contains level.dat; "" for the archive root
     std::string error;
     int saveVersion = 0;
+    std::int64_t lastPlayed = 0;
+    int gameType = 0;
+    bool hardcore = false;
     std::int64_t archiveSize = 0;
     std::int64_t worldBytes = 0;
     bool valid = false;
@@ -44,6 +47,9 @@ namespace WorldPackReader
 
     // Reads metadata and validates the package without extracting it.
     bool readInfo(const std::string& filePath, WorldPackInfo& outInfo);
+
+    // Reads only level.dat metadata from an unpacked world folder (fast).
+    bool readDirectoryLevelMetadata(const std::string& directoryPath, WorldPackInfo& outInfo);
 
     // Reads an unpacked world directory (the shape a Java save has on a USB
     // drive). level.dat is the marker, exactly as it is for a package.

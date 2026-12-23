@@ -605,6 +605,43 @@ void RenderGlobal::setAllRenderersVisible()
 	}
 }
 
+void RenderGlobal::prepareRenderersForRespawn(EntityLiving *viewer)
+{
+	if (worldRenderers == nullptr || sortedWorldRenderers == nullptr || viewer == nullptr)
+		return;
+
+	const int_t totalRenderers = renderChunksWide * renderChunksTall * renderChunksDeep;
+	if (totalRenderers <= 0)
+		return;
+
+	prevSortX = viewer->posX;
+	prevSortY = viewer->posY;
+	prevSortZ = viewer->posZ;
+	prevReposX = viewer->posX;
+	prevReposY = viewer->posY;
+	prevReposZ = viewer->posZ;
+
+	markRenderersForNewPosition(
+		MathHelper::floor_double(viewer->posX),
+		MathHelper::floor_double(viewer->posY),
+		MathHelper::floor_double(viewer->posZ));
+
+	for (int_t i = 0; i < totalRenderers; ++i)
+	{
+		WorldRenderer *renderer = worldRenderers[i];
+		if (renderer != nullptr)
+		{
+			renderer->isVisible = true;
+			renderer->isInFrustum = true;
+#if PLATFORM_PC
+			renderer->isWaitingOnOcclusionQuery = false;
+#endif
+		}
+	}
+
+	std::sort(sortedWorldRenderers, sortedWorldRenderers + totalRenderers, EntitySorter(viewer));
+}
+
 void RenderGlobal::renderEntities(Vec3D *vec3d, ICamera *icamera, float f)
 {
 	if (renderEntitiesStartupCounter > 0)
@@ -1180,10 +1217,7 @@ void RenderGlobal::enqueueRendererUpdatePriority(WorldRenderer *worldrenderer)
 
 	auto vit = std::find(worldRenderersToUpdate.begin(), worldRenderersToUpdate.end(), worldrenderer);
 	if (vit != worldRenderersToUpdate.end() && vit != worldRenderersToUpdate.begin())
-	{
-		worldRenderersToUpdate.erase(vit);
-		worldRenderersToUpdate.insert(worldRenderersToUpdate.begin(), worldrenderer);
-	}
+		std::rotate(worldRenderersToUpdate.begin(), vit, vit + 1);
 }
 #endif
 
@@ -2454,17 +2488,17 @@ namespace
 			wr->updateRenderer();
 			const uint64_t t1 = PlatformCompat::getMonotonicMicros();
 
+			if (t1 > t0)
+				spentUs += (long long)(t1 - t0);
+
 			if (!wr->lastTerrainBuildStepDidWork())
 				return false;
 
 			worked++;
-			if (t1 > t0)
-			{
-				spentUs += (long long)(t1 - t0);
 #if defined(WII_PLATFORM) && MC_LOG_LEVEL >= 2
+			if (t1 > t0)
 				platformProfileMesh((long long)(t1 - t0) * 1000LL);
 #endif
-			}
 			return true;
 		}
 	};
@@ -2619,8 +2653,11 @@ bool RenderGlobal::updateRenderers(EntityLiving *entityliving, bool flag)
 	// step already owns the authoritative source-availability check and generation
 	// gate. Keeping the scheduler limited to the closest attemptLimit candidates
 	// avoids doing the same 3x3 chunkExists sweep twice for renderers that mesh.
+	// Include a bounded spillover window beyond attemptLimit so sections waiting
+	// on missing source chunks at the front cannot hide ready neighbors right
+	// behind them.
 	const std::size_t sortedCandidateCount = std::min<std::size_t>(
-		rendererUpdateCandidates.size(), static_cast<std::size_t>(attemptLimit));
+		rendererUpdateCandidates.size(), static_cast<std::size_t>(attemptLimit) * 3);
 	if (sortedCandidateCount > 0)
 	{
 		std::partial_sort(rendererUpdateCandidates.begin(),
@@ -2790,25 +2827,81 @@ bool RenderGlobal::updateRenderers(EntityLiving *entityliving, bool flag)
 #endif
 	}
 
+	std::vector<std::uint8_t> stalledCandidates(sortedCandidateCount, 0);
+	std::vector<std::uint64_t> stalledColumns;
+	int_t failedProbes = 0;
 	bool madeProgress = true;
 	while (!meshBudget.exhausted() && attempted < attemptLimit && madeProgress)
 	{
 		madeProgress = false;
+#if PLATFORM_PS2
+		// Prioritize draining the single global VU0/pack publish owner in the
+		// streaming lane as well as the urgent lane so waiting builders cannot
+		// sit with all staging leases held while the owner sorts behind them.
+		{
+			int_t streamOwnerPolls = 0;
+			for (WorldRenderer *owner = WorldRenderer::ps2PublishOwnerRenderer();
+			     owner != nullptr && !meshBudget.exhausted() && streamOwnerPolls < 64;
+			     owner = WorldRenderer::ps2PublishOwnerRenderer())
+			{
+				if (!owner->needsUpdate)
+				{
+					owner->abandonTerrainBuild();
+					break;
+				}
+				const bool ownerWorked = meshBudget.run(owner);
+				if (!owner->needsUpdate)
+				{
+					owner->urgentRebuild = false;
+					completed++;
+				}
+				if (ownerWorked)
+				{
+					madeProgress = true;
+					attempted++;
+					continue;
+				}
+				if (WorldRenderer::ps2PublishOwnerRenderer() == owner)
+				{
+					++streamOwnerPolls;
+					continue;
+				}
+				break;
+			}
+		}
+#endif
 		for (std::size_t i = 0; i < sortedCandidateCount; ++i)
 		{
 			if (attempted >= attemptLimit || meshBudget.exhausted())
 				break;
+			if (stalledCandidates[i] != 0)
+				continue;
 
 			WorldRenderer *candidate = rendererUpdateCandidates[i];
 			if (candidate == nullptr || !candidate->needsUpdate)
 				continue;
 
+			const bool wasActive = buildInProgress(candidate);
+			const int_t candChunkX = JavaArithmetic::intShr(candidate->posX, 4);
+			const int_t candChunkZ = JavaArithmetic::intShr(candidate->posZ, 4);
+			const std::uint64_t candColKey =
+				(static_cast<std::uint64_t>(static_cast<std::uint32_t>(candChunkX)) << 32) |
+				static_cast<std::uint32_t>(candChunkZ);
+			if (!wasActive &&
+			    std::find(stalledColumns.begin(), stalledColumns.end(), candColKey) != stalledColumns.end())
+			{
+				stalledCandidates[i] = 1;
+				continue;
+			}
+
 			// When all leases are occupied, only the active builders can make
 			// progress. The next round starts from the front again, so a renderer
 			// that just completed immediately frees a slot for the nearest waiting
 			// candidate without spreading one step across the whole dirty queue.
-			if (!buildInProgress(candidate))
+			if (!wasActive)
 			{
+				if (failedProbes >= attemptLimit)
+					continue;
 				if (!renderTerrainStagingHasFreeSlot())
 				{
 #if PLATFORM_PS2 && defined(PS2_RENDER_STATS)
@@ -2823,9 +2916,23 @@ bool RenderGlobal::updateRenderers(EntityLiving *entityliving, bool flag)
 					continue;
 			}
 
-			attempted++;
 			const bool worked = meshBudget.run(candidate);
-			madeProgress |= worked;
+			if (worked)
+			{
+				attempted++;
+				madeProgress = true;
+			}
+			else if (!wasActive && !candidate->isTerrainBuildInProgress())
+			{
+				stalledCandidates[i] = 1;
+				++failedProbes;
+				if (candidate->needsUpdate && renderTerrainStagingHasFreeSlot())
+					stalledColumns.push_back(candColKey);
+			}
+			else
+			{
+				attempted++;
+			}
 			if (!candidate->needsUpdate)
 			{
 				candidate->urgentRebuild = false;
@@ -3132,19 +3239,31 @@ void RenderGlobal::markBlockRangeNeedsUpdate(int_t i, int_t j, int_t k, int_t l,
 void RenderGlobal::onChunkPublished(int_t chunkX, int_t chunkZ)
 {
 #if PLATFORM_PS2
-	if (worldRenderers == nullptr)
+	if (worldRenderers == nullptr || renderChunksTall <= 0)
 		return;
 
-	const int_t total = renderChunksWide * renderChunksTall * renderChunksDeep;
-	for (int_t i = 0; i < total; ++i)
+	const int_t neighborCoords[4][2] = {
+		{chunkX - 1, chunkZ},
+		{chunkX + 1, chunkZ},
+		{chunkX, chunkZ - 1},
+		{chunkX, chunkZ + 1},
+	};
+	for (const auto &coord : neighborCoords)
 	{
-		WorldRenderer *renderer = worldRenderers[i];
-		if (renderer == nullptr || !renderer->needsRebuildForPublishedChunk(chunkX, chunkZ))
-			continue;
+		for (int_t ySlot = 0; ySlot < renderChunksTall; ++ySlot)
+		{
+			const int_t index = ps2RendererIndexAtSection(
+				coord[0], verticalStartSection + ySlot, coord[1]);
+			if (index < 0)
+				continue;
+			WorldRenderer *renderer = worldRenderers[index];
+			if (renderer == nullptr || !renderer->needsRebuildForPublishedChunk(chunkX, chunkZ))
+				continue;
 
-		enqueueRendererUpdatePriority(renderer);
-		if (!renderer->needsUpdate)
-			renderer->markDirty();
+			enqueueRendererUpdatePriority(renderer);
+			if (!renderer->needsUpdate)
+				renderer->markDirty();
+		}
 	}
 #else
 	(void)chunkX;

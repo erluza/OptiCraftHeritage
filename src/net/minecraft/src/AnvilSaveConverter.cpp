@@ -64,18 +64,27 @@ std::vector<SaveFormatComparator *> AnvilSaveConverter::getSaveList()
         if (saveVersion != 19132 && saveVersion != 19133)
             continue;
 
+        WorldInfo::recordObservedLastPlayed(info->getLastTimePlayed());
+
         std::string displayName = info->getWorldName();
         if (displayName.empty())
             displayName = name;
 
         result.push_back(new SaveFormatComparator(name, displayName,
-                                                info->getLastTimePlayed(), 0,
+                                                info->getLastTimePlayed(), info->getSizeOnDisk(),
                                                 info->getGameType(),
                                                 saveVersion != getCurrentSaveVersion(),
                                                 info->isHardcoreModeEnabled(),
                                                 info->getSeed()));
     }
 
+    std::stable_sort(result.begin(), result.end(),
+                     [](const SaveFormatComparator *a, const SaveFormatComparator *b)
+                     {
+                         if (a == nullptr || b == nullptr)
+                             return b != nullptr;
+                         return *a < *b;
+                     });
     return result;
 }
 

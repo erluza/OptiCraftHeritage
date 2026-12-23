@@ -114,11 +114,7 @@ public:
 	void emptyMethod1();
 	void spawnPlayerWithLoadedChunks(EntityPlayer *entityplayer);
 	void saveWorld(bool flag, IProgressUpdate *iprogressupdate);
-
-private:
 	void saveLevel();
-
-public:
 	bool getAnimationFrame(int_t i);
 	bool saveAllChunks(int_t progressStage);
 	int_t getBlockId(int_t i, int_t j, int_t k) override;

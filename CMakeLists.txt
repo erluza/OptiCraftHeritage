@@ -249,6 +249,24 @@ if(TARGET Ps2TuningProfileTests)
     target_compile_definitions(Ps2TuningProfileTests PRIVATE PS2_PLATFORM=1 MC_LOG_LEVEL=0)
 endif()
 
+opticraft_add_optional_test(WorldSortingAndRespawnTests
+    tests/WorldSortingAndRespawnTests.cpp
+    src/net/minecraft/src/SaveFormatComparator.cpp
+)
+if(TARGET WorldSortingAndRespawnTests)
+    target_include_directories(WorldSortingAndRespawnTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/net/minecraft/src"
+    )
+endif()
+
+opticraft_add_optional_test(Ps2PadLatchTests
+    tests/Ps2PadLatchTests.cpp
+    src/ps2/input/Ps2PadState.cpp
+)
+if(TARGET Ps2PadLatchTests)
+    target_compile_definitions(Ps2PadLatchTests PRIVATE PS2_PLATFORM=1 MC_LOG_LEVEL=0)
+endif()
+
 # Keep third-party projects small: OptiCraft only needs their static libraries.
 set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "Build zlib examples" FORCE)
 

@@ -60,6 +60,7 @@ public:
 	void loadRenderers();
 	void markAllRenderersDirty();
 	void setAllRenderersVisible();
+	void prepareRenderersForRespawn(EntityLiving *viewer);
 	void renderEntities(Vec3D *vec3d, ICamera *icamera, float f);
 	jstring getDebugInfoRenders();
 	jstring getDebugInfoEntities();

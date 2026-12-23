@@ -10,6 +10,7 @@ public:
     static const int maxDamageArray[4];
 
     int getItemEnchantability() override;
+    ItemStack *onItemRightClick(ItemStack *itemstack, World *world, EntityPlayer *entityplayer) override;
 
     EnumArmorMaterial material;
     int armorType;

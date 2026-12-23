@@ -165,11 +165,20 @@ std::vector<SaveFormatComparator *> SaveConverterMcRegion::getSaveList()
         std::unique_ptr<WorldInfo> info(getWorldInfoUTF8(name));
         MC_LOG_DEBUG("ps2", "  world '%s' level.dat=%s\n", name.c_str(), info ? "OK" : "missing");
         if (!info) continue;
+        WorldInfo::recordObservedLastPlayed(info->getLastTimePlayed());
         std::string displayName = info->getWorldName();
         if (displayName.empty()) displayName = name;
         result.push_back(new SaveFormatComparator(name, displayName, info->getLastTimePlayed(),
-                                                   info->getSizeOnDisk(), false));
+                                                   info->getSizeOnDisk(), info->getGameType(),
+                                                   false, info->isHardcoreModeEnabled(), info->getSeed()));
     }
+    std::stable_sort(result.begin(), result.end(),
+                     [](const SaveFormatComparator *a, const SaveFormatComparator *b)
+                     {
+                         if (a == nullptr || b == nullptr)
+                             return b != nullptr;
+                         return *a < *b;
+                     });
     return result;
 #else
     for (const std::string &entry : listDirectory(baseDirectory))
@@ -179,13 +188,23 @@ std::vector<SaveFormatComparator *> SaveConverterMcRegion::getSaveList()
         std::unique_ptr<WorldInfo> info(getWorldInfoUTF8(name));
         if (!info) continue;
 
+        WorldInfo::recordObservedLastPlayed(info->getLastTimePlayed());
         bool needsConversion = info->getSaveVersion() != 19132;
         std::string displayName = info->getWorldName();
         if (displayName.empty()) displayName = name;
 
         result.push_back(new SaveFormatComparator(name, displayName, info->getLastTimePlayed(),
-                                                   info->getSizeOnDisk(), needsConversion));
+                                                   info->getSizeOnDisk(), info->getGameType(),
+                                                   needsConversion, info->isHardcoreModeEnabled(),
+                                                   info->getSeed()));
     }
+    std::stable_sort(result.begin(), result.end(),
+                     [](const SaveFormatComparator *a, const SaveFormatComparator *b)
+                     {
+                         if (a == nullptr || b == nullptr)
+                             return b != nullptr;
+                         return *a < *b;
+                     });
     return result;
 #endif
 }

@@ -59,7 +59,12 @@ void GuiSelectWorld::loadSaves()
 	ISaveFormat *fmt = mc->getSaveLoader();
 	saveList = fmt->getSaveList();
 	std::stable_sort(saveList.begin(), saveList.end(),
-		[](const SaveFormatComparator *a, const SaveFormatComparator *b) { return *a < *b; });
+		[](const SaveFormatComparator *a, const SaveFormatComparator *b)
+		{
+			if (a == nullptr || b == nullptr)
+				return b != nullptr;
+			return *a < *b;
+		});
 	selectedWorld = -1;
 }
 

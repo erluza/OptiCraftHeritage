@@ -1856,8 +1856,8 @@ LegacyCraftingScreen::LegacyCraftingScreen(InventoryPlayer *playerInventory, Wor
     : inventory(playerInventory), world(worldObj), posX(x), posY(y), posZ(z),
       is2x2Mode(is2x2), entityPlayer(player), selectedCategory(0),
       visibleCategoryCount(0), selectedVisibleTab(0),
-      craftHoldTicks(0), ps2ActionReleaseLatch(true),
-      navRepeatMs(0),
+      craftHoldTicks(0), ps2ActionReleaseLatch(false),
+      navRepeatMs(0), tabRepeatMs(0),
       guiLeft(0), guiTop(0), xSize(282), ySize(168),
       ownerPlayerIndex(-1),
       invZoneActive(false), invCursorRow(0), invCursorCol(0), grabbedSlotIndex(-1),
@@ -1960,6 +1960,15 @@ void LegacyCraftingScreen::initGui()
     invCursorRow = 0;
     invCursorCol = 0;
     grabbedSlotIndex = -1;
+#if PLATFORM_PS2
+    const Ps2PadSnapshot &padNow = ps2PadGetSnapshot(getOwnerPlayerIndex());
+    ps2ActionReleaseLatch = (padNow.held & PS2_PAD_CROSS) != 0;
+#else
+    ps2ActionReleaseLatch = false;
+#endif
+    craftHoldTicks = 0;
+    navRepeatMs = 0;
+    tabRepeatMs = 0;
 
     // Revive path: the screen object may come back from ownedGuiScreens after
     // onGuiClosed already tore the workbench container down -- rebuild the
@@ -3643,13 +3652,13 @@ void LegacyCraftingScreen::drawInventoryCrafting(int_t mouseX, int_t mouseY)
     if (is2x2Mode)
     {
         const std::string buttons[] = {"L1/R1", "D-Pad", "Cross", "Triangle", "Circle"};
-        const std::string actions[] = {uiText("Category"), uiText("Navigate"), uiText("Craft/Move"), uiText("Inventory"), uiText("Back")};
+        const std::string actions[] = {uiText("Category"), uiText("Navigate"), uiText("Create"), uiText("Inventory"), uiText("Back")};
         drawControlHintRow(mc, width, legacyHintRowY(height), buttons, actions, 5);
     }
     else
     {
         const std::string buttons[] = {"L1/R1", "D-Pad", "Cross", "Circle"};
-        const std::string actions[] = {uiText("Category"), uiText("Navigate"), uiText("Craft/Move"), uiText("Back")};
+        const std::string actions[] = {uiText("Category"), uiText("Navigate"), uiText("Create"), uiText("Back")};
         drawControlHintRow(mc, width, legacyHintRowY(height), buttons, actions, 4);
     }
 #else
@@ -3726,42 +3735,48 @@ void LegacyCraftingScreen::updateScreen()
     GuiScreen::updateScreen();
 }
 
-#if PLATFORM_3DS
-void LegacyCraftingScreen::legacyNavigationRepeat(const PlatformTextInputSnapshot &pad)
+void LegacyCraftingScreen::stepHoldRepeat(unsigned int heldNavBits, unsigned int pressedNavBits,
+                                          unsigned int heldTabBits, unsigned int pressedTabBits)
 {
-    // Hold-to-repeat for the navigation bits -- the D-pad's own bits, which
-    // the circle pad also rides while a screen is open (DsInput's
-    // menuStickNavBits feeds both channels). The 250 ms/90 ms cadence is
-    // ContainerSlotNavigator's, so the carousel and the strip scroll while a
-    // direction is held instead of stepping once per push.
     constexpr int kRepeatDelayMs = 250;
-    constexpr int kRepeatIntervalMs = 90;
-
-    const unsigned int heldBits =
-        pad.held & (PLATFORM_TEXT_LEFT | PLATFORM_TEXT_RIGHT | PLATFORM_TEXT_UP | PLATFORM_TEXT_DOWN);
-    // A fresh press steps through the edge handlers in
-    // handleSpecializedMenuInput; arm the delay here and let this frame pass.
-    if ((pad.pressed & heldBits) != 0)
-    {
-        navRepeatMs = consoleInputNowMs() + kRepeatDelayMs;
-        return;
-    }
+    constexpr int kNavRepeatIntervalMs = 90;
+    constexpr int kTabRepeatIntervalMs = 150;
 
     const int now = consoleInputNowMs();
-    if (heldBits == 0 || now < navRepeatMs)
-        return;
 
-    int dirX = 0;
-    int dirY = 0;
-    if (heldBits & PLATFORM_TEXT_LEFT)       dirX = -1;
-    else if (heldBits & PLATFORM_TEXT_RIGHT) dirX = 1;
-    else if (heldBits & PLATFORM_TEXT_UP)    dirY = 1;
-    else if (heldBits & PLATFORM_TEXT_DOWN)  dirY = -1;
-    navRepeatMs = now + kRepeatIntervalMs;
-    if (dirX != 0 || dirY != 0)
-        handleNavigation(dirX, dirY);
+    const unsigned int activeNav =
+        heldNavBits & (PLATFORM_TEXT_LEFT | PLATFORM_TEXT_RIGHT | PLATFORM_TEXT_UP | PLATFORM_TEXT_DOWN);
+    if ((pressedNavBits & activeNav) != 0)
+    {
+        navRepeatMs = now + kRepeatDelayMs;
+    }
+    else if (activeNav != 0 && now >= navRepeatMs)
+    {
+        int dirX = 0;
+        int dirY = 0;
+        if (activeNav & PLATFORM_TEXT_LEFT)       dirX = -1;
+        else if (activeNav & PLATFORM_TEXT_RIGHT) dirX = 1;
+        else if (activeNav & PLATFORM_TEXT_UP)    dirY = 1;
+        else if (activeNav & PLATFORM_TEXT_DOWN)  dirY = -1;
+        navRepeatMs = now + kNavRepeatIntervalMs;
+        if (dirX != 0 || dirY != 0)
+            handleNavigation(dirX, dirY);
+    }
+
+    const unsigned int activeTabs = heldTabBits & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE);
+    if ((pressedTabBits & activeTabs) != 0)
+    {
+        tabRepeatMs = now + kRepeatDelayMs;
+    }
+    else if (activeTabs != 0 && now >= tabRepeatMs)
+    {
+        tabRepeatMs = now + kTabRepeatIntervalMs;
+        if (activeTabs & PLATFORM_TEXT_PREV_PAGE)
+            changeCategory(-1);
+        else if (activeTabs & PLATFORM_TEXT_NEXT_PAGE)
+            changeCategory(1);
+    }
 }
-#endif
 
 void LegacyCraftingScreen::handleSpecializedMenuInput()
 {
@@ -3793,10 +3808,14 @@ void LegacyCraftingScreen::handleSpecializedMenuInput()
     }
 
 #if PLATFORM_PS2
-    const Ps2PadSnapshot &ps2Pad = ps2PadGetSnapshot(getOwnerPlayerIndex());
-    if (ps2Pad.connected)
+    const int padPort = getOwnerPlayerIndex();
+    const Ps2PadSnapshot &ps2Pad = ps2PadGetSnapshot(padPort);
+    // Drain the cross-frame edge latch instead of reading ps2Pad.pressed:
+    // pad polling runs per render frame while runTick() runs at 20 Hz, so raw
+    // pressed edges between ticks were silently discarded before this ran.
+    unsigned short pressed = ps2PadConsumePressed(padPort);
+    if (ps2Pad.connected || pressed != 0)
     {
-        unsigned short pressed = ps2Pad.pressed;
         if (ps2ActionReleaseLatch)
         {
             pressed &= ~PS2_PAD_CROSS;
@@ -3804,12 +3823,32 @@ void LegacyCraftingScreen::handleSpecializedMenuInput()
                 ps2ActionReleaseLatch = false;
         }
 
-        if (pressed & PS2_PAD_L1) changeCategory(-1);
-        if (pressed & PS2_PAD_R1) changeCategory(1);
+        const bool prevTabPressed = (pressed & (PS2_PAD_L1 | PS2_PAD_L2)) != 0;
+        const bool nextTabPressed = (pressed & (PS2_PAD_R1 | PS2_PAD_R2)) != 0;
+        if (prevTabPressed) changeCategory(-1);
+        if (nextTabPressed) changeCategory(1);
         if (pressed & PS2_PAD_LEFT)  handleNavigation(-1, 0);
         if (pressed & PS2_PAD_RIGHT) handleNavigation(1, 0);
         if (pressed & PS2_PAD_UP)    handleNavigation(0, 1);
         if (pressed & PS2_PAD_DOWN)  handleNavigation(0, -1);
+
+        const unsigned int ps2HeldNav =
+            ((ps2Pad.held & PS2_PAD_LEFT) ? PLATFORM_TEXT_LEFT : 0u) |
+            ((ps2Pad.held & PS2_PAD_RIGHT) ? PLATFORM_TEXT_RIGHT : 0u) |
+            ((ps2Pad.held & PS2_PAD_UP) ? PLATFORM_TEXT_UP : 0u) |
+            ((ps2Pad.held & PS2_PAD_DOWN) ? PLATFORM_TEXT_DOWN : 0u);
+        const unsigned int ps2PressedNav =
+            ((pressed & PS2_PAD_LEFT) ? PLATFORM_TEXT_LEFT : 0u) |
+            ((pressed & PS2_PAD_RIGHT) ? PLATFORM_TEXT_RIGHT : 0u) |
+            ((pressed & PS2_PAD_UP) ? PLATFORM_TEXT_UP : 0u) |
+            ((pressed & PS2_PAD_DOWN) ? PLATFORM_TEXT_DOWN : 0u);
+        const unsigned int ps2HeldTab =
+            ((ps2Pad.held & (PS2_PAD_L1 | PS2_PAD_L2)) ? PLATFORM_TEXT_PREV_PAGE : 0u) |
+            ((ps2Pad.held & (PS2_PAD_R1 | PS2_PAD_R2)) ? PLATFORM_TEXT_NEXT_PAGE : 0u);
+        const unsigned int ps2PressedTab =
+            (prevTabPressed ? PLATFORM_TEXT_PREV_PAGE : 0u) |
+            (nextTabPressed ? PLATFORM_TEXT_NEXT_PAGE : 0u);
+        stepHoldRepeat(ps2HeldNav, ps2PressedNav, ps2HeldTab, ps2PressedTab);
 
         // In the strip zone the action button moves items; on the recipes it
         // crafts.
@@ -3867,17 +3906,30 @@ void LegacyCraftingScreen::handleSpecializedMenuInput()
     const PlatformTextInputSnapshot pad = platformTextInputSnapshot(platformMenuPad());
     if (pad.connected)
     {
+#if PLATFORM_PC
+        // On desktop, InputBackend_PC already emits synthetic keyboard events
+        // (Arrows, PgUp/PgDn, Enter, Esc) handled by keyTyped(), so only read
+        // buttons here that have no keyboard mirror (Y -> open inventory in 2x2).
+        if ((pad.pressed & PLATFORM_TEXT_SHIFT) != 0 && is2x2Mode)
+        {
+            EntityPlayer *p = entityPlayer ? entityPlayer : (mc ? static_cast<EntityPlayer*>(mc->thePlayer) : nullptr);
+            if (p != nullptr)
+            {
+                if (mc->isSplitScreenActive())
+                    mc->displayPlayerScreen(getOwnerPlayerIndex(), new GuiInventory(p));
+                else
+                    mc->displayGuiScreen(new GuiInventory(p));
+                return;
+            }
+        }
+#else
         if (pad.pressed & PLATFORM_TEXT_PREV_PAGE) changeCategory(-1);
         if (pad.pressed & PLATFORM_TEXT_NEXT_PAGE) changeCategory(1);
         if (pad.pressed & PLATFORM_TEXT_LEFT)  handleNavigation(-1, 0);
         if (pad.pressed & PLATFORM_TEXT_RIGHT) handleNavigation(1, 0);
         if (pad.pressed & PLATFORM_TEXT_UP)    handleNavigation(0, 1);
         if (pad.pressed & PLATFORM_TEXT_DOWN)  handleNavigation(0, -1);
-#if PLATFORM_3DS
-        // Held directions repeat (D-pad and circle pad alike -- the stick
-        // rides these same bits through DsInput's menu channel).
-        legacyNavigationRepeat(pad);
-#endif
+        stepHoldRepeat(pad.held, pad.pressed, pad.held, pad.pressed);
         // Category tabs ride the same shoulders the virtual keyboard uses as
         // SPACE/SHIFT (3DS L/R, GC-pad X/Z, Wiimote MINUS/2) -- the same
         // role PS2's L1/R1 play above. Before this the tabs had no button on
@@ -3920,6 +3972,7 @@ void LegacyCraftingScreen::handleSpecializedMenuInput()
         {
             craftHoldTicks = 0;
         }
+#endif
     }
 }
 

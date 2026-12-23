@@ -2,6 +2,7 @@
 
 #include "GuiScreen.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -23,6 +24,9 @@ struct FileBrowserRow
     FileBrowserRowKind kind = FileBrowserRowKind::Folder;
     std::string label;
     std::string fullPath;
+    std::int64_t lastPlayed = 0;
+    int_t gameType = 0;
+    bool hardcore = false;
     // A folder that holds level.dat: it can be opened as a Minecraft world
     // instead of being entered. Only set in the world-selection modes.
     bool isWorld = false;

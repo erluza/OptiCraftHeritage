@@ -92,10 +92,11 @@ private:
     // desynced every later click.
     void legacyCloseScreen();
 
-    // Circle-pad/D-pad hold-repeat (3DS): a held navigation direction steps
-    // again on the console's repeat cadence. The deadline lives here so a
-    // re-opened screen never inherits a running timer.
-    void legacyNavigationRepeat(const PlatformTextInputSnapshot &pad);
+    // Circle-pad/D-pad & shoulder hold-repeat: a held navigation or category
+    // direction steps again on the console repeat cadence. Deadlines live
+    // here so a re-opened screen never inherits a running timer.
+    void stepHoldRepeat(unsigned int heldNavBits, unsigned int pressedNavBits,
+                        unsigned int heldTabBits, unsigned int pressedTabBits);
 
     InventoryPlayer *inventory;
     World *world;
@@ -125,6 +126,7 @@ private:
     // Hold-repeat deadline for the navigation bits (3DS -- see
     // legacyNavigationRepeat), in consoleInputNowMs time.
     int_t navRepeatMs;
+    int_t tabRepeatMs;
     int_t guiLeft;
     int_t guiTop;
     int_t xSize;

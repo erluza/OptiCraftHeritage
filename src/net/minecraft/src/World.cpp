@@ -817,6 +817,15 @@ ChunkCoordinates *World::getEntrancePortalLocation()
 
 void World::setSpawnLocation()
 {
+    const bool previousFindingSpawnPoint = findingSpawnPoint;
+    findingSpawnPoint = true;
+    struct FindingSpawnGuard
+    {
+        bool &flag;
+        bool prev;
+        ~FindingSpawnGuard() { flag = prev; }
+    } spawnGuard{findingSpawnPoint, previousFindingSpawnPoint};
+
     if (worldInfo->getSpawnY() <= 0)
     {
         worldInfo->setSpawnY(64);
