@@ -22,8 +22,11 @@ namespace Ps2MemoryCardFileSystem
     std::int64_t getFileSize(const std::string& path);
     bool readFileRange(const std::string& path, std::size_t offset, void* out, std::size_t length);
     bool exists(const std::string& path);
+    bool isDirectory(const std::string& path);
     bool removeFile(const std::string& path);
     bool listEntries(const std::string& path, std::vector<std::string>& out);
+    bool hadPartialDirRead();
+    bool lastWriteInsufficientSpace();
 }
 
 #endif // PS2_PLATFORM

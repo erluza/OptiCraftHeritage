@@ -134,18 +134,21 @@ void requestClose()
 // Display functions
 void setDisplayMode(const DisplayMode &display_mode)
 {
-	if (!display_mode.isFullscreen())
+	GLFWwindow *window = GLContext::detail::getWindow();
+	const bool wantFullscreen = display_mode.isFullscreen() != 0;
+	if (!wantFullscreen)
 	{
 		// The caller works in framebuffer pixels; GLFW sizes the window in
 		// screen coordinates.
-		int window_width, window_height;
-		framebufferToWindowSize(GLContext::detail::getWindow(),
+		int window_width = 0, window_height = 0;
+		framebufferToWindowSize(window,
 		                        std::max(1, display_mode.getWidth()),
 		                        std::max(1, display_mode.getHeight()),
 		                        window_width, window_height);
 		windowed_width = window_width;
 		windowed_height = window_height;
-		glfwSetWindowSize(GLContext::detail::getWindow(), windowed_width, windowed_height);
+		if (window != nullptr)
+			glfwSetWindowSize(window, windowed_width, windowed_height);
 		current_display_mode = DisplayMode(std::max(1, display_mode.getWidth()),
 		                                   std::max(1, display_mode.getHeight()));
 	}
@@ -153,12 +156,50 @@ void setDisplayMode(const DisplayMode &display_mode)
 	{
 		current_display_mode = display_mode;
 	}
-	setFullscreen(display_mode.isFullscreen());
+	setFullscreen(wantFullscreen);
+	if (!wantFullscreen && window != nullptr && glfwGetWindowMonitor(window) == nullptr)
+	{
+#if defined(MC_WIN32)
+		if (pcRenderBackendIsDirect3D9())
+		{
+			pcD3D9RequestResize();
+			pcD3D9ApplyPendingResize();
+		}
+#endif
+		if (pcRenderBackendIsSoftware())
+		{
+			pcSoftwareRequestResize();
+			pcSoftwareApplyPendingResize();
+		}
+		refreshDisplayMode(window, false);
+	}
 }
 
 DisplayMode getDisplayMode()
 {
 	return current_display_mode;
+}
+
+DisplayMode getDesktopDisplayMode()
+{
+	int width = 1920;
+	int height = 1080;
+	int refresh = 60;
+	GLFWmonitor *monitor = glfwGetPrimaryMonitor();
+	if (monitor != nullptr)
+	{
+		const GLFWvidmode *mode = glfwGetVideoMode(monitor);
+		if (mode != nullptr)
+		{
+			if (mode->width > 0)
+				width = mode->width;
+			if (mode->height > 0)
+				height = mode->height;
+			if (mode->refreshRate > 0)
+				refresh = mode->refreshRate;
+		}
+	}
+	return DisplayMode(width, height, 32, refresh);
 }
 
 void setTitle(const jstring &string)
@@ -201,6 +242,11 @@ void setFullscreen(bool fullscreen)
 	}
 	else
 	{
+		if (windowed_x <= 0 && windowed_y <= 0)
+		{
+			windowed_x = 40;
+			windowed_y = 40;
+		}
 		glfwSetWindowMonitor(window, nullptr, windowed_x, windowed_y,
 		                      windowed_width, windowed_height, GLFW_DONT_CARE);
 	}

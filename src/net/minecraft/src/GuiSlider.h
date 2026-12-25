@@ -10,6 +10,7 @@ class GuiSlider : public GuiButton
 {
 public:
 	GuiSlider(int_t id, int_t x, int_t y, EnumOptions *option, const std::string &text, float_t value);
+	~GuiSlider() override;
 
 protected:
 	int_t getHoverState(bool hovered) override;
@@ -26,4 +27,6 @@ public:
 
 private:
 	EnumOptions *idFloat;
+	Minecraft *dragMinecraft;
+	bool videoOutputDragLocked;
 };

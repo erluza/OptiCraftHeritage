@@ -434,7 +434,7 @@ set(3DS_SD_ROOT "${CMAKE_SOURCE_DIR}/bin/3ds/sd")
 set(3DS_APP_DIR "${3DS_SD_ROOT}/opticraft")
 file(MAKE_DIRECTORY "${3DS_APP_DIR}")
 
-if(EXISTS "${CMAKE_SOURCE_DIR}/resources/proto/proto.pak")
+if(OPTICRAFT_ENABLE_MULTIVERSION AND EXISTS "${CMAKE_SOURCE_DIR}/resources/proto/proto.pak")
     add_custom_command(TARGET OptiCraft POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_SOURCE_DIR}/resources/proto/proto.pak" "${3DS_APP_DIR}/proto.pak"

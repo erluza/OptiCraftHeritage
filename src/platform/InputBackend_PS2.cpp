@@ -26,13 +26,20 @@ std::uint32_t mapTextButtons(unsigned short bits)
 }
 }
 
+constexpr unsigned short kMappedTextButtonsMask =
+    PS2_PAD_LEFT | PS2_PAD_RIGHT | PS2_PAD_UP | PS2_PAD_DOWN |
+    PS2_PAD_CROSS | PS2_PAD_SQUARE | PS2_PAD_SELECT | PS2_PAD_TRIANGLE |
+    PS2_PAD_START | PS2_PAD_CIRCLE | PS2_PAD_L1 | PS2_PAD_R1;
+
 PlatformTextInputSnapshot platformTextInputSnapshot(int port)
 {
     PlatformTextInputSnapshot out;
     const Ps2PadSnapshot& pad = ps2PadGetSnapshot(port);
     out.connected = pad.connected;
     out.held = mapTextButtons(pad.held);
-    out.pressed = mapTextButtons(ps2PadConsumePressed(port));
+    // Only clear the bits mapped above so unmapped triggers (L2/R2) remain
+    // latched for screens that read them later in updateScreen().
+    out.pressed = mapTextButtons(ps2PadConsumePressedMask(port, kMappedTextButtonsMask));
     return out;
 }
 
@@ -107,4 +114,17 @@ const PlatformKeyboardHints& platformKeyboardHints()
 const char* platformInputDebugLine()
 {
     return "";
+}
+
+bool platformVideoResetComboHeld()
+{
+    constexpr unsigned short kResetChord =
+        PS2_PAD_L1 | PS2_PAD_R1 | PS2_PAD_L2 | PS2_PAD_R2;
+    for (int port = 0; port < 2; ++port)
+    {
+        const Ps2PadSnapshot& pad = ps2PadGetSnapshot(port);
+        if (pad.connected && (pad.held & kResetChord) == kResetChord)
+            return true;
+    }
+    return false;
 }

@@ -27,7 +27,6 @@ constexpr int_t BUTTON_DEADZONE = 602;
 constexpr int_t BUTTON_DONE = 600;
 // Opens GuiPlayerSettings; the offline name itself lives on that screen now.
 constexpr int_t BUTTON_PLAYER_SETTINGS = 606;
-constexpr int_t BUTTON_SPLITSCREEN_LAYOUT = 607;
 constexpr int_t BUTTON_AUTO_JUMP = 608;
 constexpr int_t BUTTON_LEGACY_IN_GAME_GUI = 609;
 constexpr int_t BUTTON_ORIGINAL_LOGO = 611;
@@ -69,11 +68,6 @@ void LegacyHeritageOptions::initGui()
 #if PLATFORM_HAS_ASPECT_RATIO_OPTION
     controlList.push_back(new LegacyGuiButton(BUTTON_ASPECT_RATIO, leftX, legacyLayout.rowY(2), colW, h,
         settings->getKeyBinding(EnumOptions::ASPECT_RATIO)));
-#endif
-
-#if PLATFORM_PS2 || PLATFORM_WII
-    controlList.push_back(new LegacyGuiButton(BUTTON_SPLITSCREEN_LAYOUT, leftX, legacyLayout.rowY(3), colW, h,
-        settings->getKeyBinding(EnumOptions::SPLITSCREEN_LAYOUT)));
 #endif
 
 #if PLATFORM_HAS_CONTROLLER_CALIBRATION
@@ -147,14 +141,6 @@ void LegacyHeritageOptions::actionPerformed(GuiButton *button)
         return;
     }
 #endif
-
-    if (button->id == BUTTON_SPLITSCREEN_LAYOUT)
-    {
-        settings->setOptionValue(EnumOptions::SPLITSCREEN_LAYOUT, 1);
-        button->displayString = settings->getKeyBinding(EnumOptions::SPLITSCREEN_LAYOUT);
-        settings->saveOptions();
-        return;
-    }
 
     if (button->id == BUTTON_LEGACY_UI)
     {

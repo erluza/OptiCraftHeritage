@@ -82,6 +82,7 @@ void requestClose();
 // Display functions
 void setDisplayMode(const DisplayMode &display_mode);
 DisplayMode getDisplayMode();
+DisplayMode getDesktopDisplayMode();
 
 void setTitle(const jstring &string);
 void setFullscreen(bool fullscreen);

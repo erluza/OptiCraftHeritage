@@ -2293,9 +2293,14 @@ ChatClickData *GuiIngame::getChatClickData(int_t rawMouseX, int_t rawMouseY)
 	if (!isChatOpen())
 		return nullptr;
 	ScaledResolution scaled(mc->gameSettings, mc->displayWidth, mc->displayHeight);
-	const double guiScale = scaled.getScaleFactorExact();
-	int_t mouseY = static_cast<int_t>(rawMouseY / guiScale) - 40;
-	int_t mouseX = static_cast<int_t>(rawMouseX / guiScale) - 3;
+	const double scaleX = (mc->displayWidth > 0)
+		? (scaled.field_25121_a / static_cast<double>(mc->displayWidth))
+		: (1.0 / scaled.getScaleFactorExact());
+	const double scaleY = (mc->displayHeight > 0)
+		? (scaled.field_25120_b / static_cast<double>(mc->displayHeight))
+		: (1.0 / scaled.getScaleFactorExact());
+	int_t mouseY = static_cast<int_t>(rawMouseY * scaleY) - 40;
+	int_t mouseX = static_cast<int_t>(rawMouseX * scaleX) - 3;
 	if (mouseX < 0 || mouseY < 0)
 		return nullptr;
 	int_t visible = std::min(20, (int_t)chatMessageList.size());

@@ -2,7 +2,6 @@
 
 #ifdef PS2_PLATFORM
 
-#include "client/GuiSplitScreenWarning.h"
 #include "client/Minecraft.h"
 #include "net/minecraft/src/EntityPlayerSP.h"
 #include "net/minecraft/src/World.h"
@@ -32,116 +31,11 @@ namespace Ps2SplitScreen
 {
 
 static constexpr float SPLITSCREEN_MAX_DIST = 32.0f;
-static Session s_sessionP2("Player 2", "");
-
-static bool isSpanishLanguage()
-{
-    StringTranslate *tr = StringTranslate::getInstance();
-    return (tr != nullptr && tr->getCurrentLanguage().rfind("es_", 0) == 0);
-}
-
 void joinPlayer2(Minecraft *mc)
 {
-    if (mc == nullptr || mc->theWorld == nullptr || mc->thePlayer == nullptr || mc->thePlayer2 != nullptr)
-        return;
-
-    if (mc->theWorld->multiplayerWorld)
-        return;
-
-    WorldInfo *worldInfo = mc->theWorld->getWorldInfo();
-    if (worldInfo == nullptr || !worldInfo->isLimitedWorld())
-    {
-        if (mc->ingameGUI != nullptr)
-        {
-            if (isSpanishLanguage())
-                mc->ingameGUI->addChatMessage("\xc2\xa7" "c[Pantalla Dividida] Solo disponible en mundos Antiguos (256x256).");
-            else
-                mc->ingameGUI->addChatMessage("\xc2\xa7" "c[Split-Screen] Only available in Old (256x256) worlds.");
-        }
-        return;
-    }
-
-    mc->thePlayerOne = mc->thePlayer;
-
-    EntityPlayerSP *p2 = new EntityPlayerSP(mc, mc->theWorld, &s_sessionP2, mc->theWorld->worldProvider->worldType);
-    delete p2->movementInput;
-    p2->movementInput = new MovementInputFromOptions(mc->gameSettings, 1);
-
-    const std::string skinP2 = SkinManager::getPlayer2SkinTexture();
-    if (!skinP2.empty())
-    {
-        p2->skinUrl = "";
-        p2->setEntityTexture(skinP2);
-    }
-
-    bool loadedSavedData = false;
-    if (mc->theWorld != nullptr && mc->theWorld->getWorldInfo() != nullptr)
-    {
-        NBTTagCompound *p2Tag = mc->theWorld->getWorldInfo()->getPlayer2NBTTagCompound();
-        if (p2Tag != nullptr)
-        {
-            p2->readFromNBT(p2Tag);
-            loadedSavedData = true;
-            if (!skinP2.empty())
-            {
-                p2->skinUrl = "";
-                p2->setEntityTexture(skinP2);
-            }
-        }
-    }
-
-    if (!loadedSavedData)
-    {
-        p2->setLocationAndAngles(
-            mc->thePlayer->posX + 1.0,
-            mc->thePlayer->posY,
-            mc->thePlayer->posZ + 1.0,
-            mc->thePlayer->rotationYaw,
-            mc->thePlayer->rotationPitch
-        );
-        p2->capabilities = mc->thePlayer->capabilities;
-    }
-    else
-    {
-        double dx = p2->posX - mc->thePlayer->posX;
-        double dz = p2->posZ - mc->thePlayer->posZ;
-        double distSq = dx * dx + dz * dz;
-        if (p2->dimension != mc->thePlayer->dimension || distSq > (SPLITSCREEN_MAX_DIST * SPLITSCREEN_MAX_DIST))
-        {
-            p2->dimension = mc->thePlayer->dimension;
-            p2->setLocationAndAngles(
-                mc->thePlayer->posX + 1.0,
-                mc->thePlayer->posY,
-                mc->thePlayer->posZ + 1.0,
-                mc->thePlayer->rotationYaw,
-                mc->thePlayer->rotationPitch
-            );
-        }
-    }
-
-    mc->theWorld->spawnEntityInWorld(p2);
-
-    mc->thePlayer2 = p2;
-    mc->setSplitScreenActive(true);
-    if (mc->gameSettings != nullptr)
-        mc->gameSettings->thirdPersonView = 0;
-
-    if (mc->sndManager != nullptr)
-        mc->sndManager->playSoundFX("random.levelup", 1.0f, 1.0f);
-
-    if (mc->ingameGUI != nullptr)
-    {
-        if (isSpanishLanguage())
-        {
-            mc->ingameGUI->addChatMessage("\xc2\xa7" "a[P2] Jugador 2 conectado!");
-            mc->ingameGUI->addChatMessage("\xc2\xa7" "b[P2] [X] Saltar | [R3] Agachar | [Cuadrado] Inventario");
-        }
-        else
-        {
-            mc->ingameGUI->addChatMessage("\xc2\xa7" "a[P2] Player 2 connected!");
-            mc->ingameGUI->addChatMessage("\xc2\xa7" "b[P2] [X] Jump | [R3] Sneak | [Square] Inventory");
-        }
-    }
+    // Player 2 / split-screen joining is intentionally disabled on PS2.
+    // The second DualShock can no longer spawn Player 2 or open the warning.
+    (void)mc;
 }
 
 void leavePlayer2(Minecraft *mc)
@@ -193,29 +87,7 @@ void tick(Minecraft *mc)
     s_prevTickHeld = pad2.held;
 
     if (mc->thePlayer2 == nullptr)
-    {
-        if ((tickPressed & PS2_PAD_START) && mc->theWorld != nullptr && !mc->theWorld->multiplayerWorld &&
-            mc->thePlayer != nullptr && mc->currentScreen == nullptr)
-        {
-            WorldInfo *worldInfo = mc->theWorld->getWorldInfo();
-            if (worldInfo != nullptr && worldInfo->isLimitedWorld())
-            {
-                // Antes de arrancar el splitscreen, avisar que es experimental.
-                // El modal lo controla el pad 2 (el mismo que lo abrió).
-                mc->setScreenOwnedByPlayer2(true);
-                ps2SetMenuPad(1);
-                ps2SetMenuOwnerPad(1);
-                mc->displayGuiScreen(new GuiSplitScreenWarning());
-            }
-            else
-            {
-                // joinPlayer2() muestra el mensaje de que solo funciona en
-                // mundos Antiguos (256x256).
-                joinPlayer2(mc);
-            }
-        }
         return;
-    }
 
     EntityPlayerSP *p2 = mc->thePlayer2;
 

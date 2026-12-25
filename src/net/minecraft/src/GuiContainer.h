@@ -81,6 +81,8 @@ private:
 	bool getIsMouseOverSlot(Slot *slot, int_t mouseX, int_t mouseY);
 
 protected:
+	void syncControllerNavigator(bool activateOnNewScreen = false);
+	bool isControllerOwnedMouseClick(int_t button) const;
 	void mouseClicked(int_t x, int_t y, int_t button) override;
 	void mouseMovedOrUp(int_t x, int_t y, int_t button) override;
 	void keyTyped(char_t c, int_t key) override;

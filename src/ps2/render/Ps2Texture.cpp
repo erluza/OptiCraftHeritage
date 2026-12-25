@@ -328,6 +328,42 @@ extern "C" int ps2_dbg_vram_recycled_kb()
     return (int)(total / 1024);
 }
 
+void ps2_texture_reset_vram()
+{
+    s_vramFreeCount = 0;
+    for (unsigned int i = 1; i < PS2_MAX_TEX; ++i)
+    {
+        PS2Tex& te = s_tex[i];
+        if (!te.valid)
+            continue;
+        te.gs.Vram = 0;
+        te.vramSize = 0;
+        te.uploaded = false;
+        te.dirtyUpload = (te.cpuMem != nullptr)
+#ifdef PS2_ENABLE_PSMT8
+            || (te.cpuIdx != nullptr && te.clut != nullptr)
+#endif
+            ;
+        te.dirtyPageRows = 0;
+#ifdef PS2_ENABLE_PSMT8
+        te.normalVramClut = 0;
+        te.legacyVramClut = 0;
+        te.clutVramSize = 0;
+        te.gs.VramClut = 0;
+        te.dirtyLegacyClut = false;
+#endif
+#if PS2_TEX_MIPS
+        for (int l = 0; l < PS2_TERRAIN_MIP_MAX_LEVELS; ++l)
+        {
+            te.mip[l].vram = 0;
+            te.mip[l].vramSize = 0;
+            if (te.mip[l].idx != nullptr && l < te.mipLevels)
+                te.dirtyMipLevels |= (1u << l);
+        }
+#endif
+    }
+}
+
 #if PS2_TEX_MIPS
 // Drops every level beyond 0: index copies, VRAM blocks and the dirty bits.
 // Called on delete, on a level-0 re-specification (the chain belongs to the

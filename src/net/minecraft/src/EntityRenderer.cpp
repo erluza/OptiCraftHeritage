@@ -62,6 +62,7 @@
 #include "pc/lwjgl/Display.h"
 #include "pc/lwjgl/Keyboard.h"
 #include "pc/lwjgl/Mouse.h"
+#include "platform/VideoCanvasNormalization.h"
 #include "InventoryPlayer.h"
 #include "WorldChunkManager.h"
 #include "BiomeGenBase.h"
@@ -1037,14 +1038,29 @@ void EntityRenderer::orientCamera(float partialTicks)
 void EntityRenderer::setupCameraTransform(float partialTicks, int anaglyphPass)
 {
     farPlaneDistance = static_cast<float>(Config::getRenderDistanceFine());
+    int_t aspectW = mc->displayWidth;
+    int_t aspectH = mc->displayHeight;
+#if PLATFORM_PS2
+    {
+        const bool verticalSplit = mc->gameSettings != nullptr && mc->gameSettings->splitscreenVertical;
+        const bool isSplitViewport = VideoOutputMode::isSplitViewportDimensions(
+            mc->displayWidth, mc->displayHeight,
+            lwjgl::Display::getWidth(), lwjgl::Display::getHeight(),
+            mc->isSplitScreenActive(), verticalSplit);
+        const int_t activeMode = mc->gameSettings != nullptr ? mc->gameSettings->videoOutputMode : VideoOutputMode::Default;
+        VideoOutputMode::resolveCanvasForCurrentMode(
+            mc->displayWidth, mc->displayHeight, activeMode,
+            isSplitViewport, verticalSplit, aspectW, aspectH);
+    }
+#endif
     // [WII 16:9] ConsoleAspectRatio calcula la relación de aspecto anamórfica exacta según mc->gameSettings->widescreen
     // para proyectar el mundo cúbico sin estiramiento horizontal en televisores 16:9 con señal EFB 640x480.
 #if PLATFORM_FLOAT_VERTEX_MATH
     float projectionAspect = static_cast<float>(ConsoleAspectRatio::getProjectionAspect(
-        mc->displayWidth, mc->displayHeight, mc->gameSettings->widescreen));
+        aspectW, aspectH, mc->gameSettings->widescreen));
 #else
     double projectionAspect = ConsoleAspectRatio::getProjectionAspect(
-        mc->displayWidth, mc->displayHeight, mc->gameSettings->widescreen);
+        aspectW, aspectH, mc->gameSettings->widescreen);
 #endif
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
     if (mc->isSplitScreenActive() && mc->thePlayer2 != nullptr)

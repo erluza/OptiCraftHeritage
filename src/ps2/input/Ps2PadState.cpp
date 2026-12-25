@@ -18,10 +18,15 @@ const Ps2PadSnapshot& ps2PadGetSnapshot(int port)
 
 unsigned short ps2PadConsumePressed(int port)
 {
+	return ps2PadConsumePressedMask(port, 0xFFFF);
+}
+
+unsigned short ps2PadConsumePressedMask(int port, unsigned short mask)
+{
 	if (port < 0 || port >= PS2_MAX_PADS)
 		port = 0;
-	const unsigned short pressed = s_latchedPressed[port];
-	s_latchedPressed[port] = 0;
+	const unsigned short pressed = static_cast<unsigned short>(s_latchedPressed[port] & mask);
+	s_latchedPressed[port] = static_cast<unsigned short>(s_latchedPressed[port] & ~mask);
 	return pressed;
 }
 

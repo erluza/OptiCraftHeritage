@@ -210,3 +210,8 @@ const char* platformInputDebugLine()
 {
     return dsInputDebugLine();
 }
+
+bool platformVideoResetComboHeld()
+{
+    return false;
+}

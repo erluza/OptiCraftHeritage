@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LegacyOptionsScreen.h"
+#include "platform/VideoOutputModePolicy.h"
 
 class GuiButton;
 class LegacyOptionCheckbox;
@@ -12,6 +13,7 @@ public:
     LegacyVideoOptions(GuiScreen *parent, GameSettings *settings,
         LegacyOptionsBackgroundMode backgroundMode = LegacyOptionsBackgroundMode::Panorama);
     void initGui() override;
+    void updateScreen() override;
     void drawScreen(int_t mouseX, int_t mouseY, float_t partialTick) override;
 
 protected:
@@ -29,4 +31,6 @@ private:
     LegacyOptionCheckbox *fogCheckbox;
     // Wii only: the EFB->XFB deflicker filter; null elsewhere.
     LegacyOptionCheckbox *deflickerCheckbox;
+    VideoResetComboTracker videoResetTracker;
+    int_t videoResetFeedbackTicks;
 };

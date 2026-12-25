@@ -80,4 +80,5 @@ private:
     bool wasClicking;
     int_t lastMouseX;
     int_t lastMouseY;
+    int m_tabRepeatMs;
 };

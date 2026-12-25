@@ -61,6 +61,10 @@ bool ps2_texture_valid(unsigned int name);
 // mirror was released.
 bool ps2_texture_discard_cpu_mirror(unsigned int name);
 
+// Clears all tracked GS VRAM offsets and free-list state prior to reinitializing
+// GS framebuffers on a runtime resolution change.
+void ps2_texture_reset_vram();
+
 #ifdef __cplusplus
 extern "C" {
 #endif

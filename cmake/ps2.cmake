@@ -531,7 +531,7 @@ else()
     )
 endif()
 
-if(EXISTS "${CMAKE_SOURCE_DIR}/resources/proto/proto.pak")
+if(OPTICRAFT_ENABLE_MULTIVERSION AND EXISTS "${CMAKE_SOURCE_DIR}/resources/proto/proto.pak")
     add_custom_command(TARGET OptiCraft POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${PS2_APP_DIR}"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -2,6 +2,7 @@
 
 #include "platform/Log.h"
 #include "ps2/storage/save/Ps2MemoryCardFileSystem.h"
+#include "ps2/storage/save/Ps2MemoryCardPolicy.h"
 #include "platform/storage/PathUtils.h"
 #include "platform/storage/PosixFileSystem.h"
 
@@ -40,6 +41,8 @@ namespace
     std::recursive_mutex s_mcIoMutex;
     unsigned char s_bounce[16384] __attribute__((aligned(64)));
     sceMcTblGetDir s_dirEntries[48] __attribute__((aligned(64)));
+    bool s_partialDirRead = false;
+    bool s_lastWriteInsufficientSpace = false;
 
     int mcWait()
     {
@@ -49,24 +52,111 @@ namespace
         return result;
     }
 
+    int callMcWait(int request)
+    {
+        if (request < 0)
+            return request;
+        return mcWait();
+    }
+
     std::string toCardPath(const std::string& path)
     {
-        std::string result = PlatformStorage::normalizeSlashes(path);
-        if (PlatformStorage::hasPrefix(result, "mc0:") || PlatformStorage::hasPrefix(result, "mc1:"))
-            result.erase(0, 4);
-        if (result.empty() || result.front() != '/')
-            result.insert(result.begin(), '/');
+        return Ps2MemoryCardPolicy::toCardPath(path);
+    }
 
-        const std::size_t separator = result.find('/', 1);
-        if (separator != std::string::npos)
-            for (std::size_t i = separator + 1; i < result.size(); ++i)
-                if (result[i] == '/')
-                    result[i] = '_';
-        return result;
+    bool queryCardInfoUnlocked(int& outType, int& outFreeClusters, int& outFormat, int& outResult)
+    {
+        outType = 0;
+        outFreeClusters = 0;
+        outFormat = 0;
+        outResult = -100;
+        const int req = mcGetInfo(0, 0, &outType, &outFreeClusters, &outFormat);
+        if (req < 0)
+            return false;
+        outResult = mcWait();
+        if (outResult == -1)
+        {
+            const int req2 = mcGetInfo(0, 0, &outType, &outFreeClusters, &outFormat);
+            if (req2 >= 0)
+                outResult = mcWait();
+        }
+        return true;
+    }
+
+    std::int64_t queryFreeBytesUnlocked()
+    {
+        int type = 0;
+        int freeClusters = 0;
+        int format = 0;
+        int result = -100;
+        if (!queryCardInfoUnlocked(type, freeClusters, format, result))
+            return -1;
+        if (result == 0 || result == -1)
+            return static_cast<std::int64_t>(freeClusters) * static_cast<std::int64_t>(Ps2MemoryCardPolicy::kClusterBytes);
+        return -1;
+    }
+
+    bool dirExistsUnlocked(const std::string& cardPath)
+    {
+        if (cardPath.empty() || cardPath == "/")
+        {
+            int type = 0;
+            int freeClusters = 0;
+            int format = 0;
+            int result = -100;
+            return queryCardInfoUnlocked(type, freeClusters, format, result) && (result == 0 || result == -1);
+        }
+
+        std::memset(&s_dirEntries[0], 0, sizeof(s_dirEntries[0]));
+        const int req = mcGetDir(0, 0, cardPath.c_str(), 0, 1, &s_dirEntries[0]);
+        const int count = callMcWait(req);
+        return count > 0 && (s_dirEntries[0].AttrFile & MC_ATTR_SUBDIR) != 0;
+    }
+
+    std::int64_t getFileSizeCardPathUnlocked(const std::string& cardPath)
+    {
+        const int fd = callMcWait(mcOpen(0, 0, cardPath.c_str(), FIO_O_RDONLY));
+        if (fd < 0)
+            return -1;
+        const int size = callMcWait(mcSeek(fd, 0, SEEK_END));
+        callMcWait(mcClose(fd));
+        return size >= 0 ? static_cast<std::int64_t>(size) : -1;
+    }
+
+    bool writeRawCardFileUnlocked(const std::string& cardPath, const void* data, std::size_t length)
+    {
+        const int fd = callMcWait(mcOpen(0, 0, cardPath.c_str(), MC_O_CREAT_FILE));
+        if (fd < 0)
+            return false;
+
+        bool ok = true;
+        const unsigned char* source = static_cast<const unsigned char*>(data);
+        std::size_t remaining = length;
+        while (remaining > 0)
+        {
+            const std::size_t count = remaining < sizeof(s_bounce) ? remaining : sizeof(s_bounce);
+            std::memcpy(s_bounce, source, count);
+            const int result = callMcWait(mcWrite(fd, s_bounce, static_cast<int>(count)));
+            if (result != static_cast<int>(count))
+            {
+                ok = false;
+                break;
+            }
+            source += count;
+            remaining -= count;
+        }
+
+        callMcWait(mcFlush(fd));
+        callMcWait(mcClose(fd));
+        if (!ok)
+            callMcWait(mcDelete(0, 0, cardPath.c_str()));
+        return ok;
     }
 
     bool mkdirCardPath(const std::string& cardPath)
     {
+        if (cardPath.empty() || cardPath == "/")
+            return true;
         std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
         for (std::size_t i = 1; i <= cardPath.size(); ++i)
         {
@@ -76,20 +166,20 @@ namespace
             const std::string directory = cardPath.substr(0, i);
             if (directory.empty() || directory == "/")
                 continue;
-            mcMkDir(0, 0, directory.c_str());
-            mcWait();
+            const int result = callMcWait(mcMkDir(0, 0, directory.c_str()));
+            if (result < 0 && !dirExistsUnlocked(directory))
+            {
+                MC_LOG_ERROR("save", "[PS2] mc_mkdir '%s' failed (%d)\n", directory.c_str(), result);
+                return false;
+            }
         }
         return true;
     }
 
-    bool readWithLibMc(const std::string& path, std::vector<unsigned char>& out)
+    bool readCardPathUnlocked(const std::string& cardPath, std::vector<unsigned char>& out)
     {
-        std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
-        const std::string cardPath = toCardPath(path);
-        const int request = mcOpen(0, 0, cardPath.c_str(), FIO_O_RDONLY);
-        if (request < 0)
-            return false;
-        const int fd = mcWait();
+        out.clear();
+        const int fd = callMcWait(mcOpen(0, 0, cardPath.c_str(), FIO_O_RDONLY));
         if (fd < 0)
             return false;
 
@@ -102,8 +192,7 @@ namespace
         bool ok = true;
         for (;;)
         {
-            const int requestRead = mcRead(fd, s_bounce, static_cast<int>(sizeof(s_bounce)));
-            const int count = requestRead >= 0 ? mcWait() : -1;
+            const int count = callMcWait(mcRead(fd, s_bounce, static_cast<int>(sizeof(s_bounce))));
             if (count < 0)
             {
                 ok = false;
@@ -122,66 +211,63 @@ namespace
             out.insert(out.end(), s_bounce, s_bounce + count);
         }
 
-        mcClose(fd);
-        mcWait();
+        callMcWait(mcClose(fd));
         if (!ok)
             out.clear();
         return ok && !out.empty();
     }
 
-    bool readWithNewlib(const std::string& path, std::vector<unsigned char>& out)
+    bool readWithLibMc(const std::string& path, std::vector<unsigned char>& out)
     {
-        FILE* input = std::fopen(path.c_str(), "rb");
-        if (input == nullptr)
-            return false;
-
-        unsigned char buffer[4096];
-        for (;;)
-        {
-            const std::size_t count = std::fread(buffer, 1, sizeof(buffer), input);
-            if (count > 0)
-                out.insert(out.end(), buffer, buffer + count);
-            if (count < sizeof(buffer))
-                break;
-        }
-
-        const bool ok = std::ferror(input) == 0;
-        std::fclose(input);
-        if (!ok)
-            out.clear();
-        return ok && !out.empty();
+        std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
+        return readCardPathUnlocked(toCardPath(path), out);
     }
 
     bool writeWithLibMc(const std::string& path, const void* data, std::size_t length, bool append)
     {
         std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
         const std::string cardPath = toCardPath(path);
-        mkdirCardPath(PlatformStorage::parent(cardPath));
+        if (!mkdirCardPath(PlatformStorage::parent(cardPath)))
+            return false;
 
+        const std::int64_t existingBytes = !append ? getFileSizeCardPathUnlocked(cardPath) : -1;
         if (!append)
         {
-            mcDelete(0, 0, cardPath.c_str());
-            mcWait();
+            const std::int64_t freeBytes = queryFreeBytesUnlocked();
+            if (!Ps2MemoryCardPolicy::shouldAttemptOverwrite(freeBytes, existingBytes, length))
+            {
+                s_lastWriteInsufficientSpace = true;
+                MC_LOG_ERROR("save", "[PS2] mc_write '%s' skipped: insufficient space (need=%u free=%lld old=%lld)\n",
+                             cardPath.c_str(), static_cast<unsigned>(length),
+                             static_cast<long long>(freeBytes), static_cast<long long>(existingBytes));
+                return false;
+            }
+            s_lastWriteInsufficientSpace = false;
         }
 
+        std::vector<unsigned char> rollbackBytes;
+        if (!append && existingBytes > 0 && existingBytes <= 32768)
+            readCardPathUnlocked(cardPath, rollbackBytes);
+
+        if (!append && existingBytes >= 0)
+            callMcWait(mcDelete(0, 0, cardPath.c_str()));
+
         const int flags = append ? (MC_MODE_CREAT | MC_MODE_RDWR) : MC_O_CREAT_FILE;
-        const int request = mcOpen(0, 0, cardPath.c_str(), flags);
-        if (request < 0)
-            return false;
-        const int fd = mcWait();
+        const int fd = callMcWait(mcOpen(0, 0, cardPath.c_str(), flags));
         if (fd < 0)
+        {
+            if (!append && !rollbackBytes.empty())
+                writeRawCardFileUnlocked(cardPath, rollbackBytes.data(), rollbackBytes.size());
             return false;
+        }
 
         if (append)
         {
-            mcSeek(fd, 0, SEEK_END);
-            if (mcWait() < 0)
+            if (callMcWait(mcSeek(fd, 0, SEEK_END)) < 0)
             {
-                mcSeek(fd, 0, SEEK_SET);
-                if (mcWait() < 0)
+                if (callMcWait(mcSeek(fd, 0, SEEK_SET)) < 0)
                 {
-                    mcClose(fd);
-                    mcWait();
+                    callMcWait(mcClose(fd));
                     return false;
                 }
             }
@@ -194,8 +280,7 @@ namespace
         {
             const std::size_t count = remaining < sizeof(s_bounce) ? remaining : sizeof(s_bounce);
             std::memcpy(s_bounce, source, count);
-            const int requestWrite = mcWrite(fd, s_bounce, static_cast<int>(count));
-            const int result = requestWrite >= 0 ? mcWait() : -1;
+            const int result = callMcWait(mcWrite(fd, s_bounce, static_cast<int>(count)));
             if (result != static_cast<int>(count))
             {
                 ok = false;
@@ -205,10 +290,16 @@ namespace
             remaining -= count;
         }
 
-        mcFlush(fd);
-        mcWait();
-        mcClose(fd);
-        mcWait();
+        if (callMcWait(mcFlush(fd)) < 0)
+            ok = false;
+        callMcWait(mcClose(fd));
+
+        if (!ok && !append)
+        {
+            callMcWait(mcDelete(0, 0, cardPath.c_str()));
+            if (!rollbackBytes.empty())
+                writeRawCardFileUnlocked(cardPath, rollbackBytes.data(), rollbackBytes.size());
+        }
         return ok;
     }
 
@@ -217,15 +308,25 @@ namespace
     {
         std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
         const std::string cardPath = toCardPath(path);
-        mkdirCardPath(PlatformStorage::parent(cardPath));
-
-        mcDelete(0, 0, cardPath.c_str());
-        mcWait();
-
-        const int request = mcOpen(0, 0, cardPath.c_str(), MC_O_CREAT_FILE);
-        if (request < 0)
+        if (!mkdirCardPath(PlatformStorage::parent(cardPath)))
             return false;
-        const int fd = mcWait();
+
+        const std::int64_t existingBytes = getFileSizeCardPathUnlocked(cardPath);
+        const std::int64_t freeBytes = queryFreeBytesUnlocked();
+        if (!Ps2MemoryCardPolicy::shouldAttemptStreamingWrite(freeBytes, existingBytes))
+        {
+            s_lastWriteInsufficientSpace = true;
+            MC_LOG_ERROR("save", "[PS2] mc_write_stream '%s' skipped: insufficient space (free=%lld old=%lld)\n",
+                         cardPath.c_str(), static_cast<long long>(freeBytes),
+                         static_cast<long long>(existingBytes));
+            return false;
+        }
+        s_lastWriteInsufficientSpace = false;
+
+        if (existingBytes >= 0)
+            callMcWait(mcDelete(0, 0, cardPath.c_str()));
+
+        const int fd = callMcWait(mcOpen(0, 0, cardPath.c_str(), MC_O_CREAT_FILE));
         if (fd < 0)
             return false;
 
@@ -241,8 +342,7 @@ namespace
             if (count == 0)
                 break;
 
-            const int requestWrite = mcWrite(fd, s_bounce, count);
-            const int result = requestWrite >= 0 ? mcWait() : -1;
+            const int result = callMcWait(mcWrite(fd, s_bounce, count));
             if (result != count)
             {
                 ok = false;
@@ -250,16 +350,12 @@ namespace
             }
         }
 
-        mcFlush(fd);
-        mcWait();
-        mcClose(fd);
-        mcWait();
+        if (callMcWait(mcFlush(fd)) < 0)
+            ok = false;
+        callMcWait(mcClose(fd));
 
         if (!ok)
-        {
-            mcDelete(0, 0, cardPath.c_str());
-            mcWait();
-        }
+            callMcWait(mcDelete(0, 0, cardPath.c_str()));
         return ok;
     }
 }
@@ -303,10 +399,7 @@ bool readFile(const std::string& path, std::vector<unsigned char>& out)
     }
 
     out.clear();
-    const bool ok = readWithNewlib(path, out);
-    MC_LOG_INFO("save", "[PS2] mc_read newlib '%s' ok=%d bytes=%u\n",
-                path.c_str(), static_cast<int>(ok), static_cast<unsigned>(out.size()));
-    return ok;
+    return false;
 }
 
 std::recursive_mutex &getMcIoMutex()
@@ -385,23 +478,30 @@ bool exists(const std::string& path)
 {
     std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
     const std::string cardPath = toCardPath(path);
-    const int request = mcOpen(0, 0, cardPath.c_str(), FIO_O_RDONLY);
-    if (request < 0)
-        return false;
-    const int fd = mcWait();
-    if (fd < 0)
-        return false;
-    mcClose(fd);
-    mcWait();
-    return true;
+    if (cardPath == "/")
+        return dirExistsUnlocked(cardPath);
+
+    const int fd = callMcWait(mcOpen(0, 0, cardPath.c_str(), FIO_O_RDONLY));
+    if (fd >= 0)
+    {
+        callMcWait(mcClose(fd));
+        return true;
+    }
+    // mcOpen only succeeds on regular files; world/data folders still must report true.
+    return dirExistsUnlocked(cardPath);
+}
+
+bool isDirectory(const std::string& path)
+{
+    std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
+    return dirExistsUnlocked(toCardPath(path));
 }
 
 bool removeFile(const std::string& path)
 {
     std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
     const std::string cardPath = toCardPath(path);
-    mcDelete(0, 0, cardPath.c_str());
-    return mcWait() >= 0;
+    return callMcWait(mcDelete(0, 0, cardPath.c_str())) >= 0;
 }
 
 bool listEntries(const std::string& path, std::vector<std::string>& out)
@@ -409,65 +509,85 @@ bool listEntries(const std::string& path, std::vector<std::string>& out)
     out.clear();
 
     std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
-    // Every other operation in this file goes through libmc (mcOpen/mcRead/
-    // mcWrite/...) rather than newlib's POSIX opendir/readdir glue, for the
-    // same reason the disc code stopped trusting that glue: it misreports on
-    // this driver stack. Listing was the one place still assuming POSIX was
-    // fine on mc0:. Use libmc's own directory API instead.
-    std::string cardPath = toCardPath(path);
-    std::string subPrefix;
-    std::string dirPattern = cardPath;
-    const std::size_t firstSlash = dirPattern.find('/', 1);
-    if (firstSlash != std::string::npos)
-    {
-        subPrefix = dirPattern.substr(firstSlash + 1);
-        while (!subPrefix.empty() && subPrefix.back() == '/')
-            subPrefix.pop_back();
-        if (!subPrefix.empty())
-            subPrefix += "_";
-        dirPattern = dirPattern.substr(0, firstSlash);
-    }
-
-    if (dirPattern.empty() || dirPattern.back() != '/')
-        dirPattern.push_back('/');
-    dirPattern.push_back('*');
+    const Ps2MemoryCardPolicy::DirQuery query = Ps2MemoryCardPolicy::makeDirQuery(path);
+    const bool listingRoot = (query.dirPattern == "/*");
+    if (listingRoot)
+        s_partialDirRead = false;
 
     constexpr int kMaxEntriesPerCall = sizeof(s_dirEntries) / sizeof(s_dirEntries[0]);
+    std::vector<std::string> rawNames;
+    int batchError = 0;
 
     unsigned mode = 0;
     for (;;)
     {
-        const int request = mcGetDir(0, 0, dirPattern.c_str(), mode, kMaxEntriesPerCall, s_dirEntries);
-        if (request < 0)
+        std::memset(s_dirEntries, 0, sizeof(s_dirEntries));
+        const int count = callMcWait(mcGetDir(0, 0, query.dirPattern.c_str(), mode, kMaxEntriesPerCall, s_dirEntries));
+        if (count < 0)
+        {
+            batchError = count;
             break;
-        const int count = mcWait();
-        if (count <= 0)
+        }
+        if (count == 0)
             break;
 
         for (int i = 0; i < count; ++i)
         {
             const char* name = reinterpret_cast<const char*>(s_dirEntries[i].EntryName);
-            if (name[0] == '\0' || std::strcmp(name, ".") == 0 || std::strcmp(name, "..") == 0)
-                continue;
-            std::string entryName(name);
-            if (!subPrefix.empty())
-            {
-                if (entryName.compare(0, subPrefix.size(), subPrefix) == 0)
-                {
-                    out.emplace_back(entryName.substr(subPrefix.size()));
-                }
-            }
-            else
-            {
-                out.emplace_back(entryName);
-            }
+            if (name[0] != '\0')
+                rawNames.emplace_back(name);
         }
 
         if (count < kMaxEntriesPerCall)
             break;
         mode = 1;
     }
+
+    // If a root/directory FAT chain is truncated mid-list, a batched mcGetDir()
+    // can fail before returning anything. Re-walk 1 entry at a time so all
+    // intact worlds before the broken cluster still remain visible.
+    if (batchError < 0 && !Ps2MemoryCardPolicy::isFatalCardError(batchError))
+    {
+        std::vector<std::string> recovered;
+        unsigned singleMode = 0;
+        for (int step = 0; step < 512; ++step)
+        {
+            std::memset(&s_dirEntries[0], 0, sizeof(s_dirEntries[0]));
+            const int count = callMcWait(mcGetDir(0, 0, query.dirPattern.c_str(), singleMode, 1, &s_dirEntries[0]));
+            if (count <= 0)
+                break;
+            const char* name = reinterpret_cast<const char*>(s_dirEntries[0].EntryName);
+            if (name[0] != '\0')
+                recovered.emplace_back(name);
+            singleMode = 1;
+        }
+        if (recovered.size() >= rawNames.size())
+            rawNames = std::move(recovered);
+        if (listingRoot)
+            s_partialDirRead = true;
+        MC_LOG_WARN("save", "[PS2] mc_list '%s' batch error %d; recovered %u entries\n",
+                    query.dirPattern.c_str(), batchError, static_cast<unsigned>(rawNames.size()));
+    }
+
+    out = Ps2MemoryCardPolicy::filterDirEntries(rawNames, query.subPrefix);
+    if (batchError < 0 && out.empty() &&
+        (Ps2MemoryCardPolicy::isFatalCardError(batchError) || batchError == -4))
+    {
+        return false;
+    }
     return true;
+}
+
+bool hadPartialDirRead()
+{
+    std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
+    return s_partialDirRead;
+}
+
+bool lastWriteInsufficientSpace()
+{
+    std::lock_guard<std::recursive_mutex> lock(s_mcIoMutex);
+    return s_lastWriteInsufficientSpace;
 }
 
 } // namespace Ps2MemoryCardFileSystem

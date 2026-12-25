@@ -91,6 +91,7 @@ public:
 	static EnumOptions *POCKET_OPTIMIZATIONS;  // runtime performance profile
 	static EnumOptions *DYNAMIC_LIGHTS;  // native held/dropped/entity lights
 	static EnumOptions *DISCORD_RICH_PRESENCE;  // PC only: Discord Rich Presence toggle
+	static EnumOptions *VIDEO_OUTPUT;  // 128x128 / 256x224 / Default / 480p / 1080i resolution mode
 
 	static EnumOptions *getEnumOptions(int_t i);
 

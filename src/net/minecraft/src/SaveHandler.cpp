@@ -15,6 +15,7 @@
 #include "java/IOUtil.h"
 #include "java/String.h"
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <sstream>
@@ -22,9 +23,11 @@
 
 namespace
 {
-void mkdirs(const std::string& path)
+std::atomic<bool> s_lastSaveWriteError{false};
+
+bool mkdirs(const std::string& path)
 {
-    PlatformStorage::mkdirs(path);
+    return PlatformStorage::mkdirs(path);
 }
 
 bool readWholeFile(const std::string& path, std::string& out)
@@ -61,11 +64,20 @@ bool commitLevelDat(const std::string& saveDirectory, const std::string& bytes)
 {
     const std::string current = PlatformStorage::join(saveDirectory, "level.dat");
 
-    // PS2 Memory Card storage deliberately avoids rename. A single whole-file
-    // replace is the native operation there; every other backend keeps the
-    // vanilla level.dat_new -> level.dat_old -> level.dat commit sequence.
+    // PS2 Memory Card storage deliberately avoids rename. Keep a backup
+    // level.dat_old copy after updating level.dat when space permits so a
+    // failed/interrupted future write still falls back via getWorldInfoUTF8().
     if (!PlatformStorage::supportsAtomicRename())
-        return writeWholeFile(current, bytes);
+    {
+        const std::string old = PlatformStorage::join(saveDirectory, "level.dat_old");
+        std::string previousBytes;
+        const bool hadPrevious = readWholeFile(current, previousBytes) && !previousBytes.empty();
+        if (!writeWholeFile(current, bytes))
+            return false;
+        if (hadPrevious && previousBytes != bytes)
+            writeWholeFile(old, previousBytes);
+        return true;
+    }
 
     const std::string next = PlatformStorage::join(saveDirectory, "level.dat_new");
     const std::string old = PlatformStorage::join(saveDirectory, "level.dat_old");
@@ -96,10 +108,11 @@ SaveHandler::SaveHandler(const std::string &baseDir, const std::string &name, bo
 
     if (!readOnly)
     {
-        mkdirs(saveDirectory);
-        mkdirs(dataDirectory);
-        if (createPlayers)
-            mkdirs(playersDirectory);
+        if (!mkdirs(saveDirectory) || !mkdirs(dataDirectory) || (createPlayers && !mkdirs(playersDirectory)))
+        {
+            s_lastSaveWriteError.store(true, std::memory_order_relaxed);
+            MC_LOG_ERROR("save", "Failed to create save directories in '%s'\n", saveDirectory.c_str());
+        }
 
         writeSessionLock();
     }
@@ -216,6 +229,8 @@ void SaveHandler::saveWorldInfoAndPlayer(WorldInfo *worldinfo, const std::vector
     if (!serializeWorldInfo(&root, bytes))
         return;
     const bool ok = commitLevelDat(saveDirectory, bytes);
+    if (!ok)
+        s_lastSaveWriteError.store(true, std::memory_order_relaxed);
     MC_LOG_DEBUG("save", "level.dat (with player) write %s, %u bytes\n",
                  ok ? "OK" : "FAIL", (unsigned)bytes.size());
 }
@@ -246,8 +261,20 @@ void SaveHandler::saveWorldInfo(WorldInfo *worldinfo)
     if (!serializeWorldInfo(&root, bytes))
         return;
     const bool ok = commitLevelDat(saveDirectory, bytes);
+    if (!ok)
+        s_lastSaveWriteError.store(true, std::memory_order_relaxed);
     MC_LOG_DEBUG("save", "level.dat write %s, %u bytes\n",
                  ok ? "OK" : "FAIL", (unsigned)bytes.size());
+}
+
+bool SaveHandler::hadLastSaveWriteError()
+{
+    return s_lastSaveWriteError.load(std::memory_order_relaxed);
+}
+
+void SaveHandler::clearLastSaveWriteError()
+{
+    s_lastSaveWriteError.store(false, std::memory_order_relaxed);
 }
 
 std::string SaveHandler::getMapFile(const jstring &s)

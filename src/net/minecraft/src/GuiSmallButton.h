@@ -11,6 +11,7 @@ public:
 	GuiSmallButton(int_t id, int_t x, int_t y, const std::string &text);
 	GuiSmallButton(int_t id, int_t x, int_t y, int_t w, int_t h, const std::string &text);
 	GuiSmallButton(int_t id, int_t x, int_t y, EnumOptions *enumOptions, const std::string &text);
+	GuiSmallButton(int_t id, int_t x, int_t y, int_t w, int_t h, EnumOptions *enumOptions, const std::string &text);
 
 	EnumOptions *returnEnumOptions();
 

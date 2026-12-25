@@ -593,3 +593,30 @@ const char* platformInputDebugLine()
 {
     return "";
 }
+
+bool platformVideoResetComboHeld()
+{
+    const bool ctrl = lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_LCONTROL) ||
+                      lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_RCONTROL);
+    const bool shift = lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_LSHIFT) ||
+                       lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_RSHIFT);
+    if (lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_F9) ||
+        (ctrl && shift && lwjgl::Keyboard::isKeyDown(lwjgl::Keyboard::KEY_R)))
+    {
+        return true;
+    }
+
+    std::lock_guard<std::mutex> guard(s_padMutex);
+    ensureGamepadInitLocked();
+    if (!s_gamepadInitOk)
+        return false;
+    pollGamepadLocked();
+    if (s_pad == nullptr)
+        return false;
+
+    const bool l1 = SDL_GetGamepadButton(s_pad, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER) != 0;
+    const bool r1 = SDL_GetGamepadButton(s_pad, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) != 0;
+    const bool l2 = SDL_GetGamepadAxis(s_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) >= kTriggerPressThreshold;
+    const bool r2 = SDL_GetGamepadAxis(s_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) >= kTriggerPressThreshold;
+    return l1 && r1 && l2 && r2;
+}

@@ -256,24 +256,7 @@ void GuiWaypointManager::drawScreen(int_t mouseX, int_t mouseY, float_t partialT
     const std::string title = isEs ? "ADMINISTRADOR DE WAYPOINTS" : "WAYPOINT MANAGER";
     drawCenteredString(fontRenderer, title, panelX + panelW / 2, panelY + 6, 0xFFFFFF);
 
-    int_t headerOffset = 18;
-    if (isSplit)
-    {
-        std::string playerTag;
-        int_t tagColor = 0xFFFFFF;
-        if (m_playerIndex == 1)
-        {
-            playerTag = isEs ? "[ JUGADOR 2 - MANDO 2 ]" : "[ PLAYER 2 - CONTROLLER 2 ]";
-            tagColor = 0xFFAAF5;
-        }
-        else
-        {
-            playerTag = isEs ? "[ JUGADOR 1 - MANDO 1 ]" : "[ PLAYER 1 - CONTROLLER 1 ]";
-            tagColor = 0x55FFFF;
-        }
-        drawCenteredString(fontRenderer, playerTag, panelX + panelW / 2, panelY + headerOffset, tagColor);
-        headerOffset += 11;
-    }
+    const int_t headerOffset = 18;
 
     // Divider line
     drawRect(panelX + 4, panelY + headerOffset, panelX + panelW - 4, panelY + headerOffset + 1, 0xFF333333);

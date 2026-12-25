@@ -41,3 +41,10 @@ void AnvilSaveHandler::saveWorldInfoAndPlayer(WorldInfo *worldinfo,
         worldinfo->setSaveVersion(19133);
     SaveHandler::saveWorldInfoAndPlayer(worldinfo, players);
 }
+
+void AnvilSaveHandler::saveWorldInfo(WorldInfo *worldinfo)
+{
+    if (worldinfo != nullptr)
+        worldinfo->setSaveVersion(19133);
+    SaveHandler::saveWorldInfo(worldinfo);
+}

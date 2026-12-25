@@ -11,4 +11,5 @@ public:
     IChunkLoader *getChunkLoader(WorldProvider *worldprovider) override;
     void saveWorldInfoAndPlayer(WorldInfo *worldinfo,
                                 const std::vector<EntityPlayer *> &players) override;
+    void saveWorldInfo(WorldInfo *worldinfo) override;
 };

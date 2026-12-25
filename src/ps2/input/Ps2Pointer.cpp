@@ -44,6 +44,7 @@ float beginMenuFrame() {
     return dt;
 }
 void move(float dx, float dy) { s_x += dx; s_y += dy; clamp(); }
+void clampToScreen() { clamp(); s_publishedX = -1; s_publishedY = -1; publish(); }
 void publish() {
     const int x = (int)s_x;
     const int y = (int)s_y;

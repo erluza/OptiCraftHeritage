@@ -25,6 +25,7 @@
 #include "NBTTagFloat.h"
 #include "NBTTagList.h"
 #include "platform/PlatformTuning.h"
+#include "platform/world/PlatformBlockCollisionMath.h"
 #include "StepSound.h"
 #include "Vec3D.h"
 #include "World.h"
@@ -92,13 +93,13 @@ namespace
 	// the entity ends up touching and true is returned; otherwise the requested
 	// distance stands untouched, which is what the caller's `d6 != d1` tests
 	// depend on.
-	inline bool sweepAxisX(const PlatformCollisionSweep &sweep, const SweepLocalBox &e, float d, float &face)
+	inline bool sweepAxisX(const PlatformCollisionSweep &sweep, const SweepLocalBox &e, const AxisAlignedBB *bounds, float d, float &face)
 	{
 		bool clipped = false;
 		for (const PlatformCollisionSweepBox &b : sweep.boxes)
 		{
-			if (e.maxY <= b.minY || e.minY >= b.maxY) continue;
-			if (e.maxZ <= b.minZ || e.minZ >= b.maxZ) continue;
+			if (!platformSweepAxisOverlaps(e.minY, e.maxY, b.minY, b.maxY, bounds->minY, bounds->maxY, sweep.originY)) continue;
+			if (!platformSweepAxisOverlaps(e.minZ, e.maxZ, b.minZ, b.maxZ, bounds->minZ, bounds->maxZ, sweep.originZ)) continue;
 			if (d > 0.0f && e.maxX <= b.minX)
 			{
 				const float gap = b.minX - e.maxX;
@@ -113,13 +114,13 @@ namespace
 		return clipped;
 	}
 
-	inline bool sweepAxisY(const PlatformCollisionSweep &sweep, const SweepLocalBox &e, float d, float &face)
+	inline bool sweepAxisY(const PlatformCollisionSweep &sweep, const SweepLocalBox &e, const AxisAlignedBB *bounds, float d, float &face)
 	{
 		bool clipped = false;
 		for (const PlatformCollisionSweepBox &b : sweep.boxes)
 		{
-			if (e.maxX <= b.minX || e.minX >= b.maxX) continue;
-			if (e.maxZ <= b.minZ || e.minZ >= b.maxZ) continue;
+			if (!platformSweepAxisOverlaps(e.minX, e.maxX, b.minX, b.maxX, bounds->minX, bounds->maxX, sweep.originX)) continue;
+			if (!platformSweepAxisOverlaps(e.minZ, e.maxZ, b.minZ, b.maxZ, bounds->minZ, bounds->maxZ, sweep.originZ)) continue;
 			if (d > 0.0f && e.maxY <= b.minY)
 			{
 				const float gap = b.minY - e.maxY;
@@ -134,13 +135,13 @@ namespace
 		return clipped;
 	}
 
-	inline bool sweepAxisZ(const PlatformCollisionSweep &sweep, const SweepLocalBox &e, float d, float &face)
+	inline bool sweepAxisZ(const PlatformCollisionSweep &sweep, const SweepLocalBox &e, const AxisAlignedBB *bounds, float d, float &face)
 	{
 		bool clipped = false;
 		for (const PlatformCollisionSweepBox &b : sweep.boxes)
 		{
-			if (e.maxX <= b.minX || e.minX >= b.maxX) continue;
-			if (e.maxY <= b.minY || e.minY >= b.maxY) continue;
+			if (!platformSweepAxisOverlaps(e.minX, e.maxX, b.minX, b.maxX, bounds->minX, bounds->maxX, sweep.originX)) continue;
+			if (!platformSweepAxisOverlaps(e.minY, e.maxY, b.minY, b.maxY, bounds->minY, bounds->maxY, sweep.originY)) continue;
 			if (d > 0.0f && e.maxZ <= b.minZ)
 			{
 				const float gap = b.minZ - e.maxZ;
@@ -179,21 +180,13 @@ namespace
 		if (d == 0.0)
 			return;
 		float face = 0.0f;
-		const bool clipped = sweepAxisX(sweep, e, (float)d, face);
+		const bool clipped = sweepAxisX(sweep, e, bounds, (float)d, face);
 		if (clipped)
 			d = sweepExactDelta(d, sweep.originX, face, bounds->minX, bounds->maxX);
 		bounds->minX += d;
 		bounds->maxX += d;
-		if (clipped)
-		{
-			e.minX = (float)(bounds->minX - (double)sweep.originX);
-			e.maxX = (float)(bounds->maxX - (double)sweep.originX);
-		}
-		else
-		{
-			e.minX += (float)d;
-			e.maxX += (float)d;
-		}
+		e.minX = (float)(bounds->minX - (double)sweep.originX);
+		e.maxX = (float)(bounds->maxX - (double)sweep.originX);
 	}
 
 	inline void sweepApplyY(const PlatformCollisionSweep &sweep, AxisAlignedBB *bounds, SweepLocalBox &e, double &d1)
@@ -201,21 +194,13 @@ namespace
 		if (d1 == 0.0)
 			return;
 		float face = 0.0f;
-		const bool clipped = sweepAxisY(sweep, e, (float)d1, face);
+		const bool clipped = sweepAxisY(sweep, e, bounds, (float)d1, face);
 		if (clipped)
 			d1 = sweepExactDelta(d1, sweep.originY, face, bounds->minY, bounds->maxY);
 		bounds->minY += d1;
 		bounds->maxY += d1;
-		if (clipped)
-		{
-			e.minY = (float)(bounds->minY - (double)sweep.originY);
-			e.maxY = (float)(bounds->maxY - (double)sweep.originY);
-		}
-		else
-		{
-			e.minY += (float)d1;
-			e.maxY += (float)d1;
-		}
+		e.minY = (float)(bounds->minY - (double)sweep.originY);
+		e.maxY = (float)(bounds->maxY - (double)sweep.originY);
 	}
 
 	inline void sweepApplyZ(const PlatformCollisionSweep &sweep, AxisAlignedBB *bounds, SweepLocalBox &e, double &d2)
@@ -223,21 +208,13 @@ namespace
 		if (d2 == 0.0)
 			return;
 		float face = 0.0f;
-		const bool clipped = sweepAxisZ(sweep, e, (float)d2, face);
+		const bool clipped = sweepAxisZ(sweep, e, bounds, (float)d2, face);
 		if (clipped)
 			d2 = sweepExactDelta(d2, sweep.originZ, face, bounds->minZ, bounds->maxZ);
 		bounds->minZ += d2;
 		bounds->maxZ += d2;
-		if (clipped)
-		{
-			e.minZ = (float)(bounds->minZ - (double)sweep.originZ);
-			e.maxZ = (float)(bounds->maxZ - (double)sweep.originZ);
-		}
-		else
-		{
-			e.minZ += (float)d2;
-			e.maxZ += (float)d2;
-		}
+		e.minZ = (float)(bounds->minZ - (double)sweep.originZ);
+		e.maxZ = (float)(bounds->maxZ - (double)sweep.originZ);
 	}
 #endif // PLATFORM_FLOAT_COLLISION_SWEEP
 }
@@ -733,41 +710,15 @@ void Entity::moveEntity(double d, double d1, double d2)
 	}
 	AxisAlignedBB *axisalignedbb = boundingBox->copy();
 	bool flag = onGround && isSneaking() && isPlayer();
+	bool stoppedBySneakX = false;
+	bool stoppedBySneakZ = false;
 	if (flag)
 	{
-		double d8 = 0.05;
-		for (; d != 0.0 && !hasWorldCollision(worldObj, this, boundingBox->getOffsetBoundingBox(d, -1.0, 0.0)); d5 = d)
-		{
-			if (d < d8 && d >= -d8)
-			{
-				d = 0.0;
-				continue;
-			}
-			if (d > 0.0)
-			{
-				d -= d8;
-			}
-			else
-			{
-				d += d8;
-			}
-		}
-		for (; d2 != 0.0 && !hasWorldCollision(worldObj, this, boundingBox->getOffsetBoundingBox(0.0, -1.0, d2)); d7 = d2)
-		{
-			if (d2 < d8 && d2 >= -d8)
-			{
-				d2 = 0.0;
-				continue;
-			}
-			if (d2 > 0.0)
-			{
-				d2 -= d8;
-			}
-			else
-			{
-				d2 += d8;
-			}
-		}
+		platformClampSneakOffset(
+			d, d2, d5, d7, stoppedBySneakX, stoppedBySneakZ,
+			[this](double offsetX, double offsetZ) {
+				return hasWorldCollision(worldObj, this, boundingBox->getOffsetBoundingBox(offsetX, -1.0, offsetZ));
+			});
 	}
 #if PLATFORM_FLOAT_COLLISION_SWEEP
 	// Same statement order as the double path below, including where flag1 is
@@ -980,7 +931,7 @@ void Entity::moveEntity(double d, double d1, double d2)
 	}
 	isCollided = isCollidedHorizontally || isCollidedVertically;
 	updateFallState(d1, onGround);
-	if (d5 != d)
+	if (d5 != d || stoppedBySneakX)
 	{
 		motionX = 0.0;
 	}
@@ -988,7 +939,7 @@ void Entity::moveEntity(double d, double d1, double d2)
 	{
 		motionY = 0.0;
 	}
-	if (d7 != d2)
+	if (d7 != d2 || stoppedBySneakZ)
 	{
 		motionZ = 0.0;
 	}

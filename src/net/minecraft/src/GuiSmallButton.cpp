@@ -21,6 +21,12 @@ GuiSmallButton::GuiSmallButton(int_t id, int_t x, int_t y, EnumOptions *enumOpts
 {
 }
 
+GuiSmallButton::GuiSmallButton(int_t id, int_t x, int_t y, int_t w, int_t h, EnumOptions *enumOpts, const std::string &text)
+	: GuiButton(id, x, y, w, h, text)
+	, enumOptions(enumOpts)
+{
+}
+
 EnumOptions *GuiSmallButton::returnEnumOptions()
 {
 	return enumOptions;

@@ -712,9 +712,9 @@ void clearStartupFramebuffers()
 
 void setDisplayMode(const DisplayMode& dm)
 {
-    // On PS2 the GS resolution is fixed at init; ignore what Minecraft requests
-    // and report back the actual screen size so resize() converges immediately.
     (void)dm;
+    if (Ps2Graphics::context())
+        s_mode = DisplayMode(Ps2Graphics::width(), Ps2Graphics::height());
 }
 
 DisplayMode getDisplayMode() { return s_mode; }

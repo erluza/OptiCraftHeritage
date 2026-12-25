@@ -37,6 +37,7 @@ struct Ps2PadSnapshot {
 
 const Ps2PadSnapshot& ps2PadGetSnapshot(int port = 0);
 unsigned short ps2PadConsumePressed(int port = 0);
+unsigned short ps2PadConsumePressedMask(int port, unsigned short mask);
 void ps2PadLatchPressed(int port, unsigned short pressed);
 void ps2PadClearLatchedPressed(int port = -1);
 void ps2PadUpdateSnapshot(int port, bool connected, float leftX, float leftY, float rightX, float rightY,

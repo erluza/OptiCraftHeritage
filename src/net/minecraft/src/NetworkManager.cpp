@@ -3,7 +3,6 @@
 
 #include <chrono>
 #include <iostream>
-#include <sstream>
 #include <stdexcept>
 
 #ifdef WII_PLATFORM
@@ -20,8 +19,7 @@
 
 #include "NetHandler.h"
 #include "Packet.h"
-#include "protocol/DnsSrv.h"
-#include "protocol/ProtocolRegistry.h"
+#include "ProtocolTranslator189IO.h"
 #include "EncryptionAdapter_189.h"
 #include "CryptoStreamBuf.h"
 #include "java/JavaNetwork.h"
@@ -80,77 +78,9 @@ inline bool isSmallReadQueuePacket(const Packet *packet, std::size_t packetBytes
 }
 #endif
 
-namespace
-{
-
-// Thread-safe output proxy passed to IProtocolAdapter::readTranslated() so
-// handshake/encryption/config/keepalive frames written from the reader thread
-// serialize against the writer thread's sendPacket()/flush() calls and flush
-// immediately before EncryptionAdapter switches the cipher state.
-class LockedOStreamBuf final : public std::streambuf
-{
-public:
-	LockedOStreamBuf(std::mutex &lock, std::atomic_bool &encActive,
-	                 std::unique_ptr<std::ostream> &rawOs,
-	                 std::unique_ptr<std::ostream> &encOs)
-	    : lock_(lock)
-	    , encActive_(encActive)
-	    , rawOs_(rawOs)
-	    , encOs_(encOs)
-	{
-	}
-
-protected:
-	std::streamsize xsputn(const char *s, std::streamsize n) override
-	{
-		std::lock_guard<std::mutex> guard(lock_);
-		std::ostream *target = activeStream();
-		if (target == nullptr)
-			return 0;
-		target->write(s, n);
-		return target->good() ? n : 0;
-	}
-
-	int_type overflow(int_type ch) override
-	{
-		if (traits_type::eq_int_type(ch, traits_type::eof()))
-			return traits_type::not_eof(ch);
-		std::lock_guard<std::mutex> guard(lock_);
-		std::ostream *target = activeStream();
-		if (target == nullptr)
-			return traits_type::eof();
-		target->put(traits_type::to_char_type(ch));
-		return target->good() ? ch : traits_type::eof();
-	}
-
-	int sync() override
-	{
-		std::lock_guard<std::mutex> guard(lock_);
-		std::ostream *target = activeStream();
-		if (target == nullptr)
-			return -1;
-		target->flush();
-		return target->good() ? 0 : -1;
-	}
-
-private:
-	std::ostream *activeStream() const
-	{
-		if (encActive_.load(std::memory_order_acquire) && encOs_ != nullptr)
-			return encOs_.get();
-		return rawOs_.get();
-	}
-
-	std::mutex &lock_;
-	std::atomic_bool &encActive_;
-	std::unique_ptr<std::ostream> &rawOs_;
-	std::unique_ptr<std::ostream> &encOs_;
-};
-
-} // namespace
-
 NetworkManager::NetworkManager(const std::string &host, int_t port, const std::string &s, NetHandler *nethandler, int_t protocolVersion)
-	: running(true)
+	: networkSocket(JavaNetwork::createSocket())
+	, running(true)
 	, serverTerminating(false)
 	, terminating(false)
 	, terminationReason("")
@@ -165,46 +95,28 @@ NetworkManager::NetworkManager(const std::string &host, int_t port, const std::s
 	, translationHost(host)
 	, translationPort(port)
 {
-	const protocol::ProtocolCapabilities caps =
-	    protocol::capabilitiesForProtocol(static_cast<int>(protocolVersion));
-	if (caps.usesCustomTransport)
-	{
-		protocolAdapter_ = protocol::createProtocolAdapter(
-		    static_cast<int>(protocolVersion), host, static_cast<int>(port));
-		if (protocolAdapter_ == nullptr ||
-		    !protocolAdapter_->openConnection(host, static_cast<int>(port)))
-			throw std::runtime_error("Connection refused: " + host + ":" + std::to_string(port));
-		remoteSocketAddress = host + ":" + std::to_string(port);
-	}
-	else
-	{
-		const protocol::SrvResolution srv =
-		    protocol::resolveMinecraftSrv(host, static_cast<int>(port));
-		// Connect TCP to SRV target (srv.host:srv.port), but preserve original
-		// `host` and `port` inside `translationHost`/`translationPort` for the
-		// Minecraft Handshake packet so Velocity/BungeeCord forced hosts,
-		// TCPShield, NeoProtect, and virtual-host proxies accept the domain.
-		networkSocket = JavaNetwork::createSocket();
-		if (networkSocket == nullptr || !networkSocket->connect(srv.host, srv.port))
-			throw std::runtime_error("Connection refused: " + srv.host + ":" + std::to_string(srv.port));
+	if (networkSocket == nullptr || !networkSocket->connect(host, port))
+		throw std::runtime_error("Connection refused: " + host + ":" + std::to_string(port));
 
-		remoteSocketAddress = networkSocket->getRemoteSocketAddress();
-		socketInputStream = JavaNetwork::createInputStream(*networkSocket);
-		socketOutputStream = JavaNetwork::createOutputStream(*networkSocket);
-		if (socketInputStream == nullptr || socketOutputStream == nullptr)
-			throw std::runtime_error("Could not create network streams");
-		socketOutputStream->exceptions(std::ios::badbit | std::ios::failbit);
+	remoteSocketAddress = networkSocket->getRemoteSocketAddress();
+	socketInputStream = JavaNetwork::createInputStream(*networkSocket);
+	socketOutputStream = JavaNetwork::createOutputStream(*networkSocket);
+	if (socketInputStream == nullptr || socketOutputStream == nullptr)
+		throw std::runtime_error("Could not create network streams");
+	socketOutputStream->exceptions(std::ios::badbit | std::ios::failbit);
 
-		// Wire the protocol adapter BEFORE the workers start. The reader takes its
-		// "adapter vs native framing" decision on the very first readPacket() call.
-		protocolAdapter_ = protocol::createProtocolAdapter(
-		    static_cast<int>(translationTarget), translationHost,
-		    static_cast<int>(translationPort));
-		if (protocolAdapter_ == nullptr &&
-		    translationTarget != protocol::kNativeProtocol &&
-		    translationTarget != protocol::kAutoProtocol)
-			throw std::runtime_error("Unsupported protocol version: " + std::to_string(translationTarget));
-	}
+	// Wire the protocol adapter BEFORE the workers start. The reader takes its
+	// "translator vs native framing" decision on the very first readPacket()
+	// call and then blocks inside it, so a target configured after this
+	// constructor returns is too late -- the reader is already parked in
+	// is.get(). Reading a 1.8.9 stream as native protocol 29 is not a
+	// misparse but a hard failure: PaperSpigot 1.8.8 opens the connection with
+	// Set Compression [03 03 80 02] (id 3, threshold 256), and protocol 29
+	// reads that as native chat id 3 whose "UTF-16 length" comes from the
+	// threshold bytes -- 0x0380 = 896, against Packet3Chat's 119 cap:
+	// "Received string length longer than maximum allowed (896 > 119)".
+	if (translationTarget == translator189::kTargetProtocol)
+		translator = std::make_unique<Translator189Connection>(host, static_cast<int>(port));
 
 #if defined(WII_PLATFORM) || defined(PS2_PLATFORM) || defined(CTR_PLATFORM)
 #ifdef PS2_PLATFORM
@@ -302,38 +214,46 @@ void NetworkManager::setTranslationTarget(int_t protocolVersion, const std::stri
 	translationTarget = protocolVersion;
 	translationHost = host;
 	translationPort = port;
-	protocolAdapter_ = protocol::createProtocolAdapter(
-	    static_cast<int>(protocolVersion), host, static_cast<int>(port));
+	if (protocolVersion == translator189::kTargetProtocol)
+		translator = std::make_unique<Translator189Connection>(host, static_cast<int>(port));
+	else
+		translator.reset();
 }
 
 void NetworkManager::enableEncryption()
 {
-	std::lock_guard<std::mutex> streamGuard(writeStreamLock_);
-	if (encryptionActive_.load(std::memory_order_acquire) ||
-	    protocolAdapter_ == nullptr ||
-	    protocolAdapter_->encryption() == nullptr ||
-	    socketInputStream == nullptr || socketOutputStream == nullptr)
+	if (encryptionActive_ || translator == nullptr || translator->encryption() == nullptr)
 		return;
 
+	// Wrap the underlying socket streambufs with AES-128-CFB8. The original
+	// SocketInputStream/SocketOutputStream objects (and their streambuf
+	// members) stay owned by socketInputStream_/socketOutputStream_ and are
+	// never destroyed, so the streambuf pointers remain valid. The
+	// CryptoStreamBuf wrappers are owned by cryptoInputBuf_/cryptoOutputBuf_
+	// so they outlive the std::istream/std::ostream wrappers (which only
+	// reference, not own, their streambufs).
 	cryptoInputBuf_ = std::make_unique<CryptoIStreamBuf>(
-		socketInputStream->rdbuf(), protocolAdapter_->encryption());
+		socketInputStream->rdbuf(), translator->encryption());
 	cryptoOutputBuf_ = std::make_unique<CryptoOStreamBuf>(
-		socketOutputStream->rdbuf(), protocolAdapter_->encryption());
+		socketOutputStream->rdbuf(), translator->encryption());
 	cryptoInputStream_ = std::make_unique<std::istream>(cryptoInputBuf_.get());
 	cryptoOutputStream_ = std::make_unique<std::ostream>(cryptoOutputBuf_.get());
-	encryptionActive_.store(true, std::memory_order_release);
+	encryptionActive_ = true;
 }
 
 void NetworkManager::writePacketOut(Packet *packet, std::ostream &os)
 {
-	if (protocolAdapter_ != nullptr)
+	if (translator != nullptr)
 	{
-		protocolAdapter_->writeTranslated(packet, os);
+		// 1.8.9 mode: drops (login swallowed, quit, unmapped) write
+		// nothing and are not errors; the socket close follows those.
+		translator->writeTranslated(packet, os);
 		return;
 	}
-	if (translationTarget != protocol::kNativeProtocol &&
-	    translationTarget != protocol::kAutoProtocol)
-		throw std::runtime_error("Protocol adapter missing before writer started");
+	if (translationTarget == translator189::kTargetProtocol)
+		// Same contract as the reader: never emit a native protocol-29 frame
+		// on a 1.8.9 connection.
+		throw std::runtime_error("1.8.9 translation target configured after the writer started");
 	Packet::writePacket(packet, os);
 }
 
@@ -342,9 +262,7 @@ bool NetworkManager::sendPacket()
 	bool flag = false;
 	try
 	{
-		const bool customTransport =
-		    protocolAdapter_ != nullptr && protocolAdapter_->capabilities().usesCustomTransport;
-		if (!customTransport && socketOutputStream == nullptr)
+		if (socketOutputStream == nullptr)
 			return false;
 
 		std::unique_ptr<Packet> packet;
@@ -357,16 +275,12 @@ bool NetworkManager::sendPacket()
 				sendQueueByteLength -= packet->getPacketSize() + 1;
 			}
 		}
+		std::ostream &writeOs = encryptionActive_ ? *cryptoOutputStream_ : *socketOutputStream;
 
 		if (packet != nullptr)
 		{
-			std::lock_guard<std::mutex> streamGuard(writeStreamLock_);
-			std::ostringstream dummyOut;
-			std::ostream &writeOs = customTransport
-			    ? static_cast<std::ostream &>(dummyOut)
-			    : (encryptionActive_.load(std::memory_order_acquire) ? *cryptoOutputStream_ : *socketOutputStream);
 			writePacketOut(packet.get(), writeOs);
-			if (!customTransport && !writeOs.good())
+			if (!writeOs.good())
 				throw std::runtime_error("Failed to write network packet");
 			field_28144_e[packet->getPacketId()] += packet->getPacketSize() + 1;
 			flag = true;
@@ -384,13 +298,8 @@ bool NetworkManager::sendPacket()
 		}
 		if (packet1 != nullptr)
 		{
-			std::lock_guard<std::mutex> streamGuard(writeStreamLock_);
-			std::ostringstream dummyOut;
-			std::ostream &writeOs = customTransport
-			    ? static_cast<std::ostream &>(dummyOut)
-			    : (encryptionActive_.load(std::memory_order_acquire) ? *cryptoOutputStream_ : *socketOutputStream);
 			writePacketOut(packet1.get(), writeOs);
-			if (!customTransport && !writeOs.good())
+			if (!writeOs.good())
 				throw std::runtime_error("Failed to write chunk packet");
 			field_28144_e[packet1->getPacketId()] += packet1->getPacketSize() + 1;
 			field_20100_w = 0;
@@ -433,43 +342,39 @@ bool NetworkManager::readPacket()
 	bool flag = false;
 	try
 	{
-		const bool customTransport =
-		    protocolAdapter_ != nullptr && protocolAdapter_->capabilities().usesCustomTransport;
+		if (socketInputStream == nullptr)
+			return false;
+
+		// Once online-mode encryption is active, reads/writes flow through
+		// the AES-128-CFB8 wrappers; otherwise use the raw socket streams.
+		std::istream &readIs = encryptionActive_ ? *cryptoInputStream_ : *socketInputStream;
+		std::ostream &writeOs = encryptionActive_ ? *cryptoOutputStream_ : *socketOutputStream;
+
 		std::unique_ptr<Packet> packet;
-		const bool encryptedBeforeRead = encryptionActive_.load(std::memory_order_acquire);
-
-		if (customTransport)
-		{
-			std::istringstream dummyIn;
-			std::ostringstream dummyOut;
-			packet = protocolAdapter_->readTranslated(dummyIn, dummyOut);
-		}
+		const bool encryptedBeforeRead = encryptionActive_;
+		if (translator != nullptr)
+			packet = translator->readOneTranslated(readIs, writeOs);
+		else if (translationTarget == translator189::kTargetProtocol)
+			// A 1.8.9 connection reached its first read without the adapter:
+			// the only legal cause is a target configured after the reader
+			// started (see the constructor). Falling back to native framing
+			// here would be silent corruption, so fail loudly instead.
+			throw std::runtime_error("1.8.9 translation target configured after the reader started");
 		else
+			packet = Packet::readPacket(readIs, serverHandler);
+
+		// If the translator just processed an Encryption Request (online-mode
+		// login), wrap the socket streams with AES-128-CFB8 before the next
+		// read/write. The Encryption Response was already sent in the clear.
+		if (translator != nullptr && translator->encryptionActivated())
+			enableEncryption();
+
+		if (packet == nullptr && !encryptedBeforeRead && encryptionActive_)
 		{
-			if (socketInputStream == nullptr)
-				return false;
-
-			std::istream &readIs = encryptedBeforeRead ? *cryptoInputStream_ : *socketInputStream;
-			LockedOStreamBuf lockedWriteBuf(
-			    writeStreamLock_, encryptionActive_, socketOutputStream, cryptoOutputStream_);
-			std::ostream lockedWriteOs(&lockedWriteBuf);
-
-			if (protocolAdapter_ != nullptr)
-				packet = protocolAdapter_->readTranslated(readIs, lockedWriteOs);
-			else if (translationTarget != protocol::kNativeProtocol &&
-			         translationTarget != protocol::kAutoProtocol)
-				throw std::runtime_error("Protocol adapter missing before reader started");
-			else
-				packet = Packet::readPacket(readIs, serverHandler);
-
-			if (protocolAdapter_ != nullptr && protocolAdapter_->pollEncryptionActivated())
-				enableEncryption();
-
-			if (packet == nullptr && !encryptedBeforeRead &&
-			    encryptionActive_.load(std::memory_order_acquire))
-			{
-				return true;
-			}
+			// The translator consumed the Encryption Request and switched
+			// the streams to AES; Login Success arrives on the next read,
+			// so this is not an end of stream.
+			return true;
 		}
 
 		if (packet != nullptr)
@@ -681,8 +586,6 @@ void NetworkManager::networkShutdown(const std::string &s, const std::vector<std
 	// and both threads observe running == false and exit. Do NOT free the stream
 	// or socket objects: another thread may still be inside is.get()/flush().
 	// They are released in the destructor, after both threads have been joined.
-	if (protocolAdapter_ != nullptr)
-		protocolAdapter_->closeConnection();
 	if (networkSocket != nullptr)
 		networkSocket->close();
 }
@@ -769,9 +672,7 @@ void NetworkManager::processReadPackets()
 
 	if (empty)
 	{
-		const bool suppressTimeout =
-		    protocolAdapter_ != nullptr && protocolAdapter_->suppressTimeoutKick();
-		if (!suppressTimeout && timeSinceLastRead++ == 1200)
+		if (timeSinceLastRead++ == 1200)
 			networkShutdown("disconnect.timeout", std::vector<std::string>());
 	}
 	else
@@ -1109,13 +1010,7 @@ void NetworkManager::writeThreadRun()
 			}
 			try
 			{
-				if (protocolAdapter_ != nullptr)
-					protocolAdapter_->tick();
-				std::lock_guard<std::mutex> streamGuard(writeStreamLock_);
-				if (encryptionActive_.load(std::memory_order_acquire) &&
-				    cryptoOutputStream_ != nullptr)
-					cryptoOutputStream_->flush();
-				else if (socketOutputStream != nullptr)
+				if (socketOutputStream != nullptr)
 					socketOutputStream->flush();
 			}
 			catch (std::exception &exception)

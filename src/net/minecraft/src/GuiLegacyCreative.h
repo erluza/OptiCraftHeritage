@@ -26,6 +26,7 @@ public:
 
     static InventoryBasic *getInventory();
     void setCategory(int_t tabIndex);
+    void cycleCategory(int_t delta);
 
 protected:
     void handleMouseClick(Slot *slot, int_t slotId, int_t button, bool shift) override;
@@ -53,6 +54,7 @@ private:
     float_t currentScroll;
     bool isScrolling;
     bool wasClicking;
+    int m_tabRepeatMs;
     static ItemStack *s_tabIcons[8];
     static RenderItem *creativeItemRenderer;
 };

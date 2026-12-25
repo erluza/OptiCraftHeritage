@@ -48,18 +48,21 @@ ContainerSlotNavigator& ContainerSlotNavigator::instance(int padPort)
     return s_navigators[padPort];
 }
 
-void ContainerSlotNavigator::notifyOpen(GuiContainer *guiContainer, const Layout &guiLayout)
+bool ContainerSlotNavigator::notifyOpen(GuiContainer *guiContainer, const Layout &guiLayout)
 {
     if (guiContainer == nullptr)
-        return;
+        return false;
 
     platformSetContainerNavigationActive(true);
-    if (screen != guiContainer)
+    const bool newlyOpened = (screen != guiContainer);
+    if (newlyOpened)
     {
         screen = guiContainer;
         selected = nullptr;
         pointerSlot = nullptr;
         controllerActive = false;
+        cursorSynced = false;
+        ignorePointerMotionOnce = false;
         pendingPrimary = false;
         pendingSecondary = false;
         pendingShiftMove = false;
@@ -70,6 +73,7 @@ void ContainerSlotNavigator::notifyOpen(GuiContainer *guiContainer, const Layout
     }
     layout = guiLayout;
     repairSelection();
+    return newlyOpened;
 }
 
 void ContainerSlotNavigator::notifyClosed(const GuiContainer *guiContainer)
@@ -81,6 +85,7 @@ void ContainerSlotNavigator::notifyClosed(const GuiContainer *guiContainer)
     selected = nullptr;
     pointerSlot = nullptr;
     controllerActive = false;
+    cursorSynced = false;
     ignorePointerMotionOnce = false;
     freeCursor = false;
     stickHeld = false;
@@ -125,6 +130,7 @@ void ContainerSlotNavigator::repairSelection()
 void ContainerSlotNavigator::clearControllerSelection()
 {
     controllerActive = false;
+    cursorSynced = false;
     freeCursor = false;
     stickHeld = false;
     pendingPrimary = false;
@@ -158,6 +164,7 @@ void ContainerSlotNavigator::moveMenuCursorToSelection()
     const int_t guiX = layout.guiLeft + selected->xDisplayPosition + SLOT_CENTER;
     const int_t guiY = layout.guiTop + selected->yDisplayPosition + SLOT_CENTER;
     ignorePointerMotionOnce = platformMenuPointerActive();
+    cursorSynced = true;
     if (m_padPort == 0)
     {
         platformSetMenuCursor(guiX * layout.displayWidth / layout.screenWidth,
@@ -281,6 +288,7 @@ void ContainerSlotNavigator::stepSelection(int_t dirX, int_t dirY)
 {
     if (selected == nullptr)
         return;
+    Slot *previous = selected;
     const int_t originX = layout.guiLeft + selected->xDisplayPosition + SLOT_CENTER;
     const int_t originY = layout.guiTop + selected->yDisplayPosition + SLOT_CENTER;
     Slot *target = screen->getControllerNavigationTarget(selected, dirX, dirY);
@@ -288,7 +296,10 @@ void ContainerSlotNavigator::stepSelection(int_t dirX, int_t dirY)
         target = pickSlot(originX, originY, dirX, dirY);
     if (target != nullptr)
         selected = target;
-    moveMenuCursorToSelection();
+    // Avoid re-arming ignorePointerMotionOnce when a scrolled edge keeps selection
+    // on the same slot and Ps2Pointer::publish() emits no motion event.
+    if (selected != previous || !cursorSynced)
+        moveMenuCursorToSelection();
 }
 
 void ContainerSlotNavigator::updateStick()
@@ -481,9 +492,11 @@ void ContainerSlotNavigator::tickWithInput(const PlatformTextInputSnapshot &pad)
 
     int_t dirX = 0;
     int_t dirY = 0;
+    const bool pressedHoriz = (pad.pressed & (keyLeft | keyRight)) != 0;
+    const bool pressedVert = (pad.pressed & (keyUp | keyDown)) != 0;
     if (pad.pressed & keyLeft) dirX = -1;
     else if (pad.pressed & keyRight) dirX = 1;
-    else if (pad.pressed & keyUp) dirY = -1;
+    if (pad.pressed & keyUp) dirY = -1;
     else if (pad.pressed & keyDown) dirY = 1;
 
     const int now = consoleInputNowMs();
@@ -514,7 +527,16 @@ void ContainerSlotNavigator::tickWithInput(const PlatformTextInputSnapshot &pad)
         controllerActive = true;
     }
     activateControllerSelection();
-    stepSelection(dirX, dirY);
+    if (pressedHoriz && pressedVert)
+    {
+        // Process two-axis corner rolls caught in a single tick without dropping one axis.
+        stepSelection(dirX, 0);
+        stepSelection(0, dirY);
+    }
+    else
+    {
+        stepSelection(dirX, dirY);
+    }
 }
 
 #endif // PS2_PLATFORM || WII_PLATFORM

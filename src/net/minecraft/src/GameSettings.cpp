@@ -33,6 +33,7 @@
 #include "platform/PlatformKeyBindings.h"
 #include "platform/PlatformTuning.h"
 #include "platform/PlatformUserSettings.h"
+#include "platform/VideoOutputModePolicy.h"
 #include "platform/world/ViewDistancePolicy.h"
 #include "net/minecraft/src/legacy/LegacyUiPolicy.h"
 #include "net/minecraft/src/legacy/LegacyUiScalePolicy.h"
@@ -166,9 +167,11 @@ void GameSettings::setDefaults()
     legacyUI = legacyUiDefaultEnabled();
     performanceMode = false;
     unlockFps = false;
-    welcome101Seen = false;
+    welcome101Seen = true;
     legacyLook = legacyLookDefaultEnabled();
-    paperDoll = true;
+    // Paper Doll starts disabled; options written by older builds are
+    // migrated to OFF in GameSettings::loadOptions().
+    paperDoll = false;
     autoJump = true;
     alternativeControllerLayout = false;
     // On by default (owner call, 2026-09-30): the face-button camera is the
@@ -195,6 +198,7 @@ void GameSettings::setDefaults()
     controllerDeadzone = 0.20f;
     wiiDeflicker = true;
     widescreen = ConsoleAspectRatio::getDefaultWidescreen();
+    videoOutputMode = VideoOutputMode::Default;
     splitscreenVertical = false;
     originalTitleLogo = false;
     field_22275_C = false;
@@ -533,6 +537,18 @@ void GameSettings::setOptionFloatValue(const EnumOptions *enumoptions, float f)
                 invalidateChunkMeshes();
         }
     }
+    if (enumoptions == EnumOptions::VIDEO_OUTPUT)
+    {
+        const int_t newMode = VideoOutputMode::modeFromSliderFraction(f);
+        if (newMode != videoOutputMode)
+        {
+            videoOutputMode = newMode;
+            saveOptions();
+            if (mc != nullptr)
+                mc->scheduleVideoOutputMode(videoOutputMode);
+        }
+        return;
+    }
     if (enumoptions == EnumOptions::RENDER_DISTANCE_FINE)
     {
         const int_t minRenderDistance = platformViewDistanceMinFineBlocks();
@@ -713,6 +729,14 @@ void GameSettings::setOptionValue(const EnumOptions *enumoptions, int_t i)
     if (enumoptions == EnumOptions::ASPECT_RATIO)
         widescreen = !widescreen;
     #endif
+    if (enumoptions == EnumOptions::VIDEO_OUTPUT)
+    {
+        videoOutputMode = VideoOutputMode::cycle(videoOutputMode, i);
+        saveOptions();
+        if (mc != nullptr)
+            mc->scheduleVideoOutputMode(videoOutputMode);
+        return;
+    }
     if (enumoptions == EnumOptions::SPLITSCREEN_LAYOUT)
         splitscreenVertical = !splitscreenVertical;
     if (enumoptions == EnumOptions::FOG_FANCY)
@@ -1058,6 +1082,8 @@ float GameSettings::getOptionFloatValue(const EnumOptions *enumoptions)
             return 0.0f;
         return (float)(effectiveFine - minFine) / (float)(maxFine - minFine);
     }
+    if (enumoptions == EnumOptions::VIDEO_OUTPUT)
+        return VideoOutputMode::sliderFractionFromMode(videoOutputMode);
     return 0.0f;
 }
 
@@ -1132,6 +1158,13 @@ std::string GameSettings::getKeyBinding(const EnumOptions *enumoptions)
             // so the offset can be negative there.
             return s + label + (difference > 0 ? " +" : " -")
             + std::to_string(difference > 0 ? difference : -difference);
+        }
+        if (enumoptions == EnumOptions::VIDEO_OUTPUT)
+        {
+            int_t w = 0;
+            int_t h = 0;
+            PlatformUserSettings::queryVideoOutputResolution(videoOutputMode, w, h);
+            return VideoOutputMode::formatOptionLabel(s, videoOutputMode, w, h);
         }
         if (f == 0.0f)
             return s + translateKey("options.off");

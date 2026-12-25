@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/PlatformConfig.h"
+#include "platform/VideoOutputModePolicy.h"
 #include "GuiScreen.h"
 #include "MainMenuStyle.h"
 #include "NewMainMenu.h"
@@ -87,6 +88,8 @@ private:
     bool legacyPanoramaAvailable;
     int_t selectedControlIndex;
     int_t hoveredControlIndex;
+    VideoResetComboTracker videoResetTracker;
+    int_t videoResetFeedbackTicks;
     std::unique_ptr<NewMainMenu> newMenu;
     MainMenuStyle builtMenuStyle;
 };

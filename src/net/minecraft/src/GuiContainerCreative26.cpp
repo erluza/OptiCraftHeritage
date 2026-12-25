@@ -32,7 +32,9 @@
 #include "java/String.h"
 #include "pc/lwjgl/Keyboard.h"
 #include "pc/lwjgl/Mouse.h"
+#include "platform/ConsoleInputClock.h"
 #include "platform/Input.h"
+#include "platform/PadRepeatHelper.h"
 #include "platform/PlatformConfig.h"
 #include "platform/RenderAPI.h"
 #if PLATFORM_PS2
@@ -138,6 +140,7 @@ GuiContainerCreative26::GuiContainerCreative26(EntityPlayer *player)
     , wasClicking(false)
     , lastMouseX(0)
     , lastMouseY(0)
+    , m_tabRepeatMs(0)
 {
     xSize = kPanelW;
     ySize = kPanelH;
@@ -264,6 +267,7 @@ void GuiContainerCreative26::initGui()
     }
 
     refreshSlotVisibility();
+    m_tabRepeatMs = 0;
 }
 
 void GuiContainerCreative26::onGuiClosed()
@@ -321,38 +325,43 @@ void GuiContainerCreative26::updateScreen()
     if (!platformTextInputExclusive() && !searchFocused)
     {
 #if PLATFORM_PS2
-        const Ps2PadSnapshot &pad = ps2PadGetSnapshot(getOwnerPlayerIndex());
-        if (pad.connected)
+        const int pIdx = getOwnerPlayerIndex();
+        const Ps2PadSnapshot &pad = ps2PadGetSnapshot(pIdx);
+        const unsigned short triggerPressed = ps2PadConsumePressedMask(
+            pIdx, static_cast<unsigned short>(PS2_PAD_L2 | PS2_PAD_R2));
+        // L2/R2 change tabs with latched-edge + hold repeat. L1/R1 stay on the
+        // platform menu wheel path, which turns them into row scrolling. In
+        // split-screen handleSplitscreenPlayerInput() owns both.
+        if (!splitScreen)
         {
-            // L2/R2 change tabs. L1/R1 stay on the platform menu mapper's
-            // wheel path, which already turns them into row scrolling. In
-            // split-screen the player screen's split handler owns both.
-            if (!splitScreen)
+            const int tabDelta = PadRepeatHelper::stepDirectionalRepeat(
+                (triggerPressed & PS2_PAD_L2) != 0,
+                (triggerPressed & PS2_PAD_R2) != 0,
+                (pad.held & PS2_PAD_L2) != 0,
+                (pad.held & PS2_PAD_R2) != 0,
+                consoleInputNowMs(),
+                m_tabRepeatMs);
+            if (tabDelta != 0)
+                cycleTab(tabDelta);
+        }
+        if (pad.connected && (pad.pressed & PS2_PAD_SQUARE) != 0)
+        {
+            EntityPlayer *p = getContainerPlayer();
+            if (p == nullptr && mc != nullptr)
+                p = mc->thePlayer;
+            if (p != nullptr && p->inventory != nullptr && p->inventory->getItemStack() != nullptr)
             {
-                if (pad.pressed & PS2_PAD_L2)
-                    cycleTab(-1);
-                else if (pad.pressed & PS2_PAD_R2)
-                    cycleTab(1);
-            }
-
-            if (pad.pressed & PS2_PAD_SQUARE)
-            {
-                EntityPlayer *p = getContainerPlayer();
-                if (p == nullptr && mc != nullptr)
-                    p = mc->thePlayer;
-                if (p != nullptr && p->inventory != nullptr && p->inventory->getItemStack() != nullptr)
-                {
-                    delete p->inventory->getItemStack();
-                    p->inventory->setItemStack(nullptr);
-                    if (mc->sndManager != nullptr)
-                        mc->sndManager->playSoundFX("random.pop", 0.6f, 0.8f);
-                }
+                delete p->inventory->getItemStack();
+                p->inventory->setItemStack(nullptr);
+                if (mc->sndManager != nullptr)
+                    mc->sndManager->playSoundFX("random.pop", 0.6f, 0.8f);
             }
         }
 #else
         const PlatformTextInputSnapshot pad = platformTextInputSnapshot(getOwnerPlayerIndex());
         if (pad.connected)
         {
+#if !PLATFORM_PC
             if (!splitScreen)
             {
                 if (pad.pressed & PLATFORM_TEXT_PREV_PAGE)
@@ -360,6 +369,7 @@ void GuiContainerCreative26::updateScreen()
                 else if (pad.pressed & PLATFORM_TEXT_NEXT_PAGE)
                     cycleTab(1);
             }
+#endif
 
             if (pad.pressed & (PLATFORM_TEXT_SPACE | PLATFORM_TEXT_SHIFT))
             {
@@ -539,6 +549,9 @@ void GuiContainerCreative26::handleMouseInput()
 
 void GuiContainerCreative26::mouseClicked(int_t mouseX, int_t mouseY, int_t button)
 {
+    if (isControllerOwnedMouseClick(button))
+        return;
+
     const int_t tab = tabAt(mouseX, mouseY);
     if (tab >= 0)
     {

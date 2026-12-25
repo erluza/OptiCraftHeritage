@@ -11,6 +11,9 @@ extern GSGLOBAL* gsGlobal;
 namespace Ps2Graphics
 {
     void initialize();
+    bool applyVideoOutputMode(int mode);
+    void queryVideoOutputResolution(int mode, int& outWidth, int& outHeight);
+    int currentVideoOutputMode();
     GSGLOBAL* context();
     int width();
     int height();

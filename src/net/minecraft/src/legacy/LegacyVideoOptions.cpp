@@ -4,12 +4,14 @@
 #include "LegacyGuiButton.h"
 #include "LegacyOptionCheckbox.h"
 #include "LegacyOptionSlider.h"
+#include "LegacyVideoOutputSlider.h"
 #include "LegacyOptionState.h"
 #include "LegacyOptionMetrics.h"
 #include "net/minecraft/src/EnumOptions.h"
 #include "net/minecraft/src/GameSettings.h"
 #include "net/minecraft/src/GuiButton.h"
 #include "net/minecraft/src/Minecraft.h"
+#include "net/minecraft/src/VideoResetUi.h"
 #include "platform/PlatformConfig.h"
 #include "platform/PlatformUserSettings.h"
 #if PLATFORM_PS2
@@ -34,6 +36,7 @@ enum LegacyVideoButtonId
     // Performance Mode / Unlock FPS moved to the PS2 Tuning screen (their
     // only home now); ids 310/311 retired with them.
     BUTTON_PS2_TUNING = 312,
+    BUTTON_VIDEO_OUTPUT = 313,
     BUTTON_DONE = 399
 };
 
@@ -44,8 +47,16 @@ LegacyVideoOptions::LegacyVideoOptions(GuiScreen *parent, GameSettings *settings
     : LegacyOptionsScreen(parent, settingsValue, backgroundModeValue), pocketOptimizationsCheckbox(nullptr),
       graphicsCheckbox(nullptr), smoothLightingCheckbox(nullptr), dynamicLightsCheckbox(nullptr),
       viewBobbingCheckbox(nullptr), cloudsCheckbox(nullptr), fogCheckbox(nullptr),
-      deflickerCheckbox(nullptr)
+      deflickerCheckbox(nullptr), videoResetFeedbackTicks(0)
 {
+}
+
+void LegacyVideoOptions::updateScreen()
+{
+    LegacyOptionsScreen::updateScreen();
+    if (mc == nullptr || mc->currentScreen != this)
+        return;
+    tickVideoResetShortcut(mc, settings, videoResetTracker, videoResetFeedbackTicks);
 }
 
 void LegacyVideoOptions::initGui()
@@ -53,8 +64,7 @@ void LegacyVideoOptions::initGui()
 #if PLATFORM_WII
     const int_t rowCount = 9;
 #elif PLATFORM_PS2
-    // Base rows + PS2 Tuning entry. (Performance Mode / Unlock FPS live in
-    // the Tuning screen now.)
+    // Base rows + Video Output + shared bottom row (PS2 Tuning / Done).
     const int_t rowCount = 9;
 #elif defined(CTR_PLATFORM)
     // Fancy Graphics is hidden on 3DS (it blacks the screen out), matching
@@ -66,7 +76,7 @@ void LegacyVideoOptions::initGui()
 #else
     const int_t rowCount = 10;
 #endif
-    configureLegacyLayout(rowCount, true, LegacyOptionsLayoutPreset::Compact);
+    configureLegacyLayout(rowCount, true, LegacyOptionsLayoutPreset::Wide);
     const int_t x = legacyLayout.contentX;
     const int_t w = legacyLayout.contentWidth;
     const int_t h = legacyLayout.rowHeight;
@@ -96,23 +106,29 @@ void LegacyVideoOptions::initGui()
     controlList.push_back(viewBobbingCheckbox);
 
 #if !(PLATFORM_PS2 || PLATFORM_WII)
+#if defined(CTR_PLATFORM)
     cloudsCheckbox = new LegacyOptionCheckbox(BUTTON_CLOUDS, x, legacyLayout.rowY(row++), w, h,
         uiText("Render Clouds"), legacyCloudsChecked(settings->ofClouds));
     controlList.push_back(cloudsCheckbox);
-#else
-    cloudsCheckbox = nullptr;
-#endif
-
-#if !(PLATFORM_PS2 || PLATFORM_WII)
-    // Live on the 3DS as of the PICA fog wiring (RenderAPI_CTR_3DS +
-    // DsRender.cpp): the checkbox flips ofFogOff, and setupFog pushes the
-    // fade out past the far plane when it is off -- the same OFF semantics
-    // the common GuiVideoSettings Fog button has. PS2/Wii keep their own
-    // console menus without the row.
     fogCheckbox = new LegacyOptionCheckbox(BUTTON_FOG, x, legacyLayout.rowY(row++), w, h,
         uiText("Fog"), legacyFogChecked(settings->ofFogOff));
     controlList.push_back(fogCheckbox);
 #else
+    // Pair Render Clouds and Fog on one row so the Video Output button below
+    // keeps plenty of room even on low-resolution (e.g. 320x240) canvases.
+    const int_t splitGap = 6;
+    const int_t cloudsW = std::min<int_t>(124, (w - splitGap) * 60 / 100);
+    const int_t fogW = w - cloudsW - splitGap;
+    const int_t toggleRowY = legacyLayout.rowY(row++);
+    cloudsCheckbox = new LegacyOptionCheckbox(BUTTON_CLOUDS, x, toggleRowY, cloudsW, h,
+        uiText("Render Clouds"), legacyCloudsChecked(settings->ofClouds));
+    fogCheckbox = new LegacyOptionCheckbox(BUTTON_FOG, x + cloudsW + splitGap, toggleRowY, fogW, h,
+        uiText("Fog"), legacyFogChecked(settings->ofFogOff));
+    controlList.push_back(cloudsCheckbox);
+    controlList.push_back(fogCheckbox);
+#endif
+#else
+    cloudsCheckbox = nullptr;
     fogCheckbox = nullptr;
 #endif
 
@@ -132,11 +148,22 @@ void LegacyVideoOptions::initGui()
     controlList.push_back(new LegacyOptionSlider(BUTTON_BRIGHTNESS, x, legacyLayout.rowY(row++), w, h,
         settings, EnumOptions::BRIGHTNESS));
 #endif
-#if PLATFORM_PS2
-    controlList.push_back(new LegacyGuiButton(BUTTON_PS2_TUNING, x, legacyLayout.rowY(row++), w, h,
-        uiText("PS2 Tuning...")));
+#if PLATFORM_PS2 || PLATFORM_PC
+    controlList.push_back(new LegacyVideoOutputSlider(BUTTON_VIDEO_OUTPUT, x, legacyLayout.rowY(row++), w, h,
+        settings));
 #endif
+#if PLATFORM_PS2
+    const int_t footerGap = 6;
+    const int_t tuningW = (w - footerGap) / 2;
+    const int_t doneW = w - tuningW - footerGap;
+    const int_t footerY = legacyLayout.rowY(row);
+    controlList.push_back(new LegacyGuiButton(BUTTON_PS2_TUNING, x, footerY, tuningW, h,
+        uiText("PS2 Tuning...")));
+    controlList.push_back(new LegacyGuiButton(BUTTON_DONE, x + tuningW + footerGap, footerY, doneW, h,
+        uiText("Done")));
+#else
     controlList.push_back(new LegacyGuiButton(BUTTON_DONE, x, legacyLayout.rowY(row), w, h, uiText("Done")));
+#endif
 }
 
 void LegacyVideoOptions::syncCheckboxes()
@@ -219,4 +246,5 @@ void LegacyVideoOptions::drawScreen(int_t mouseX, int_t mouseY, float_t partialT
     drawLegacyBackground(partialTick);
     updateLegacyPointerHover(mouseX, mouseY);
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);
+    drawVideoResetBanner(this, fontRenderer, width, videoResetFeedbackTicks);
 }

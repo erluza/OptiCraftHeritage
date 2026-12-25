@@ -147,9 +147,9 @@ public:
 	// dedicated marker file so deleting options.txt alone cannot replay it.
 	bool welcome101Seen;
 	bool legacyLook;
-	// Legacy Console corner player indicator ("Paper Doll"): active by default
-	// on PS2, toggleable from the Legacy options screens. Uses the same model
-	// path as the inventory preview (skin, armor, held item, poses).
+	// Legacy Console corner player indicator ("Paper Doll"): disabled by
+	// default, toggleable from the PS2 Legacy options screens. Uses the same
+	// model path as the inventory preview (skin, armor, held item, poses).
 	bool paperDoll;
 	bool legacyCrafting;
 	bool legacyCreative;
@@ -193,6 +193,8 @@ public:
 	// Wii only: vertical deflicker filter on the display copy (see gx_wii.cpp).
 	bool wiiDeflicker;
 	bool widescreen;
+	// 3-mode video output selector: 0 = Default, 1 = Worst, 2 = Best.
+	int_t videoOutputMode;
 	bool splitscreenVertical;
 	bool originalTitleLogo;
 	bool field_22275_C;

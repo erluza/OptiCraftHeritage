@@ -215,7 +215,7 @@ void drawPanelFrame(Gui *gui, int_t left, int_t top, int_t right, int_t bottom, 
 
 GuiSkinGenderOptions::GuiSkinGenderOptions(GuiScreen *parent, bool isPlayer2, const std::string &skinOverride)
     : parentScreen(parent)
-    , isPlayer2Config(isPlayer2)
+    , isPlayer2Config(false)
     , skinIdOverride(skinOverride)
     , activeTab(0)
     , previewPose(0)
@@ -239,6 +239,7 @@ GuiSkinGenderOptions::GuiSkinGenderOptions(GuiScreen *parent, bool isPlayer2, co
     , lastPadHeld(0)
 #endif
 {
+    (void)isPlayer2; // Player 2 customization is disabled.
 #if PLATFORM_PS2
     lastPadHeld = ps2PadGetSnapshot(platformMenuPad()).held;
 #endif
@@ -268,7 +269,7 @@ GuiSkinGenderOptions::~GuiSkinGenderOptions()
 PlayerGenderConfig &GuiSkinGenderOptions::activeConfig()
 {
     if (mc != nullptr && mc->gameSettings != nullptr)
-        return isPlayer2Config ? mc->gameSettings->genderConfigP2 : mc->gameSettings->genderConfigP1;
+        return mc->gameSettings->genderConfigP1;
 
     static PlayerGenderConfig s_fallback;
     return s_fallback;
@@ -277,7 +278,7 @@ PlayerGenderConfig &GuiSkinGenderOptions::activeConfig()
 const PlayerGenderConfig &GuiSkinGenderOptions::activeConfig() const
 {
     if (mc != nullptr && mc->gameSettings != nullptr)
-        return isPlayer2Config ? mc->gameSettings->genderConfigP2 : mc->gameSettings->genderConfigP1;
+        return mc->gameSettings->genderConfigP1;
 
     static PlayerGenderConfig s_fallback;
     return s_fallback;
@@ -819,14 +820,12 @@ void GuiSkinGenderOptions::drawScreen(int_t mouseX, int_t mouseY, float_t partia
 
     // Header label above preview
     std::string header = isEs ? "Personalizar Skin" : "Skin Gender Options";
-    if (isPlayer2Config)
-        header += " [P2]";
-    drawCenteredString(fontRenderer, header, previewX + previewW / 2, panelY + 8, isPlayer2Config ? 0x55FFFF : 0xFFFFAA);
+    drawCenteredString(fontRenderer, header, previewX + previewW / 2, panelY + 8, 0xFFFFAA);
 
     // Resolve active skin texture
     const std::string targetSkinId = !skinIdOverride.empty()
         ? skinIdOverride
-        : (isPlayer2Config ? SkinManager::getSelectedSkinIdP2() : SkinManager::getSelectedSkinId());
+        : SkinManager::getSelectedSkinId();
     const SkinEntry *skin = SkinManager::getSkinById(targetSkinId);
     if (skin == nullptr)
         skin = SkinManager::getSkin(0, 0);

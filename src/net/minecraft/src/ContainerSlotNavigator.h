@@ -28,8 +28,9 @@ public:
     int getPadPort() const { return m_padPort; }
     void setPadPort(int port) { m_padPort = port; }
 
-    void notifyOpen(GuiContainer *screen, const Layout &layout);
+    bool notifyOpen(GuiContainer *screen, const Layout &layout);
     void notifyClosed(const GuiContainer *screen);
+    void moveMenuCursorToSelection();
     bool isActive() const { return screen != nullptr; }
 
     void tick();
@@ -62,7 +63,6 @@ private:
 
     void repairSelection();
     void clearControllerSelection();
-    void moveMenuCursorToSelection();
     Slot *pickSlot(int_t originX, int_t originY, int_t dirX, int_t dirY) const;
     Slot *slotNear(float x, float y, float reach) const;
     void updateStick();
@@ -73,6 +73,7 @@ private:
     Slot *selected = nullptr;
     Slot *pointerSlot = nullptr;
     bool controllerActive = false;
+    bool cursorSynced = false;
     bool ignorePointerMotionOnce = false;
     bool pendingPrimary = false;
     bool pendingSecondary = false;

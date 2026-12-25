@@ -21,6 +21,7 @@ protected:
 
 private:
     void rebuildButtons();
+    void refreshStorageWarning();
     // Activating a world row opens its action rows (Play/Rename/Delete/Back)
     // in place of the list, the way the Legacy console editions did; this is
     // where the rename/delete options the common select-world menu exposes
@@ -57,6 +58,7 @@ private:
     bool inWorldActions;
     int_t tutorialMessageTicks;
     std::string tutorialMessage;
+    std::string storageWarning;
     int_t lastMouseX;
     int_t lastMouseY;
     bool panoramaAvailable;

@@ -272,9 +272,14 @@ void updateMenu(const Ps2PadSnapshot& primary, bool specializedMenuNavigation) {
 
     static float bumperScroll = 0.0f;
     if (p.held & (PAD_L1 | PAD_R1)) {
-        bool fire = (p.pressed & (PAD_L1 | PAD_R1)) != 0;
-        bumperScroll -= dt;
-        if (bumperScroll <= 0.0f) { fire = true; bumperScroll = 0.15f; }
+        const bool fresh = (p.pressed & (PAD_L1 | PAD_R1)) != 0;
+        bool fire = fresh;
+        if (fresh) {
+            bumperScroll = 0.25f;
+        } else {
+            bumperScroll -= dt;
+            if (bumperScroll <= 0.0f) { fire = true; bumperScroll = 0.09f; }
+        }
         if (fire) lwjgl::Mouse::detail::pushWheel((p.held & PAD_L1) ? 1 : -1, cx, cy);
     } else bumperScroll = 0.0f;
 

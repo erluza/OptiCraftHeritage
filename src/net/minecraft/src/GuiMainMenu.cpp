@@ -9,7 +9,6 @@
 #include "GuiOptions.h"
 #include "GuiCreateWorld.h"
 #include "GuiPlayerSettings.h"
-#include "GuiWelcome101.h"
 #include "legacy/LegacyHelpOptions.h"
 #include "legacy/LegacyGuiButton.h"
 #include "GuiSelectWorld.h"
@@ -25,6 +24,7 @@
 #include "Minecraft.h"
 #include "GameSettings.h"
 #include "SoundManager.h"
+#include "VideoResetUi.h"
 #include "pc/lwjgl/Keyboard.h"
 #include "platform/Input.h"
 #include "net/minecraft/src/legacy/LegacyMainMenu.h"
@@ -129,6 +129,7 @@ GuiMainMenu::GuiMainMenu()
     , legacyPanoramaAvailable(false)
     , selectedControlIndex(-1)
     , hoveredControlIndex(-1)
+    , videoResetFeedbackTicks(0)
     , builtMenuStyle(MainMenuStyle::Classic)
 {
     try
@@ -247,15 +248,8 @@ void GuiMainMenu::preloadLegacyPanorama()
 void GuiMainMenu::updateScreen()
 {
     ensureMenuStyle();
-#if PLATFORM_PS2 || PLATFORM_PC || PLATFORM_WII
-    // One-shot OCH 112.0 welcome modal. tryOffer() consumes a session latch,
-    // so rebuilding the title screen cannot show it twice in one run.
-    if (GuiWelcome101::tryOffer(mc))
-    {
-        mc->displayGuiScreen(new GuiWelcome101(this));
-        return;
-    }
-#endif
+    if (mc != nullptr)
+        tickVideoResetShortcut(mc, mc->gameSettings, videoResetTracker, videoResetFeedbackTicks);
     ++panoramaTimer;
 
     if (useNewMainMenu())
@@ -723,7 +717,8 @@ void GuiMainMenu::renderSkybox(int_t mouseX, int_t mouseY, float_t partialTick)
     }
 #endif
 
-    bool canBlur = viewportTexture >= 0;
+    bool canBlur = viewportTexture >= 0 && mc != nullptr &&
+        mc->displayWidth >= 256 && mc->displayHeight >= 256;
 
     if (canBlur)
     {
@@ -1193,6 +1188,7 @@ void GuiMainMenu::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
         newMenu->draw(width, height, mouseX, mouseY, partialTick, legacyPanoramaDrawn,
                       splashText, MENU_VERSION_LABEL);
         drawLegacyMenuHints(mc, width, height, false);
+        drawVideoResetBanner(this, fontRenderer, width, videoResetFeedbackTicks);
         return;
     }
 
@@ -1233,4 +1229,5 @@ void GuiMainMenu::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
     drawTitleArt(mouseX, mouseY, partialTick);
     drawMenuFooter(legacyUi, mouseX, mouseY, partialTick);
 #endif
+    drawVideoResetBanner(this, fontRenderer, width, videoResetFeedbackTicks);
 }

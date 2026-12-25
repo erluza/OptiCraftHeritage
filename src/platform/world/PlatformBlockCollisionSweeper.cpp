@@ -181,13 +181,16 @@ void platformCollectBlockCollisionSweep(World *world, AxisAlignedBB *mask, Platf
     sweep.originZ = MathHelper::floor_double(mask->minZ);
 
     // Rebased once per query, then every unit cube is tested in float.
+    // Pad outward slightly so a double box sitting within float rounding
+    // distance (~1e-7) of a block edge is never dropped from candidates.
+    constexpr float kCandidatePad = 1e-4f;
     PlatformCollisionSweepBox localMask;
-    localMask.minX = static_cast<float>(mask->minX - static_cast<double>(sweep.originX));
-    localMask.minY = static_cast<float>(mask->minY - static_cast<double>(sweep.originY));
-    localMask.minZ = static_cast<float>(mask->minZ - static_cast<double>(sweep.originZ));
-    localMask.maxX = static_cast<float>(mask->maxX - static_cast<double>(sweep.originX));
-    localMask.maxY = static_cast<float>(mask->maxY - static_cast<double>(sweep.originY));
-    localMask.maxZ = static_cast<float>(mask->maxZ - static_cast<double>(sweep.originZ));
+    localMask.minX = static_cast<float>(mask->minX - static_cast<double>(sweep.originX)) - kCandidatePad;
+    localMask.minY = static_cast<float>(mask->minY - static_cast<double>(sweep.originY)) - kCandidatePad;
+    localMask.minZ = static_cast<float>(mask->minZ - static_cast<double>(sweep.originZ)) - kCandidatePad;
+    localMask.maxX = static_cast<float>(mask->maxX - static_cast<double>(sweep.originX)) + kCandidatePad;
+    localMask.maxY = static_cast<float>(mask->maxY - static_cast<double>(sweep.originY)) + kCandidatePad;
+    localMask.maxZ = static_cast<float>(mask->maxZ - static_cast<double>(sweep.originZ)) + kCandidatePad;
 
     // Non-unit blocks still answer through their virtual getCollidingBoundingBoxes
     // with pooled double boxes; those are rebased on the way in.

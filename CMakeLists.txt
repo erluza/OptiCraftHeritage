@@ -52,6 +52,10 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     )
 endif()
 
+# Multi-version protocol layer (1.16-1.21 / Bedrock) is temporarily disabled
+# while keeping PR4's stable 1.2.5 + 1.8.9 protocol active.
+option(OPTICRAFT_ENABLE_MULTIVERSION "Enable experimental multi-version protocol adapters" OFF)
+
 # PlayStation 2 build. The EE toolchain (psdevwindows/ps2sdk/ps2dev.cmake, wired
 # in by the ps2-* presets) defines PS2; -DPLATFORM=PS2 works too. All PS2 logic
 # lives in cmake/ps2.cmake, which builds its own target and return()s so none of
@@ -151,16 +155,24 @@ opticraft_add_optional_test(WorldClientEntityIdentityTests
     tests/WorldClientEntityIdentityTests.cpp
 )
 
-opticraft_add_optional_test(ProtocolTranslator189Tests
-    tests/ProtocolTranslator189Tests.cpp
-    src/net/minecraft/src/ProtocolTranslator189.cpp
-    src/net/minecraft/src/AuthJson.cpp
-    src/net/minecraft/src/protocol/PreFlatteningMappings.cpp
-    src/net/minecraft/src/protocol/ProtocolRegistry.cpp
-)
-if(TARGET ProtocolTranslator189Tests)
-    target_include_directories(ProtocolTranslator189Tests PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/net/minecraft/src"
+if(OPTICRAFT_ENABLE_MULTIVERSION)
+    opticraft_add_optional_test(ProtocolTranslator189Tests
+        tests/ProtocolTranslator189Tests.cpp
+        src/net/minecraft/src/ProtocolTranslator189.cpp
+        src/net/minecraft/src/AuthJson.cpp
+        src/net/minecraft/src/protocol/PreFlatteningMappings.cpp
+        src/net/minecraft/src/protocol/ProtocolRegistry.cpp
+    )
+    if(TARGET ProtocolTranslator189Tests)
+        target_include_directories(ProtocolTranslator189Tests PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/net/minecraft/src"
+        )
+    endif()
+else()
+    opticraft_add_optional_test(ProtocolTranslator189Tests
+        tests/ProtocolTranslator189Tests.cpp
+        src/net/minecraft/src/ProtocolTranslator189.cpp
+        src/net/minecraft/src/AuthJson.cpp
     )
 endif()
 
@@ -170,32 +182,34 @@ opticraft_add_optional_test(LauncherAccountsTests
     src/net/minecraft/src/AuthJson.cpp
 )
 
-opticraft_add_optional_test(MultiVersionProtocolTests
-    tests/MultiVersionProtocolTests.cpp
-    src/net/minecraft/src/CryptoStreamBuf.cpp
-    src/net/minecraft/src/EncryptionAdapter_189.cpp
-    src/net/minecraft/src/protocol/BedrockCrypto.cpp
-    src/net/minecraft/src/protocol/DnsSrv.cpp
-    src/net/minecraft/src/protocol/OcProtoTable.cpp
-    src/net/minecraft/src/protocol/PreFlatteningMappings.cpp
-    src/net/minecraft/src/protocol/ProtocolRegistry.cpp
-    src/net/minecraft/src/protocol/RakNetClient.cpp
-    src/java/JavaNetwork.cpp
-    src/java/System.cpp
-)
-if(TARGET MultiVersionProtocolTests)
-    target_include_directories(MultiVersionProtocolTests PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/net/minecraft/src"
-        "${CMAKE_CURRENT_SOURCE_DIR}/external/mbedtls/include"
+if(OPTICRAFT_ENABLE_MULTIVERSION)
+    opticraft_add_optional_test(MultiVersionProtocolTests
+        tests/MultiVersionProtocolTests.cpp
+        src/net/minecraft/src/CryptoStreamBuf.cpp
+        src/net/minecraft/src/EncryptionAdapter_189.cpp
+        src/net/minecraft/src/protocol/BedrockCrypto.cpp
+        src/net/minecraft/src/protocol/DnsSrv.cpp
+        src/net/minecraft/src/protocol/OcProtoTable.cpp
+        src/net/minecraft/src/protocol/PreFlatteningMappings.cpp
+        src/net/minecraft/src/protocol/ProtocolRegistry.cpp
+        src/net/minecraft/src/protocol/RakNetClient.cpp
+        src/java/JavaNetwork.cpp
+        src/java/System.cpp
     )
-    target_compile_definitions(MultiVersionProtocolTests PRIVATE
-        PROTOCOL_STANDALONE_TEST=1
-        OPTICRAFT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-    )
-    target_link_libraries(MultiVersionProtocolTests PRIVATE mbedcrypto)
-    if(WIN32)
-        target_link_libraries(MultiVersionProtocolTests PRIVATE ws2_32)
+    if(TARGET MultiVersionProtocolTests)
+        target_include_directories(MultiVersionProtocolTests PRIVATE
+            "${CMAKE_CURRENT_SOURCE_DIR}/src"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/net/minecraft/src"
+            "${CMAKE_CURRENT_SOURCE_DIR}/external/mbedtls/include"
+        )
+        target_compile_definitions(MultiVersionProtocolTests PRIVATE
+            PROTOCOL_STANDALONE_TEST=1
+            OPTICRAFT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+        )
+        target_link_libraries(MultiVersionProtocolTests PRIVATE mbedcrypto)
+        if(WIN32)
+            target_link_libraries(MultiVersionProtocolTests PRIVATE ws2_32)
+        endif()
     endif()
 endif()
 
@@ -266,6 +280,22 @@ opticraft_add_optional_test(Ps2PadLatchTests
 if(TARGET Ps2PadLatchTests)
     target_compile_definitions(Ps2PadLatchTests PRIVATE PS2_PLATFORM=1 MC_LOG_LEVEL=0)
 endif()
+
+opticraft_add_optional_test(VideoOutputModeTests
+    tests/VideoOutputModeTests.cpp
+)
+
+opticraft_add_optional_test(Ps2SavePolicyAndAnvilTests
+    tests/Ps2SavePolicyAndAnvilTests.cpp
+)
+
+opticraft_add_optional_test(DefaultServerPolicyTests
+    tests/DefaultServerPolicyTests.cpp
+)
+
+opticraft_add_optional_test(SneakEdgeCollisionTests
+    tests/SneakEdgeCollisionTests.cpp
+)
 
 # Keep third-party projects small: OptiCraft only needs their static libraries.
 set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "Build zlib examples" FORCE)
@@ -586,7 +616,7 @@ if(PC_LEGACY_BUILD)
     )
 endif()
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resources/proto/proto.pak")
+if(OPTICRAFT_ENABLE_MULTIVERSION AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resources/proto/proto.pak")
     add_custom_command(TARGET OptiCraft POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/resources/proto/proto.pak"

@@ -14,6 +14,8 @@
 #include "platform/world/StreamingFrameBudget.h"
 #include "platform/ClientPlatformPolicy.h"
 #include "platform/Input.h"
+#include "platform/PlatformUserSettings.h"
+#include "platform/VideoCanvasNormalization.h"
 #if PLATFORM_PS2
 #include "ps2/input/Ps2PadState.h"
 #endif
@@ -104,6 +106,8 @@
 #include "net/minecraft/src/GuiIngameMenu.h"
 #include "net/minecraft/src/GuiInventory.h"
 #include "net/minecraft/src/legacy/LegacyCraftingScreen.h"
+#include "net/minecraft/src/legacy/LegacyUiTexture.h"
+#include "net/minecraft/src/NewFeatures.h"
 #include "net/minecraft/src/StringTranslate.h"
 #include "net/minecraft/src/GuiContainerCreative.h"
 #include "net/minecraft/src/GuiMainMenu.h"
@@ -112,6 +116,7 @@
 #include "net/minecraft/src/IChunkProvider.h"
 #include "net/minecraft/src/ISaveFormat.h"
 #include "net/minecraft/src/ISaveHandler.h"
+#include "net/minecraft/src/SaveHandler.h"
 #include "net/minecraft/src/ItemRenderer.h"
 #include "net/minecraft/src/ItemStack.h"
 #include "net/minecraft/src/LoadingScreenRenderer.h"
@@ -643,6 +648,8 @@ void Minecraft::startGame()
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " GameSettings begin\n");
     gameSettings = new GameSettings(this, mcDataDir->toString());
     ClientPlatformPolicy::applyGameSettingsDefaults(gameSettings);
+    if (gameSettings != nullptr && gameSettings->videoOutputMode != VideoOutputMode::Default)
+        applyVideoOutputMode(gameSettings->videoOutputMode, true);
     PLATFORM_BOOT_LOG(PLATFORM_BOOT_PREFIX " GameSettings ready\n");
     MC_LOG_DEBUG("client.config", "renderDistance=%d preload=%d blocks cache=%d unload=%d "
            "gen=%d/tick mesh=%d/%dms loadMin=%dms warmup=%dms\n",
@@ -815,10 +822,10 @@ void Minecraft::loadScreen()
     renderBindTexture(renderEngine->getTexture("/title/mojang.png"));
     tessellator->startDrawingQuads();
     tessellator->setColorOpaque_I(0xffffff);
-    tessellator->addVertexWithUV(0.0,          displayHeight, 0.0, 0.0, 0.0);
-    tessellator->addVertexWithUV(displayWidth,  displayHeight, 0.0, 0.0, 0.0);
-    tessellator->addVertexWithUV(displayWidth,  0.0,           0.0, 0.0, 0.0);
-    tessellator->addVertexWithUV(0.0,           0.0,           0.0, 0.0, 0.0);
+    tessellator->addVertexWithUV(0.0,                          scaledresolution.field_25120_b, 0.0, 0.0, 0.0);
+    tessellator->addVertexWithUV(scaledresolution.field_25121_a, scaledresolution.field_25120_b, 0.0, 0.0, 0.0);
+    tessellator->addVertexWithUV(scaledresolution.field_25121_a, 0.0,                          0.0, 0.0, 0.0);
+    tessellator->addVertexWithUV(0.0,                          0.0,                          0.0, 0.0, 0.0);
     tessellator->draw();
 
     int_t c  = 0x100;
@@ -1366,9 +1373,14 @@ void Minecraft::screenshotListener()
 void Minecraft::displayDebugInfo(long_t l)
 {
     constexpr long_t l1 = 0xfe502aL;
+    int_t dbgW = displayWidth;
+    int_t dbgH = displayHeight;
+    const int_t activeMode = gameSettings != nullptr ? gameSettings->videoOutputMode : VideoOutputMode::Default;
+    VideoOutputMode::resolveCanvasForCurrentMode(
+        displayWidth, displayHeight, activeMode, false, false, dbgW, dbgH);
     const int_t logicalDisplayWidth = ConsoleAspectRatio::getLogicalWidth(
-        displayWidth, displayHeight, gameSettings->widescreen);
-    const int_t logicalDisplayHeight = ConsoleAspectRatio::getLogicalHeight(displayHeight);
+        dbgW, dbgH, gameSettings->widescreen);
+    const int_t logicalDisplayHeight = ConsoleAspectRatio::getLogicalHeight(dbgH);
 
     if (prevFrameTime == -1L)
         prevFrameTime = System::nanoTime();
@@ -1875,6 +1887,69 @@ void Minecraft::resize(int_t i, int_t j)
     }
 }
 
+void Minecraft::applyVideoOutputMode(int_t mode, bool duringStartup)
+{
+    pendingVideoOutputMode = -1;
+    videoOutputDragActive = false;
+    const int_t safeMode = VideoOutputMode::clamp(mode);
+    int_t targetW = displayWidth;
+    int_t targetH = displayHeight;
+    const bool displayChanged = PlatformUserSettings::setVideoOutputMode(safeMode, targetW, targetH);
+
+#if PLATFORM_PC
+    fullscreen = (safeMode == VideoOutputMode::Best);
+    if (!fullscreen && targetW > 0 && targetH > 0)
+    {
+        tempDisplayWidth = targetW;
+        tempDisplayHeight = targetH;
+    }
+#endif
+
+#if PLATFORM_PS2
+    if (displayChanged && !duringStartup && renderEngine != nullptr)
+    {
+        LegacyUiTexture::releaseWithPrefix(renderEngine, "");
+        if (NewFeatures::available())
+        {
+            NewFeatures::releaseTextures(renderEngine);
+            if (NewFeatures::enabledForCurrentWorld())
+                NewFeatures::ensureAssets(renderEngine);
+        }
+        renderEngine->refreshTextures();
+        if (fontRenderer != nullptr)
+            fontRenderer->refresh(renderEngine);
+        if (standardGalacticFontRenderer != nullptr)
+            standardGalacticFontRenderer->refresh(renderEngine);
+    }
+#else
+    (void)displayChanged;
+    (void)duringStartup;
+#endif
+
+    if (targetW <= 0) targetW = 1;
+    if (targetH <= 0) targetH = 1;
+    resize(targetW, targetH);
+}
+
+void Minecraft::scheduleVideoOutputMode(int_t mode)
+{
+    pendingVideoOutputMode = VideoOutputMode::clamp(mode);
+}
+
+void Minecraft::setVideoOutputSliderDragging(bool dragging)
+{
+    videoOutputDragActive = dragging;
+}
+
+void Minecraft::commitPendingVideoOutputMode()
+{
+    if (pendingVideoOutputMode < 0 || videoOutputDragActive)
+        return;
+    const int_t mode = pendingVideoOutputMode;
+    pendingVideoOutputMode = -1;
+    applyVideoOutputMode(mode);
+}
+
 // ─── startCheckHasPaidThread (check paid) ───────────────────────────────────────────────
 
 void Minecraft::startCheckHasPaidThread()
@@ -2118,6 +2193,7 @@ void Minecraft::runTick()
 #if PLATFORM_PS2
         ps2SetMenuPad(0);
 #endif
+        commitPendingVideoOutputMode();
     }
     else
     {
@@ -2156,6 +2232,7 @@ void Minecraft::runTick()
 #if PLATFORM_PS2
         ps2SetMenuPad(0);
 #endif
+        commitPendingVideoOutputMode();
     }
 
     if (currentScreen == nullptr || currentScreen->field_948_f)
@@ -2652,6 +2729,7 @@ void Minecraft::startWorld(ISaveFormat *saveFormat, const std::string &s, const 
     }
 
     WorldLoadTrace::step("getSaveLoader");
+    SaveHandler::clearLastSaveWriteError();
     ISaveHandler *isavehandler = saveFormat->getSaveLoader(s, false);
     if (isavehandler != nullptr && !isavehandler->isReadOnly() &&
         saveFormat != nullptr && WorldInfo::getMaxObservedLastPlayed() == 0)

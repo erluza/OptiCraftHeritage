@@ -21,6 +21,9 @@ function(mcbeta_collect_common_sources out_var)
         "${CMAKE_SOURCE_DIR}/src/util/*.cpp"
         "${CMAKE_SOURCE_DIR}/src/util/*.c"
     )
+    if(NOT OPTICRAFT_ENABLE_MULTIVERSION)
+        list(FILTER _sources EXCLUDE REGEX "[/\\\\]net[/\\\\]minecraft[/\\\\]src[/\\\\]protocol[/\\\\]")
+    endif()
     set(${out_var} "${_sources}" PARENT_SCOPE)
 endfunction()
 

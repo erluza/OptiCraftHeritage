@@ -31,4 +31,16 @@ void setDisplayDeflicker(bool enabled)
 {
 	g_displayDeflicker = enabled;
 }
+
+void queryVideoOutputResolution(int_t, int_t &outWidth, int_t &outHeight)
+{
+	outWidth = 400;
+	outHeight = 240;
+}
+
+bool setVideoOutputMode(int_t mode, int_t &outWidth, int_t &outHeight)
+{
+	queryVideoOutputResolution(mode, outWidth, outHeight);
+	return false;
+}
 }

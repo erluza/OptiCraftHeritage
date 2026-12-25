@@ -48,6 +48,7 @@ EnumOptions *EnumOptions::OPAQUE_ICE = new EnumOptions(76, "Opaque Ice", false, 
 EnumOptions *EnumOptions::POCKET_OPTIMIZATIONS = new EnumOptions(77, "Pocket Optimizations", false, true);
 EnumOptions *EnumOptions::DYNAMIC_LIGHTS = new EnumOptions(81, "Dynamic Lights", false, true);
 EnumOptions *EnumOptions::DISCORD_RICH_PRESENCE = new EnumOptions(80, "Discord Rich Presence", false, true);
+EnumOptions *EnumOptions::VIDEO_OUTPUT = new EnumOptions(82, "Resolution", true, false);
 
 // --- OptiFine ---
 // Ordinales secuenciales por orden de declaracion (ht::c() == ordinal()).
@@ -113,7 +114,8 @@ static EnumOptions *s_allOptions[] = {
 	EnumOptions::AA_LEVEL, EnumOptions::AF_LEVEL, EnumOptions::RENDER_DISTANCE_FINE, EnumOptions::RENDER_BACKEND,
 	EnumOptions::SPLITSCREEN_LAYOUT,
     EnumOptions::FOCUS_ON, EnumOptions::MULTI_GPU, EnumOptions::OPAQUE_ICE,
-	EnumOptions::POCKET_OPTIMIZATIONS, EnumOptions::DYNAMIC_LIGHTS, EnumOptions::DISCORD_RICH_PRESENCE
+	EnumOptions::POCKET_OPTIMIZATIONS, EnumOptions::DYNAMIC_LIGHTS, EnumOptions::DISCORD_RICH_PRESENCE,
+	EnumOptions::VIDEO_OUTPUT
 };
 
 EnumOptions *EnumOptions::getEnumOptions(int_t i)

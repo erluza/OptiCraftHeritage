@@ -26,6 +26,9 @@ public:
     std::string getSaveDirectory() const override { return saveDirectory; }
     bool isReadOnly() const override { return readOnly; }
 
+    static bool hadLastSaveWriteError();
+    static void clearLastSaveWriteError();
+
 private:
     void writeSessionLock();
 

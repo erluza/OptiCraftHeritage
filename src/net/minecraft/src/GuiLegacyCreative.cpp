@@ -35,8 +35,10 @@
 #include "SoundManager.h"
 #include "pc/lwjgl/Keyboard.h"
 #include "pc/lwjgl/Mouse.h"
+#include "platform/ConsoleInputClock.h"
 #include "platform/PlatformConfig.h"
 #include "platform/Input.h"
+#include "platform/PadRepeatHelper.h"
 #include "platform/RenderAPI.h"
 #if PLATFORM_PS2
 #include "ps2/input/Ps2PadKeyCodes.h"
@@ -179,6 +181,7 @@ GuiLegacyCreative::GuiLegacyCreative(EntityPlayer *player)
     , currentScroll(0.0f)
     , isScrolling(false)
     , wasClicking(false)
+    , m_tabRepeatMs(0)
 {
     player->craftingInventory = inventorySlots;
     field_948_f = true;
@@ -208,78 +211,51 @@ void GuiLegacyCreative::updateScreen()
 #if PLATFORM_PS2
     const int pIdx = getOwnerPlayerIndex();
     const Ps2PadSnapshot &pad = ps2PadGetSnapshot(pIdx);
-    if (pad.connected)
+    // Drain latched L2/R2 edges so quick presses between 20 Hz ticks are never
+    // dropped, and apply smooth hold-to-repeat. ContainerSlotNavigator only
+    // consumes its mapped text bits, leaving L2/R2 intact here.
+    const unsigned short triggerPressed = ps2PadConsumePressedMask(
+        pIdx, static_cast<unsigned short>(PS2_PAD_L2 | PS2_PAD_R2));
+    if (legacyCreativeEnabled && !mc->isSplitScreenActive())
     {
-        // PS2: L2/R2 switch category tabs. L1/R1 keep their platform menu
-        // wheel mapping (Ps2InputMapper), which this screen already turns into
-        // scrollRows() through handleMouseInput().
-        if (legacyCreativeEnabled && (pad.pressed & PS2_PAD_L2))
+        const int tabDelta = PadRepeatHelper::stepDirectionalRepeat(
+            (triggerPressed & PS2_PAD_L2) != 0,
+            (triggerPressed & PS2_PAD_R2) != 0,
+            (pad.held & PS2_PAD_L2) != 0,
+            (pad.held & PS2_PAD_R2) != 0,
+            consoleInputNowMs(),
+            m_tabRepeatMs);
+        if (tabDelta != 0)
+            cycleCategory(tabDelta);
+    }
+    if (pad.connected && (pad.pressed & PS2_PAD_SQUARE) != 0)
+    {
+        EntityPlayer *p = getContainerPlayer();
+        if (p == nullptr && mc != nullptr) p = mc->thePlayer;
+        if (p != nullptr && p->inventory != nullptr && p->inventory->getItemStack() != nullptr)
         {
-            ContainerCreative *container = static_cast<ContainerCreative *>(inventorySlots);
-            if (container != nullptr)
-            {
-                setCategory((container->getCategory() + kTabCount - 1) % kTabCount);
-                if (mc != nullptr && mc->sndManager != nullptr)
-                    mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
-            }
-        }
-        else if (legacyCreativeEnabled && (pad.pressed & PS2_PAD_R2))
-        {
-            ContainerCreative *container = static_cast<ContainerCreative *>(inventorySlots);
-            if (container != nullptr)
-            {
-                setCategory((container->getCategory() + kTabCount + 1) % kTabCount);
-                if (mc != nullptr && mc->sndManager != nullptr)
-                    mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
-            }
-        }
-
-        // Square button clears held item stack on cursor
-        if (pad.pressed & PS2_PAD_SQUARE)
-        {
-            EntityPlayer *p = getContainerPlayer();
-            if (p == nullptr && mc != nullptr) p = mc->thePlayer;
-            if (p != nullptr && p->inventory != nullptr && p->inventory->getItemStack() != nullptr)
-            {
-                delete p->inventory->getItemStack();
-                p->inventory->setItemStack(nullptr);
-                if (mc != nullptr && mc->sndManager != nullptr)
-                    mc->sndManager->playSoundFX("random.pop", 0.6f, 0.8f);
-            }
+            delete p->inventory->getItemStack();
+            p->inventory->setItemStack(nullptr);
+            if (mc != nullptr && mc->sndManager != nullptr)
+                mc->sndManager->playSoundFX("random.pop", 0.6f, 0.8f);
         }
     }
 #else
     const PlatformTextInputSnapshot pad = platformTextInputSnapshot(getOwnerPlayerIndex());
-    // The pad's "pressed" edges are consumed by whichever reader gets them
-    // first (the slot navigator ticks before this screen does), so L/R used to
-    // vanish before reaching the category switch. Derive the edge from the
-    // held bits as well.
-    static unsigned int s_previousPageHeld = 0;
-    const unsigned int pageMask = PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE;
-    const unsigned int pageEdges = (pad.pressed | (pad.held & ~s_previousPageHeld)) & pageMask;
-    s_previousPageHeld = pad.held & pageMask;
     if (pad.connected)
     {
+#if !PLATFORM_PC
+        // Wii/3DS: derive page edges even if ContainerSlotNavigator ticked first.
+        // PC gamepads already send KEY_PRIOR/KEY_NEXT directly to keyTyped().
+        static unsigned int s_previousPageHeld = 0;
+        const unsigned int pageMask = PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE;
+        const unsigned int pageEdges = (pad.pressed | (pad.held & ~s_previousPageHeld)) & pageMask;
+        s_previousPageHeld = pad.held & pageMask;
         if (legacyCreativeEnabled && (pageEdges & PLATFORM_TEXT_PREV_PAGE))
-        {
-            ContainerCreative *container = static_cast<ContainerCreative *>(inventorySlots);
-            if (container != nullptr)
-            {
-                setCategory((container->getCategory() + kTabCount - 1) % kTabCount);
-                if (mc != nullptr && mc->sndManager != nullptr)
-                    mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
-            }
-        }
+            cycleCategory(-1);
         else if (legacyCreativeEnabled && (pageEdges & PLATFORM_TEXT_NEXT_PAGE))
-        {
-            ContainerCreative *container = static_cast<ContainerCreative *>(inventorySlots);
-            if (container != nullptr)
-            {
-                setCategory((container->getCategory() + 1) % kTabCount);
-                if (mc != nullptr && mc->sndManager != nullptr)
-                    mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
-            }
-        }
+            cycleCategory(1);
+#endif
 
         // Clear cursor item (X/Y on Classic/GameCube, 2/C on Wiimote/Nunchuk)
         if (pad.pressed & (PLATFORM_TEXT_SPACE | PLATFORM_TEXT_SHIFT))
@@ -538,6 +514,8 @@ void GuiLegacyCreative::initGui()
     GuiContainer::initGui();
     guiLeft = (width - xSize) / 2;
     guiTop = ((height - ySize) * 2) / 5;
+    m_tabRepeatMs = 0;
+    syncControllerNavigator(true);
     for (GuiButton *button : controlList)
         delete button;
     controlList.clear();
@@ -570,8 +548,26 @@ void GuiLegacyCreative::setCategory(int_t tabIndex)
     }
 }
 
+void GuiLegacyCreative::cycleCategory(int_t delta)
+{
+    if (delta == 0)
+        return;
+    ContainerCreative *container = static_cast<ContainerCreative *>(inventorySlots);
+    if (container == nullptr)
+        return;
+    int_t next = (container->getCategory() + delta) % kTabCount;
+    if (next < 0)
+        next += kTabCount;
+    setCategory(next);
+    if (mc != nullptr && mc->sndManager != nullptr)
+        mc->sndManager->playSoundFX("random.focus", 1.0f, 1.0f);
+}
+
 void GuiLegacyCreative::mouseClicked(int_t mouseX, int_t mouseY, int_t button)
 {
+    if (isControllerOwnedMouseClick(button))
+        return;
+
     const bool legacyCreativeEnabled = (mc == nullptr || mc->gameSettings == nullptr || mc->gameSettings->legacyCreative);
     if (legacyCreativeEnabled && button == 0)
     {
@@ -596,6 +592,14 @@ void GuiLegacyCreative::mouseClicked(int_t mouseX, int_t mouseY, int_t button)
                 return;
             }
         }
+    }
+
+    const bool insidePanel = mouseX >= guiLeft && mouseY >= guiTop &&
+                             mouseX < guiLeft + xSize && mouseY < guiTop + ySize;
+    if (button == 1 && insidePanel && getSlotAtPosition(mouseX, mouseY) == nullptr)
+    {
+        clearQuickSelect();
+        return;
     }
 
     GuiContainer::mouseClicked(mouseX, mouseY, button);

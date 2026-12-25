@@ -6,6 +6,7 @@ void enterMenu();
 void leaveMenu();
 float beginMenuFrame();
 void move(float dx, float dy);
+void clampToScreen();
 void publish();
 void setPosition(int x, int y);
 int x();

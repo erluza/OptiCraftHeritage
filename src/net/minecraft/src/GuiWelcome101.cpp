@@ -41,22 +41,15 @@ GuiWelcome101::GuiWelcome101(GuiScreen *parent)
 {
 }
 
-bool GuiWelcome101::hasBeenAcknowledged(Minecraft *minecraft)
+bool GuiWelcome101::hasBeenAcknowledged(Minecraft *)
 {
-    if (minecraft == nullptr || minecraft->gameSettings == nullptr)
-        return true;
-    if (minecraft->gameSettings->welcome101Seen)
-        return true;
-    const std::string path = markerPath();
-    return !path.empty() && PlatformStorage::exists(path);
+    return true;
 }
 
-bool GuiWelcome101::tryOffer(Minecraft *minecraft)
+bool GuiWelcome101::tryOffer(Minecraft *)
 {
-    if (s_offeredThisSession || hasBeenAcknowledged(minecraft))
-        return false;
     s_offeredThisSession = true;
-    return true;
+    return false;
 }
 
 void GuiWelcome101::dismiss()

@@ -135,6 +135,7 @@ void GuiContainerCreative::updateScreen()
     const PlatformTextInputSnapshot pad = platformTextInputSnapshot(getOwnerPlayerIndex());
     if (pad.connected)
     {
+#if !PLATFORM_PC
         if (legacyCreativeEnabled && (pad.pressed & PLATFORM_TEXT_PREV_PAGE))
         {
             ContainerCreative *container = static_cast<ContainerCreative *>(inventorySlots);
@@ -155,6 +156,7 @@ void GuiContainerCreative::updateScreen()
                     mc->sndManager->playSoundFX("random.click", 1.0f, 1.0f);
             }
         }
+#endif
 
         // Clear cursor item (X/Y on Classic/GameCube, 2/C on Wiimote/Nunchuk)
         if (pad.pressed & (PLATFORM_TEXT_SPACE | PLATFORM_TEXT_SHIFT))
@@ -301,6 +303,9 @@ void GuiContainerCreative::setCategory(int_t tabIndex)
 
 void GuiContainerCreative::mouseClicked(int_t mouseX, int_t mouseY, int_t button)
 {
+    if (isControllerOwnedMouseClick(button))
+        return;
+
     const bool legacyCreativeEnabled = (mc == nullptr || mc->gameSettings == nullptr || mc->gameSettings->legacyCreative);
     int_t guiLeft = (width - xSize) / 2;
     int_t guiTop = (height - ySize) / 2;

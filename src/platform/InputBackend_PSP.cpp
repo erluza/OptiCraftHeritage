@@ -135,4 +135,9 @@ const PlatformKeyboardHints& platformKeyboardHints()
     };
     return hints;
 }
+
+bool platformVideoResetComboHeld()
+{
+    return false;
+}
 #endif

@@ -28,6 +28,7 @@
 #include "platform/PlatformKeyBindings.h"
 #include "platform/PlatformTuning.h"
 #include "platform/PlatformUserSettings.h"
+#include "platform/VideoOutputModePolicy.h"
 #include "platform/world/ViewDistancePolicy.h"
 #if defined(CTR_PLATFORM)
 #include "3ds/input/DsInput.h"
@@ -199,6 +200,13 @@ void GameSettings::loadOptions()
 	// switches (or neither), so they are migrated to enabled once.
 	bool loadedLegacyInGameGui = false;
 	bool loadedLegacyInGameGuiValue = true;
+	// Paper Doll defaults to OFF now. Options from older builds must start
+	// with it disabled even if they lack the key or carry the previous
+	// default-ON value; the marker written below lets a new explicit toggle
+	// persist normally from then on.
+	bool loadedPaperDoll = false;
+	bool loadedPaperDollValue = false;
+	bool loadedPaperDollDefaultOff = false;
 #if PLATFORM_PS2
 	// Collected verbatim and applied after the loop (order-independent, like
 	// the performanceMode/unlockFps invariant below); a future ps2TuningVersion
@@ -304,11 +312,16 @@ void GameSettings::loadOptions()
 					ps2TuningPairs.emplace_back(key, value);
 #endif
 				if (key == "welcome101Seen")
-					welcome101Seen = value == "true";
+					welcome101Seen = true;
 				if (key == "legacyLook")
 					legacyLook = value == "true";
 				if (key == "paperDoll")
-					paperDoll = value == "true";
+				{
+					loadedPaperDoll = true;
+					loadedPaperDollValue = value == "true";
+				}
+				if (key == "paperDollDefaultOff")
+					loadedPaperDollDefaultOff = value == "true";
 				if (key == "autoJump")
 					autoJump = value == "true";
 				if (key == "showCoordinates")
@@ -355,6 +368,8 @@ void GameSettings::loadOptions()
 					key == "options.aspectRatio" || key == "options.aspectratio")
 					widescreen = value == "true";
 				#endif
+				if (key == "videoOutput")
+					videoOutputMode = VideoOutputMode::clamp(parseIntJava(value));
 				if (key == "splitscreenVertical")
 					splitscreenVertical = (value == "true");
 				if (key == "originalTitleLogo")
@@ -560,6 +575,11 @@ void GameSettings::loadOptions()
 		legacyCrafting = true;
 		legacyCreative = true;
 	}
+	// Paper Doll: old options without the migration marker always load OFF.
+	if (!loadedPaperDollDefaultOff)
+		paperDoll = false;
+	else
+		paperDoll = loadedPaperDoll && loadedPaperDollValue;
 	genderConfigP1.clamp();
 	genderConfigP2.clamp();
 	platformGameSettingsFinalizeLoad(*this);
@@ -639,7 +659,7 @@ void GameSettings::saveOptions()
 		"music", "sound", "invertYMouse", "mouseSensitivity", "fov", "viewDistance",
 		"guiScale", "particles", "bobView", "anaglyph3d", "advancedOpengl", "fpsLimit",
 		"difficulty", "fancyGraphics", "ao", "skin", "lastServer", "lang", "playerName", "serverVersion", "selectedSkin", "selectedSkinP2", "legacyUI", "newMainMenu", "performanceMode", "unlockFps", "newMainMenuDefault101", "welcome101Seen",
-		"legacyLook", "paperDoll", "legacyInGameGui", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "pocketOptimizations", "dynamicLights", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
+		"legacyLook", "paperDoll", "paperDollDefaultOff", "legacyInGameGui", "legacyCrafting", "legacyCreative", "autoJump", "showCoordinates", "pocketOptimizations", "dynamicLights", "toggleShift", "legacyGuiScaleRestore", "originalTitleLogo",
 		"alternativeControllerLayout", "wiiAlternativeControls", "controllerDeadzone", "wiiStickDeadzone",
 		#if defined(CTR_PLATFORM)
 		"faceButtonCamera", "touchMap", "touchCoords", "touchHudSwap", "pocketTouch",
@@ -676,6 +696,7 @@ void GameSettings::saveOptions()
 	insertGenderKnownKeys(knownKeys, "genderP2_");
 	genderConfigP1.clamp();
 	genderConfigP2.clamp();
+	knownKeys.insert("videoOutput");
 	knownKeys.insert("splitscreenVertical");
 	platformGameSettingsAddKnownKeys(knownKeys);
 	for (KeyBinding *binding : keyBindings)
@@ -742,9 +763,10 @@ void GameSettings::saveOptions()
 	for (const auto &kv : ps2TuningToOptionPairs(Ps2TuningRuntime::profile()))
 		printwriter << kv.first << ":" << kv.second << "\n";
 #endif
-	printwriter << "welcome101Seen:" << (welcome101Seen ? "true" : "false") << "\n";
+	printwriter << "welcome101Seen:true\n";
 	printwriter << "legacyLook:" << (legacyLook ? "true" : "false") << "\n";
 	printwriter << "paperDoll:" << (paperDoll ? "true" : "false") << "\n";
+	printwriter << "paperDollDefaultOff:true\n";
 	printwriter << "autoJump:" << (autoJump ? "true" : "false") << "\n";
 	printwriter << "showCoordinates:" << (showCoordinates ? "true" : "false") << "\n";
 	printwriter << "pocketOptimizations:" << (pocketOptimizations ? "true" : "false") << "\n";
@@ -770,6 +792,7 @@ void GameSettings::saveOptions()
 	#if PLATFORM_HAS_ASPECT_RATIO_OPTION
 	printwriter << "widescreen:" << (widescreen ? "true" : "false") << "\n";
 	#endif
+	printwriter << "videoOutput:" << videoOutputMode << "\n";
 	printwriter << "splitscreenVertical:" << (splitscreenVertical ? "true" : "false") << "\n";
 	for (int_t i = 0; i < (int_t)keyBindings.size(); i++)
 		printwriter << "key_" << keyBindings[i]->keyDescription << ":" << keyBindings[i]->keyCode << "\n";

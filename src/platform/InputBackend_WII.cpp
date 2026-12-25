@@ -69,3 +69,8 @@ const char* platformInputDebugLine()
     extern const char* wiiPadDebugLine();
     return wiiPadDebugLine();
 }
+
+bool platformVideoResetComboHeld()
+{
+    return false;
+}

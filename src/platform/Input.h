@@ -98,6 +98,10 @@ bool platformContainerNavigationActive();
 void platformSetPadRebindExclusive(bool active);
 bool platformPadRebindExclusive();
 
+// Blind-safe hardware/hotkey hold on Main Menu that resets video output back
+// to Default when a mode leaves a display blank or out of sync.
+bool platformVideoResetComboHeld();
+
 // True while GuiChat is the screen receiving input (set from GuiChat itself).
 // The PS2 chat chord reads it to decide between opening the chat and closing
 // it; other platforms ignore it.

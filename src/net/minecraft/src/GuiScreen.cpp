@@ -12,7 +12,9 @@
 #include "pc/lwjgl/Keyboard.h"
 #include "pc/lwjgl/Mouse.h"
 #include "platform/PlatformTuning.h"
+#include "platform/ConsoleInputClock.h"
 #include "platform/Input.h"
+#include "platform/PadRepeatHelper.h"
 #if !PLATFORM_PS2 && !PLATFORM_WII && !PLATFORM_3DS && !PLATFORM_PSP
 #include <GLFW/glfw3.h>
 #include "pc/lwjgl/GLContext.h"
@@ -843,16 +845,21 @@ void GuiScreen::handleSplitscreenPlayerInput()
 	GuiLegacyCreative *glc = dynamic_cast<GuiLegacyCreative *>(this);
 	if (gcc26 != nullptr)
 	{
+		static int s_splitTabRepeatMs26[2] = { 0, 0 };
 		static float s_bumperScrollTimer26[2] = { 0.0f, 0.0f };
 		static float s_stickScrollTimer26[2] = { 0.0f, 0.0f };
 		if (!platformTextInputExclusive())
 		{
 #if PLATFORM_PS2
 			const Ps2PadSnapshot &raw = ps2PadGetSnapshot(pIdx);
-			if (raw.pressed & PS2_PAD_L2)
-				gcc26->cycleTab(-1);
-			else if (raw.pressed & PS2_PAD_R2)
-				gcc26->cycleTab(1);
+			const unsigned short trigPressed = ps2PadConsumePressedMask(
+				pIdx, static_cast<unsigned short>(PS2_PAD_L2 | PS2_PAD_R2));
+			const int tabDelta = PadRepeatHelper::stepDirectionalRepeat(
+				(trigPressed & PS2_PAD_L2) != 0, (trigPressed & PS2_PAD_R2) != 0,
+				(raw.held & PS2_PAD_L2) != 0, (raw.held & PS2_PAD_R2) != 0,
+				consoleInputNowMs(), s_splitTabRepeatMs26[pIdx]);
+			if (tabDelta != 0)
+				gcc26->cycleTab(tabDelta);
 #else
 			if ((input.pressed & PLATFORM_TEXT_PREV_PAGE) != 0)
 				gcc26->cycleTab(-1);
@@ -865,12 +872,20 @@ void GuiScreen::handleSplitscreenPlayerInput()
 			// consoles L/R are the tab buttons, so they keep that role.
 			if (input.held & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE))
 			{
-				bool fire = (input.pressed & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE)) != 0;
-				s_bumperScrollTimer26[pIdx] -= 0.05f;
-				if (s_bumperScrollTimer26[pIdx] <= 0.0f)
+				const bool fresh = (input.pressed & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE)) != 0;
+				bool fire = fresh;
+				if (fresh)
 				{
-					fire = true;
-					s_bumperScrollTimer26[pIdx] = 0.15f;
+					s_bumperScrollTimer26[pIdx] = 0.25f;
+				}
+				else
+				{
+					s_bumperScrollTimer26[pIdx] -= 0.05f;
+					if (s_bumperScrollTimer26[pIdx] <= 0.0f)
+					{
+						fire = true;
+						s_bumperScrollTimer26[pIdx] = 0.09f;
+					}
 				}
 				if (fire)
 					gcc26->scrollRows((input.held & PLATFORM_TEXT_PREV_PAGE) ? -1 : 1);
@@ -899,6 +914,7 @@ void GuiScreen::handleSplitscreenPlayerInput()
 		}
 		else
 		{
+			s_splitTabRepeatMs26[pIdx] = 0;
 			s_bumperScrollTimer26[pIdx] = 0.0f;
 			s_stickScrollTimer26[pIdx] = 0.0f;
 		}
@@ -908,15 +924,41 @@ void GuiScreen::handleSplitscreenPlayerInput()
 		const auto scrollCreative = [&](int_t dir) -> bool {
 			return gcc != nullptr ? gcc->scrollRows(dir) : glc->scrollRows(dir);
 		};
+		static int s_splitLegacyTabRepeatMs[2] = { 0, 0 };
+#if PLATFORM_PS2
+		if (glc != nullptr && !platformTextInputExclusive() &&
+		    (mc->gameSettings == nullptr || mc->gameSettings->legacyCreative))
+		{
+			const Ps2PadSnapshot &raw = ps2PadGetSnapshot(pIdx);
+			const unsigned short trigPressed = ps2PadConsumePressedMask(
+				pIdx, static_cast<unsigned short>(PS2_PAD_L2 | PS2_PAD_R2));
+			const int tabDelta = PadRepeatHelper::stepDirectionalRepeat(
+				(trigPressed & PS2_PAD_L2) != 0, (trigPressed & PS2_PAD_R2) != 0,
+				(raw.held & PS2_PAD_L2) != 0, (raw.held & PS2_PAD_R2) != 0,
+				consoleInputNowMs(), s_splitLegacyTabRepeatMs[pIdx]);
+			if (tabDelta != 0)
+				glc->cycleCategory(tabDelta);
+		}
+#else
+		(void)s_splitLegacyTabRepeatMs;
+#endif
 		static float s_bumperScrollTimer[2] = { 0.0f, 0.0f };
 		if (input.held & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE))
 		{
-			bool fire = (input.pressed & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE)) != 0;
-			s_bumperScrollTimer[pIdx] -= 0.05f;
-			if (s_bumperScrollTimer[pIdx] <= 0.0f)
+			const bool fresh = (input.pressed & (PLATFORM_TEXT_PREV_PAGE | PLATFORM_TEXT_NEXT_PAGE)) != 0;
+			bool fire = fresh;
+			if (fresh)
 			{
-				fire = true;
-				s_bumperScrollTimer[pIdx] = 0.15f;
+				s_bumperScrollTimer[pIdx] = 0.25f;
+			}
+			else
+			{
+				s_bumperScrollTimer[pIdx] -= 0.05f;
+				if (s_bumperScrollTimer[pIdx] <= 0.0f)
+				{
+					fire = true;
+					s_bumperScrollTimer[pIdx] = 0.09f;
+				}
 			}
 			if (fire)
 			{

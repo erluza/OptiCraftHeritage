@@ -70,6 +70,23 @@ void ps2_viewport_set(int x, int y, int width, int height)
         GS_SETREG_SCISSOR(x, x + width - 1, y, y + height - 1));
 }
 
+void ps2_viewport_reset_base()
+{
+    s_x = 0;
+    s_y = 0;
+    s_width = 0.0f;
+    s_height = 0.0f;
+    s_baseOffsetX = -1;
+    s_baseOffsetY = -1;
+    if (gsGlobal != nullptr)
+    {
+        s_baseOffsetX = gsGlobal->OffsetX;
+        s_baseOffsetY = gsGlobal->OffsetY;
+        gsKit_set_scissor(gsGlobal,
+            GS_SETREG_SCISSOR(0, gsGlobal->Width - 1, 0, gsGlobal->Height - 1));
+    }
+}
+
 void ps2_viewport_get(int* values)
 {
     if (values == nullptr)

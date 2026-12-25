@@ -163,6 +163,10 @@ public:
     void clickMouse(int_t i, bool flag);
     void clickMouse(int_t i);
     void clickMiddleMouseButton();
+    void applyVideoOutputMode(int_t mode, bool duringStartup = false);
+    void scheduleVideoOutputMode(int_t mode);
+    void setVideoOutputSliderDragging(bool dragging);
+    void commitPendingVideoOutputMode();
 
     // Static fields
     // Vanilla reserves 10 MB so the out-of-memory crash handler still has heap
@@ -285,4 +289,6 @@ private:
     int_t mouseTicksRan;
     long_t systemTime;
     int_t joinPlayerCounter;
+    int_t pendingVideoOutputMode = -1;
+    bool videoOutputDragActive = false;
 };

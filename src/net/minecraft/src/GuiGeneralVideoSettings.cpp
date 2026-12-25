@@ -9,12 +9,22 @@
 #include "Minecraft.h"
 #include "ScaledResolution.h"
 #include "StringTranslate.h"
+#include "VideoResetUi.h"
+
+#include <algorithm>
 
 GuiGeneralVideoSettings::GuiGeneralVideoSettings(GuiScreen *parent, GameSettings *gameSettings)
     : parentScreen(parent)
     , settings(gameSettings)
     , screenTitle(uiText("General Video Settings"))
+    , videoResetFeedbackTicks(0)
 {
+}
+
+void GuiGeneralVideoSettings::updateScreen()
+{
+    GuiScreen::updateScreen();
+    tickVideoResetShortcut(mc, settings, videoResetTracker, videoResetFeedbackTicks);
 }
 
 void GuiGeneralVideoSettings::initGui()
@@ -45,15 +55,22 @@ void GuiGeneralVideoSettings::initGui()
         , EnumOptions::MULTI_GPU
 #endif
 #endif
+#if PLATFORM_PS2 || PLATFORM_PC
+        , EnumOptions::VIDEO_OUTPUT
+#endif
     };
+
+    const int_t colW = std::min<int_t>(150, std::max<int_t>(116, (width - 14) / 2));
+    const int_t colGap = std::max<int_t>(4, std::min<int_t>(10, width - colW * 2 - 4));
+    const int_t leftX = (width - (colW * 2 + colGap)) / 2;
 
     int_t optionIndex = 0;
     for (EnumOptions *option : shownOptions)
     {
-        const int_t x = width / 2 - 155 + (optionIndex % 2) * 160;
+        const int_t x = leftX + (optionIndex % 2) * (colW + colGap);
         const int_t y = height / 6 + 21 * (optionIndex / 2) - 10;
         if (!option->getEnumFloat())
-            controlList.push_back(new GuiSmallButton(option->returnEnumOrdinal(), x, y,
+            controlList.push_back(new GuiSmallButton(option->returnEnumOrdinal(), x, y, colW, 20,
                 option, settings->getKeyBinding(option)));
         else
             controlList.push_back(new GuiSlider(option->returnEnumOrdinal(), x, y,
@@ -110,4 +127,5 @@ void GuiGeneralVideoSettings::drawScreen(int_t mouseX, int_t mouseY, float_t par
     drawDefaultBackground();
     drawCenteredString(fontRenderer, screenTitle, width / 2, 20, 0xFFFFFF);
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);
+    drawVideoResetBanner(this, fontRenderer, width, videoResetFeedbackTicks);
 }

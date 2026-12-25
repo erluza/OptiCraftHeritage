@@ -106,6 +106,80 @@ GuiContainer::~GuiContainer()
 	}
 }
 
+namespace
+{
+bool platformPointerOwnsContainer()
+{
+#if PLATFORM_PS2
+	return platformMenuMouseActive();
+#elif defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PSP || PLATFORM_PC
+	return platformMenuPointerActive();
+#else
+	return true;
+#endif
+}
+}
+
+void GuiContainer::syncControllerNavigator(bool activateOnNewScreen)
+{
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PSP || PLATFORM_PC
+	ContainerSlotNavigator &navigator = ContainerSlotNavigator::instance(getOwnerPlayerIndex());
+	if (mc != nullptr && mc->gameSettings != nullptr && mc->gameSettings->legacyUI)
+	{
+		ContainerSlotNavigator::Layout navigation;
+		navigation.guiLeft = guiLeft;
+		navigation.guiTop = guiTop;
+		navigation.screenWidth = width;
+		navigation.screenHeight = height;
+		navigation.displayWidth = mc->displayWidth;
+		navigation.displayHeight = mc->displayHeight;
+		const bool newlyOpened = navigator.notifyOpen(this, navigation);
+		if (!platformPointerOwnsContainer() && !navigator.freeCursorActive() &&
+		    !navigator.controllerSelectionActive())
+		{
+#if PLATFORM_PS2
+			if (activateOnNewScreen && newlyOpened)
+			{
+				navigator.activateControllerSelection();
+				navigator.moveMenuCursorToSelection();
+			}
+#elif defined(WII_PLATFORM)
+			(void)activateOnNewScreen;
+			navigator.activateControllerSelection();
+#else
+			(void)activateOnNewScreen;
+			(void)newlyOpened;
+#endif
+		}
+		else if (navigator.controllerSelectionActive() && activateOnNewScreen)
+		{
+			// Subclasses (e.g. GuiLegacyCreative) adjust guiLeft/guiTop after initGui():
+			// re-sync the hidden pointer to the adjusted slot position.
+			navigator.moveMenuCursorToSelection();
+		}
+	}
+	else
+	{
+		navigator.notifyClosed(this);
+	}
+#else
+	(void)activateOnNewScreen;
+#endif
+}
+
+bool GuiContainer::isControllerOwnedMouseClick(int_t button) const
+{
+#if defined(PS2_PLATFORM) || defined(WII_PLATFORM) || defined(CTR_PLATFORM) || PLATFORM_PSP || PLATFORM_PC
+	if (mc == nullptr || mc->isSplitScreenActive() || mc->gameSettings == nullptr || !mc->gameSettings->legacyUI)
+		return false;
+	const ContainerSlotNavigator &navigator = ContainerSlotNavigator::instance(getOwnerPlayerIndex());
+	return !platformPointerOwnsContainer() && navigator.controllerSelectionActive() && (button == 0 || button == 1);
+#else
+	(void)button;
+	return false;
+#endif
+}
+
 void GuiContainer::initGui()
 {
 	GuiScreen::initGui();
@@ -114,6 +188,7 @@ void GuiContainer::initGui()
 	EntityPlayer *p = getContainerPlayer();
 	if (p != nullptr)
 		p->craftingInventory = inventorySlots;
+	syncControllerNavigator(true);
 }
 
 #if defined(CTR_PLATFORM)
@@ -205,20 +280,8 @@ void GuiContainer::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
 	Slot *controllerSlot = nullptr;
 	if (mc->gameSettings != nullptr && mc->gameSettings->legacyUI)
 	{
-		ContainerSlotNavigator::Layout navigation;
-		navigation.guiLeft = guiX;
-		navigation.guiTop = guiY;
-		navigation.screenWidth = width;
-		navigation.screenHeight = height;
-		navigation.displayWidth = mc->displayWidth;
-		navigation.displayHeight = mc->displayHeight;
-		navigator.notifyOpen(this, navigation);
+		syncControllerNavigator(false);
 		navigator.notePointerSlot(platformMenuPointerActive() && !suppressesPlatformPointerInput() ? getSlotAtPosition(mouseX, mouseY) : nullptr);
-#if defined(WII_PLATFORM)
-		// A slot is highlighted from the start unless the Wii Remote is pointing.
-		if (!platformMenuPointerActive() && !navigator.controllerSelectionActive() && !navigator.freeCursorActive())
-			navigator.activateControllerSelection();
-#endif
 		if (navigator.controllerSelectionActive())
 			controllerSlot = navigator.selectedSlot();
 		// While the stick carries the cursor it stands in for the mouse: hover,
@@ -599,18 +662,18 @@ void GuiContainer::mouseClicked(int_t x, int_t y, int_t button)
 #endif
 #if PLATFORM_PS2 || PLATFORM_WII || PLATFORM_3DS || PLATFORM_PSP || PLATFORM_PC
 	ContainerSlotNavigator &navigator = ContainerSlotNavigator::instance(getOwnerPlayerIndex());
-	const bool pointerActive = platformMenuPointerActive();
+	const bool pointerActive = platformPointerOwnsContainer();
 	// Console confirm buttons are exposed both as controller input and mouse
-	// clicks. When D-pad selection owns the inventory (and the user is not pointing
-	// with a hardware pointer like the Wii remote IR sensor), ignore the synthesized
-	// mouse edge so the selected slot is activated exactly once.
-	if (!pointerActive && !mc->isSplitScreenActive() && mc != nullptr && mc->gameSettings != nullptr && mc->gameSettings->legacyUI
-	    && navigator.controllerSelectionActive() && (button == 0 || button == 1))
+	// clicks. When D-pad selection owns the inventory (and no hardware pointer
+	// / USB mouse owns the click), ignore the synthesized mouse edge so the
+	// selected slot is activated once without clearing D-pad focus.
+	if (isControllerOwnedMouseClick(button))
 		return;
 	Slot *controllerSlot = nullptr;
 	if (navigator.controllerSelectionActive() && !pointerActive)
 		controllerSlot = navigator.selectedSlot();
-	navigator.notePointerActivity();
+	if (controllerSlot == nullptr)
+		navigator.notePointerActivity();
 #endif
 	GuiScreen::mouseClicked(x, y, button);
 	if (ModManager::getInstance().onContainerMouseClicked(this, x, y, button))

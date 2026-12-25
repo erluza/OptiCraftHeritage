@@ -272,6 +272,8 @@ bool isDirectory(const std::string& path)
     const std::string normalized = PlatformStorage::normalizeSlashes(path);
     if (isDisabledPath(normalized))
         return false;
+    if (isMemoryCardPath(normalized))
+        return Ps2MemoryCardFileSystem::isDirectory(normalized);
     // Only data/resources is in the manifest. Anything else on the disc --
     // data/assets/legacy/tutorial, for one -- still has to go through POSIX,
     // where opendir() answers existence correctly even though enumerating the

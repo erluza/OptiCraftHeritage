@@ -26,12 +26,19 @@
 #include "net/minecraft/src/Minecraft.h"
 #include "net/minecraft/src/RenderEngine.h"
 #include "net/minecraft/src/SaveFormatComparator.h"
+#include "net/minecraft/src/SaveHandler.h"
 #include "net/minecraft/src/SoundManager.h"
 #include "net/minecraft/src/WorldModeIconRenderer.h"
 #include "platform/RenderAPI.h"
 #include "platform/Input.h"
 #include "platform/PlatformConfig.h"
 #include "pc/lwjgl/Mouse.h"
+
+#if PLATFORM_PS2
+#include "ps2/storage/save/Ps2MemoryCard.h"
+#include "ps2/storage/save/Ps2MemoryCardFileSystem.h"
+#include "ps2/storage/save/Ps2SaveStorage.h"
+#endif
 
 namespace
 {
@@ -174,9 +181,40 @@ int_t LegacyPlayGameScreen::maxPage() const
 void LegacyPlayGameScreen::initGui()
 {
     loadSaves();
+    refreshStorageWarning();
     panoramaAvailable = mc != nullptr && mc->renderEngine != nullptr &&
         mc->renderEngine->hasResource(legacyPanoramaResourcePath(mc->renderEngine));
     rebuildButtons();
+}
+
+void LegacyPlayGameScreen::refreshStorageWarning()
+{
+    storageWarning.clear();
+#if PLATFORM_PS2
+    if (Ps2SaveStorage::target() == Ps2SaveStorage::Target::Disabled)
+    {
+        storageWarning = uiText("Saving disabled (Don't Save)");
+        return;
+    }
+    if (Ps2SaveStorage::target() == Ps2SaveStorage::Target::MemoryCard)
+    {
+        const std::int64_t freeBytes = Ps2MemoryCard::getFreeBytes();
+        if (Ps2MemoryCardFileSystem::hadPartialDirRead())
+        {
+            storageWarning = uiText("mc0: dir damaged - some worlds hidden");
+            return;
+        }
+        if (Ps2MemoryCardFileSystem::lastWriteInsufficientSpace() ||
+            (freeBytes >= 0 && freeBytes < 65536LL))
+        {
+            const std::int64_t freeKb = freeBytes >= 0 ? (freeBytes / 1024LL) : 0LL;
+            storageWarning = "mc0: low space (" + std::to_string(freeKb) + " KB free)";
+            return;
+        }
+    }
+#endif
+    if (SaveHandler::hadLastSaveWriteError())
+        storageWarning = uiText("Last world save failed - check storage");
 }
 
 void LegacyPlayGameScreen::rebuildButtons()
@@ -306,6 +344,8 @@ void LegacyPlayGameScreen::deleteWorld(bool confirmed, int_t index)
         actionWorldIndex = -1;
     }
     GuiSelectWorld::deleteWorld(confirmed, index);
+    if (confirmed)
+        refreshStorageWarning();
 }
 
 void LegacyPlayGameScreen::syncSelectedButton()
@@ -633,6 +673,16 @@ void LegacyPlayGameScreen::drawScreen(int_t mouseX, int_t mouseY, float_t partia
     if (!inWorldActions && saveList.empty())
         drawPanelTitle(fontRenderer, uiText("No Games Found"), width / 2, layout.rowY(2) + 10);
     if (tutorialMessageTicks > 0 && !tutorialMessage.empty())
+    {
         drawCenteredString(fontRenderer, tutorialMessage, width / 2,
             layout.panelY + layout.panelHeight - 15, 0xffff00);
+    }
+    else if (!storageWarning.empty())
+    {
+        const std::string line = fontRenderer != nullptr
+            ? fontRenderer->trimStringToWidth(storageWarning, layout.panelWidth - 16)
+            : storageWarning;
+        drawCenteredString(fontRenderer, line, width / 2,
+            layout.panelY + layout.panelHeight - 15, 0xffaa00);
+    }
 }

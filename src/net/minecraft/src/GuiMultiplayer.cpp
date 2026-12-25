@@ -41,9 +41,12 @@
 #include "java/JavaNetwork.h"
 #include "java/String.h"
 #include "pc/lwjgl/Keyboard.h"
+#include "platform/DefaultServerPolicy.h"
 #include "platform/Input.h"
 #include "platform/Log.h"
 #include "platform/Storage.h"
+
+#include <string_view>
 
 namespace
 {
@@ -111,6 +114,23 @@ void GuiMultiplayer::initGui()
 
 namespace
 {
+// Guarantees the hardcoded OCH Survival Server is always ready at row 0
+// for both brand-new saves (no servers.dat yet) and existing servers.dat lists.
+void ensureDefaultServerEntry(std::vector<std::shared_ptr<ServerNBTStorage>> &list)
+{
+    DefaultServerPolicy::ensureDefaultServer(
+        list,
+        []() {
+            return std::make_shared<ServerNBTStorage>(
+                DefaultServerPolicy::kDefaultServerName,
+                DefaultServerPolicy::kDefaultServerHost,
+                ProtocolVersions::kNativeVersion);
+        },
+        [](const std::shared_ptr<ServerNBTStorage> &server) -> std::string_view {
+            return server != nullptr ? std::string_view(server->host) : std::string_view{};
+        });
+}
+
 // File-level halves of loadServerList()/saveServerList(), free of the GUI
 // instance so the 3DS QR flow can also store a scanned server address
 // (GuiMultiplayer::addServerAndSave below).
@@ -121,45 +141,48 @@ bool readServerListFile(std::vector<std::shared_ptr<ServerNBTStorage>> &out)
     if (dataDir == nullptr)
         return false;
     const std::string path = PlatformStorage::join(dataDir->toString(), "servers.dat");
-    if (!PlatformStorage::exists(path))
-        return true; // no list yet is a valid, empty list
-    const std::int64_t fileSize = PlatformStorage::getFileSize(path);
-    if (fileSize == 0 || fileSize > static_cast<std::int64_t>(MAX_SERVER_LIST_BYTES))
+    if (PlatformStorage::exists(path))
     {
-        MC_LOG_WARN("network", "Refusing invalid servers.dat size: %lld bytes\n",
-                    static_cast<long long>(fileSize));
-        return false;
-    }
-
-    try
-    {
-        std::vector<unsigned char> bytes;
-        if (!PlatformStorage::readFile(path, bytes))
-            throw std::runtime_error("Unable to read servers.dat from storage");
-        if (bytes.empty() || bytes.size() > MAX_SERVER_LIST_BYTES)
-            throw std::runtime_error("Invalid servers.dat payload size");
-
-        const std::string payload(reinterpret_cast<const char *>(bytes.data()), bytes.size());
-        std::istringstream input(payload, std::ios::in | std::ios::binary);
-        std::unique_ptr<NBTTagCompound> root(CompressedStreamTools::readCompound(input));
-        if (root == nullptr || !root->hasKey("servers"))
-            return true;
-        NBTTagList *list = root->getTagList("servers");
-        for (int_t i = 0; i < list->tagCount(); ++i)
+        const std::int64_t fileSize = PlatformStorage::getFileSize(path);
+        if (fileSize == 0 || fileSize > static_cast<std::int64_t>(MAX_SERVER_LIST_BYTES))
         {
-            NBTTagCompound *tag = dynamic_cast<NBTTagCompound *>(list->tagAt(i));
-            if (tag == nullptr)
-                continue;
-            std::shared_ptr<ServerNBTStorage> server(ServerNBTStorage::createServerNBTStorage(tag));
-            if (server != nullptr)
-                out.push_back(server);
+            MC_LOG_WARN("network", "Refusing invalid servers.dat size: %lld bytes\n",
+                        static_cast<long long>(fileSize));
+            return false;
+        }
+
+        try
+        {
+            std::vector<unsigned char> bytes;
+            if (!PlatformStorage::readFile(path, bytes))
+                throw std::runtime_error("Unable to read servers.dat from storage");
+            if (bytes.empty() || bytes.size() > MAX_SERVER_LIST_BYTES)
+                throw std::runtime_error("Invalid servers.dat payload size");
+
+            const std::string payload(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+            std::istringstream input(payload, std::ios::in | std::ios::binary);
+            std::unique_ptr<NBTTagCompound> root(CompressedStreamTools::readCompound(input));
+            if (root != nullptr && root->hasKey("servers"))
+            {
+                NBTTagList *list = root->getTagList("servers");
+                for (int_t i = 0; i < list->tagCount(); ++i)
+                {
+                    NBTTagCompound *tag = dynamic_cast<NBTTagCompound *>(list->tagAt(i));
+                    if (tag == nullptr)
+                        continue;
+                    std::shared_ptr<ServerNBTStorage> server(ServerNBTStorage::createServerNBTStorage(tag));
+                    if (server != nullptr)
+                        out.push_back(server);
+                }
+            }
+        }
+        catch (const std::exception &exception)
+        {
+            MC_LOG_WARN("network", "Unable to read servers.dat: %s\n", exception.what());
+            return false;
         }
     }
-    catch (const std::exception &exception)
-    {
-        MC_LOG_WARN("network", "Unable to read servers.dat: %s\n", exception.what());
-        return false;
-    }
+    ensureDefaultServerEntry(out);
     return true;
 }
 
@@ -232,7 +255,10 @@ void GuiMultiplayer::loadServerList()
     if (readServerListFile(loaded))
         serverList = loaded;
     else
+    {
         serverList.clear();
+        ensureDefaultServerEntry(serverList);
+    }
 }
 
 void GuiMultiplayer::saveServerList()
@@ -502,57 +528,12 @@ void GuiMultiplayer::joinServer(const std::shared_ptr<ServerNBTStorage> &server)
     std::string host;
     int_t port = 25565;
     splitServerAddress(server->host, host, port);
-    const bool explicitPort = server->host.find(':') != std::string::npos;
-
-    int_t configuredVersion = server->version;
-    int_t detectedVersion = ProtocolVersions::kAutoVersion;
-    {
-        std::lock_guard<std::mutex> guard(server->stateMutex);
-        detectedVersion = server->detectedVersion;
-    }
-
-    int_t protocolVersion = configuredVersion;
-    if (configuredVersion == ProtocolVersions::kAutoVersion)
-    {
-        if (detectedVersion != ProtocolVersions::kAutoVersion)
-        {
-            protocolVersion = detectedVersion;
-        }
-        else
-        {
-            int probed = 0;
-            std::string m;
-            int o = -1, mx = -1;
-            long long ms = 0;
-            if (protocol::pollServerUnified(host, static_cast<int>(port), protocol::kAutoProtocol,
-                                            probed, m, o, mx, ms, nullptr) &&
-                probed > 0)
-            {
-                protocolVersion = static_cast<int_t>(probed);
-            }
-            else if (!explicitPort)
-            {
-                // Also probe Bedrock default UDP port 19132 if bare hostname didn't specify a port
-                if (protocol::pollServerUnified(host, 19132, protocol::kBedrockAutoProtocol,
-                                                probed, m, o, mx, ms, nullptr) &&
-                    probed > 0)
-                {
-                    port = 19132;
-                    protocolVersion = static_cast<int_t>(probed);
-                }
-            }
-        }
-    }
-    if (!explicitPort && protocol::isBedrockProtocol(static_cast<int>(protocolVersion)))
-        port = 19132;
-    // Never downgrade an unresolved Auto-Detect join to legacy 1.2.5 (29):
-    // 1.2.5's raw 0x02 binary handshake makes every 1.7-26.x Netty server
-    // drop the connection silently ("End of stream"). Use Netty 1.8.9 (47)
-    // on Java ports or Bedrock Auto on 19132 so ViaVersion/proxies answer cleanly.
-    if (protocolVersion == ProtocolVersions::kAutoVersion)
-        protocolVersion = (port == 19132)
-            ? static_cast<int_t>(protocol::kBedrockAutoProtocol)
-            : static_cast<int_t>(protocol::kProtocol189);
+    // Per-server override wins over the global default (options.txt's
+    // serverVersion); anything the build cannot speak clamps to the native
+    // protocol so a hand-edited entry never reaches Packet1Login.
+    int_t protocolVersion = server->version != ProtocolVersions::kAutoVersion
+                                ? server->version
+                                : mc->gameSettings->serverVersion;
     protocolVersion = ProtocolVersions::resolveSupported(protocolVersion);
     mc->displayGuiScreen(new GuiConnecting(mc, host, port, protocolVersion));
 #endif
@@ -927,51 +908,116 @@ void GuiMultiplayer::pollServer(const std::shared_ptr<ServerNBTStorage> &server)
     std::string host;
     int_t port = 25565;
     splitServerAddress(server->host, host, port);
-    const bool explicitPort = server->host.find(':') != std::string::npos;
 
-    int_t version = server->version;
-    if (!explicitPort && protocol::isBedrockProtocol(static_cast<int>(version)))
-        port = 19132;
-
-    int resolvedProto = static_cast<int>(version);
-    std::string motd;
-    int online = -1;
-    int maximum = -1;
-    long long lagMs = 0;
-    std::vector<std::string> playerNames;
-    bool ok = protocol::pollServerUnified(host, static_cast<int>(port), static_cast<int>(version),
-                                          resolvedProto, motd, online, maximum, lagMs, &playerNames);
-    if (!ok && version == ProtocolVersions::kAutoVersion && !explicitPort)
+    std::unique_ptr<JavaNetwork::Socket> socket = JavaNetwork::createSocket();
+    if (socket == nullptr || !socket->connect(host, port))
     {
-        // Auto-Detect bare hostname: also check Bedrock default UDP port 19132.
-        if (protocol::pollServerUnified(host, 19132, protocol::kBedrockAutoProtocol,
-                                        resolvedProto, motd, online, maximum, lagMs, &playerNames))
-            ok = true;
+        markOffline();
+        return;
     }
-    if (!ok)
+    // Bounded status exchange: the server list must never park the worker on
+    // a host that accepts TCP and then never answers the ping.
+    socket->setReadTimeout(5000);
+
+    // 1.8.9-pinned rows (or Auto following a 1.8.9 global default) answer
+    // the 1.8 status handshake instead of the 0xFE ping.
+    {
+        int_t version = server->version;
+        if (version == ProtocolVersions::kAutoVersion)
+        {
+            Minecraft *mc = Minecraft::getMinecraft();
+            version = (mc != nullptr && mc->gameSettings != nullptr)
+                          ? mc->gameSettings->serverVersion
+                          : ProtocolVersions::kNativeVersion;
+        }
+        version = ProtocolVersions::resolveSupported(version);
+        if (version == translator189::kTargetProtocol)
+        {
+            std::string motd;
+            int online = 0;
+            int maximum = 0;
+            long long lagMs = 0;
+            std::vector<std::string> playerNames;
+            socket->close();
+            if (!Translator189Connection::pollStatus(host, (int)port, motd, online, maximum, lagMs,
+                                                     &playerNames))
+            {
+                markOffline();
+                return;
+            }
+            const std::string resolvedMotd = "\xC2\xA7" "7" + motd;
+            const std::string resolvedCount = online >= 0 && maximum > 0
+                ? "\xC2\xA7" "7" + std::to_string(online) + "\xC2\xA7" "8/" "\xC2\xA7" "7" + std::to_string(maximum)
+                : "\xC2\xA7" "8???";
+            {
+                std::lock_guard<std::mutex> guard(server->stateMutex);
+                server->motd = resolvedMotd;
+                server->playerCount = resolvedCount;
+                server->playerNames.clear();
+                server->playerNames.reserve(playerNames.size());
+                for (const std::string &name : playerNames)
+                    server->playerNames.emplace_back(name);
+                ++server->playerNamesRevision;
+            }
+            return;
+        }
+    }
+
+    std::unique_ptr<std::istream> input = JavaNetwork::createInputStream(*socket);
+    const char ping = (char)254;
+    if (!socket->write(&ping, 1))
     {
         markOffline();
         return;
     }
 
+    const int packetId = input->get();
+    if (packetId != 255)
+    {
+        markOffline();
+        return;
+    }
+
+    std::string response;
+    try
+    {
+        response = Packet::readString(*input, 256);
+    }
+    catch (...)
+    {
+        markOffline();
+        return;
+    }
+    socket->close();
+
+    std::vector<jstring> fields;
+    const std::string delimiter = "\xC2\xA7";
+    std::size_t fieldStart = 0;
+    for (std::size_t separator = response.find(delimiter); separator != std::string::npos;
+         separator = response.find(delimiter, fieldStart))
+    {
+        fields.emplace_back(response.substr(fieldStart, separator - fieldStart));
+        fieldStart = separator + delimiter.size();
+    }
+    fields.emplace_back(response.substr(fieldStart));
+    std::string motd = fields.empty() ? response : std::string(fields[0]);
+    int_t online = -1;
+    int_t maximum = -1;
+    if (fields.size() >= 3)
+    {
+        String::tryParseInt(fields[1], online);
+        String::tryParseInt(fields[2], maximum);
+    }
     const std::string resolvedMotd = "\xC2\xA7" "7" + motd;
     const std::string resolvedCount = online >= 0 && maximum > 0
         ? "\xC2\xA7" "7" + std::to_string(online) + "\xC2\xA7" "8/" "\xC2\xA7" "7" + std::to_string(maximum)
         : "\xC2\xA7" "8???";
     {
         std::lock_guard<std::mutex> guard(server->stateMutex);
-        server->lag = static_cast<long_t>(std::max<long long>(0, lagMs));
-        server->detectedVersion = static_cast<int_t>(resolvedProto);
         server->motd = resolvedMotd;
         server->playerCount = resolvedCount;
         server->playerNames.clear();
-        server->playerNames.reserve(playerNames.size());
-        for (const std::string &name : playerNames)
-            server->playerNames.emplace_back(name);
         ++server->playerNamesRevision;
-        if (server->activity.size() >= ServerNBTStorage::kMaxActivityEntries)
-            server->activity.erase(server->activity.begin());
-        server->activity.push_back(ServerActivityEntry{System::currentTimeMillis(), server->lag, resolvedCount});
     }
 #endif
 }
