@@ -24,6 +24,10 @@ public:
 	void playRandomMusicIfReady();
 	void triggerMusicNow() { ticksBeforeMusic = 0; playRandomMusicIfReady(); }
 	bool playMusicFileNow(const std::string &file);
+#ifdef PS2_PLATFORM
+	// Independent user music stream used by the PS2 Music Player mod.
+	bool playUserMusic(const std::string &file);
+#endif
 	void setListenerPosition(EntityLiving *entityliving, float f);
 	void playStreaming(const jstring &s, float f, float f1, float f2, float f3, float f4);
 	void playSound(const jstring &s, float f, float f1, float f2, float f3, float f4);

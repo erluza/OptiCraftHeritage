@@ -4,12 +4,10 @@
 
 #include "net/minecraft/src/GuiScreen.h"
 
-#include <string>
-
 class GuiPs2Playlist : public GuiScreen
 {
 public:
-    explicit GuiPs2Playlist(int playerIndex = 0);
+    explicit GuiPs2Playlist(GuiScreen *parentScreen = nullptr);
     ~GuiPs2Playlist() override = default;
 
     void initGui() override;
@@ -19,24 +17,11 @@ public:
     void handleSpecializedMenuInput() override;
     bool usesSpecializedMenuNavigation() const override { return true; }
 
-protected:
-    void keyTyped(char_t c, int_t key) override;
-
 private:
     void closeScreen();
-    void playSelected();
-    void stopPlayback();
-    void refreshTracks();
-    void setStatus(const std::string &text);
-    void clampSelection();
 
-    int m_playerIndex;
-    int m_selectedIndex;
-    int m_scrollOffset;
-    int m_maxVisibleRows;
-    int m_statusTicks;
+    GuiScreen *parentScreen;
     unsigned short m_prevHeld;
-    std::string m_status;
 };
 
 #endif // PS2_PLATFORM

@@ -21,6 +21,7 @@ void SoundManager::addStreaming(const jstring &s, const std::string &file) { sou
 void SoundManager::addMusic(const jstring &s, const std::string &file) { soundPoolMusic.addSound(s, file); }
 void SoundManager::playRandomMusicIfReady() {}
 bool SoundManager::playMusicFileNow(const std::string &) { return false; }
+bool SoundManager::playUserMusic(const std::string &) { return false; }
 void SoundManager::setListenerPosition(EntityLiving *, float) {}
 void SoundManager::playStreaming(const jstring &, float, float, float, float, float) {}
 void SoundManager::playSound(const jstring &, float, float, float, float, float) {}
@@ -51,6 +52,7 @@ void SoundManager::tryToSetLibraryAndCodecs() {}
 #include "ps2/system/Ps2IrxLoader.h"
 #include "ps2/audio/Ps2MusicLibrary.h"
 #include "ps2/audio/Ps2MusicStream.h"
+#include "ps2/audio/Ps2UserMusic.h"
 
 #include "net/minecraft/src/GameSettings.h"
 #include "net/minecraft/src/EntityLiving.h"
@@ -404,6 +406,7 @@ void SoundManager::loadSoundSettings(GameSettings *gamesettings)
     options = gamesettings;
     s_ps2SoundVolume = gamesettings ? gamesettings->soundVolume : 1.0f;
     s_ps2MusicVolume = gamesettings ? gamesettings->musicVolume : 1.0f;
+    Ps2UserMusic::setBusVolume(s_ps2MusicVolume);
 
     if (!loaded && (gamesettings == nullptr || gamesettings->soundVolume != 0.0f || gamesettings->musicVolume != 0.0f))
         tryToSetLibraryAndCodecs();
@@ -457,6 +460,7 @@ void SoundManager::onSoundOptionsChanged()
         s_ps2SoundVolume = options->soundVolume;
         s_ps2MusicVolume = options->musicVolume;
     }
+    Ps2UserMusic::setBusVolume(s_ps2MusicVolume);
 
     if (!loaded && options && (options->soundVolume != 0.0f || options->musicVolume != 0.0f))
         tryToSetLibraryAndCodecs();
@@ -483,6 +487,7 @@ void SoundManager::onSoundOptionsChanged()
 
 void SoundManager::closeMinecraft()
 {
+    Ps2UserMusic::stop();
     ps2StopFileStream();
     if (loaded)
     {
@@ -518,6 +523,8 @@ bool SoundManager::playMusicFileNow(const std::string &file)
 {
     if (!loaded || !options || options->musicVolume == 0.0f)
         return false;
+    if (Ps2UserMusic::active())
+        return false;
     if (!audioPathHasExtension(file, ".pcm"))
         return false;
 
@@ -541,9 +548,22 @@ bool SoundManager::playMusicFileNow(const std::string &file)
     return true;
 }
 
+bool SoundManager::playUserMusic(const std::string &file)
+{
+    if (!loaded)
+        return false;
+    if (!Ps2UserMusic::play(file.c_str()))
+        return false;
+    ps2ResetStreamState();
+    ticksBeforeMusic = rand.nextInt(1200) + 600;
+    return true;
+}
+
 void SoundManager::playRandomMusicIfReady()
 {
     if (!loaded || !options || options->musicVolume == 0.0f)
+        return;
+    if (Ps2UserMusic::active())
         return;
     if (Ps2MusicLibrary::randomPlaybackSuppressed())
         return;
@@ -599,6 +619,8 @@ void SoundManager::setListenerPosition(EntityLiving *entityliving, float partial
 void SoundManager::playStreaming(const jstring &s, float x, float y, float z, float volume, float)
 {
     if (!loaded || !options || (options->soundVolume == 0.0f && !s.empty()))
+        return;
+    if (Ps2UserMusic::active())
         return;
 
     ps2RefreshStreamState();

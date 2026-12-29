@@ -435,6 +435,7 @@ target_link_libraries(OptiCraft
     # EE-side RPC clients for the USB keyboard/mouse drivers (Ps2UsbInput.cpp).
     kbd mouse
     $<$<BOOL:${PS2_ENABLE_SOUND}>:audsrv>
+    $<$<BOOL:${PS2_ENABLE_SOUND}>:mad>
     z
     $<$<AND:$<BOOL:${PS2_ENABLE_NETWORK}>,$<BOOL:${PS2_REMOTE_DEBUG}>>:ps2ips>
     $<$<AND:$<BOOL:${PS2_ENABLE_NETWORK}>,$<NOT:$<BOOL:${PS2_REMOTE_DEBUG}>>>:ps2ip>
@@ -541,6 +542,19 @@ if(OPTICRAFT_ENABLE_MULTIVERSION AND EXISTS "${CMAKE_SOURCE_DIR}/resources/proto
     )
 endif()
 
+# Internal build version label read by the game from data/.version.
+# Runs on every build so editing data/.version alone updates the staged USB tree.
+if(EXISTS "${CMAKE_SOURCE_DIR}/data/.version")
+    add_custom_target(ps2-version ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${PS2_APP_DIR}/data"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/data/.version" "${PS2_APP_DIR}/data/.version"
+        COMMENT "Packaging ${PS2_APP_DIR}/data/.version"
+        VERBATIM
+    )
+    add_dependencies(OptiCraft ps2-version)
+endif()
+
 # Staging data/ is a few hundred file copies, slower than the link itself, so it
 # is a separate target instead of a POST_BUILD step. Run it once, and again
 # whenever the assets change:
@@ -550,6 +564,9 @@ endif()
 # asset keys use; data/resources itself (desktop OGG) is never copied -- the PS2
 # can only play the converted ADPCM.
 add_custom_target(ps2-data
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${PS2_APP_DIR}/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/data/.version"      "${PS2_APP_DIR}/data/.version"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/data/assets"        "${PS2_APP_DIR}/data/assets"
     COMMAND ${CMAKE_COMMAND} -E copy_directory

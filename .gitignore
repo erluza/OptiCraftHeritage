@@ -385,7 +385,8 @@ psdevwindows/
 bin/
 Beta1.7.3++ OptiJuegos/
 build/
-data/
+data/*
+!data/.version
 docs/
 mcbeta.zip
 ninja.exe

@@ -1,5 +1,6 @@
 #include "net/minecraft/src/UiStrings.h"
 #include "GuiMainMenu.h"
+#include "BuildVersion.h"
 #include "platform/Log.h"
 #include "platform/PlatformConfig.h"
 #include "java/String.h"
@@ -70,25 +71,6 @@
 namespace
 {
 Random g_mainMenuRand;
-
-// Version label for the title screen footer's bottom-left slot. Every
-// platform reports OptiCraft's own build tag instead of the upstream Mojang
-// version, and the console builds show it in both the classic and Legacy
-// layouts. The build numbers are the owner's call: they stay put until they
-// say otherwise.
-#define OCH_BUILD_LABEL "112.0"
-#if PLATFORM_PS2
-constexpr const char MENU_VERSION_LABEL[] = "OCH PS2 " OCH_BUILD_LABEL;
-#elif PLATFORM_WII
-constexpr const char MENU_VERSION_LABEL[] = "OCH WII " OCH_BUILD_LABEL;
-#elif PLATFORM_3DS
-constexpr const char MENU_VERSION_LABEL[] = "OCH 3DS " OCH_BUILD_LABEL;
-#elif PLATFORM_PSP
-constexpr const char MENU_VERSION_LABEL[] = "OCH PSP " OCH_BUILD_LABEL;
-#else
-constexpr const char MENU_VERSION_LABEL[] = "OCH PC " OCH_BUILD_LABEL;
-#endif
-#undef OCH_BUILD_LABEL
 
 #if PLATFORM_3DS
 // The 3DS title's two text moments share one size: the splash under the
@@ -991,9 +973,10 @@ void GuiMainMenu::drawMenuFooter(bool legacyUi, int_t mouseX, int_t mouseY, floa
         syncLegacySelection();
     GuiScreen::drawScreen(mouseX, mouseY, partialTick);
 
+    const std::string &versionLabel = BuildVersion::label();
     if (!legacyUi)
     {
-        drawString(fontRenderer, MENU_VERSION_LABEL, 2, height - 10, 0xffffff);
+        drawString(fontRenderer, versionLabel, 2, height - 10, 0xffffff);
         const std::string copyright = "Copyright Mojang AB. Do not distribute!";
         drawString(fontRenderer, copyright, width - fontRenderer->getStringWidth(copyright) - 2, height - 10, 0xffffff);
     }
@@ -1004,7 +987,7 @@ void GuiMainMenu::drawMenuFooter(bool legacyUi, int_t mouseX, int_t mouseY, floa
         // Legacy swaps the vanilla footer for the console hint row, but the
         // build tag still rides the same corner slot in the original style,
         // so testers can read it from either UI.
-        drawString(fontRenderer, MENU_VERSION_LABEL, 2, height - 10, 0xffffff);
+        drawString(fontRenderer, versionLabel, 2, height - 10, 0xffffff);
 #endif
     }
 }
@@ -1186,7 +1169,7 @@ void GuiMainMenu::drawScreen(int_t mouseX, int_t mouseY, float_t partialTick)
         if (!legacyPanoramaDrawn)
             renderSkybox(mouseX, mouseY, partialTick);
         newMenu->draw(width, height, mouseX, mouseY, partialTick, legacyPanoramaDrawn,
-                      splashText, MENU_VERSION_LABEL);
+                      splashText, BuildVersion::label());
         drawLegacyMenuHints(mc, width, height, false);
         drawVideoResetBanner(this, fontRenderer, width, videoResetFeedbackTicks);
         return;

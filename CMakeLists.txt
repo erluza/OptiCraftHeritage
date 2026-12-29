@@ -626,6 +626,19 @@ if(OPTICRAFT_ENABLE_MULTIVERSION AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/resourc
     )
 endif()
 
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data/.version")
+    add_custom_target(opticraft-version ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            "$<TARGET_FILE_DIR:OptiCraft>/data"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/data/.version"
+            "$<TARGET_FILE_DIR:OptiCraft>/data/.version"
+        COMMENT "Staging data/.version beside OptiCraft executable"
+        VERBATIM
+    )
+    add_dependencies(OptiCraft opticraft-version)
+endif()
+
 if(CMAKE_CONFIGURATION_TYPES)
     set_property(DIRECTORY PROPERTY VS_STARTUP_PROJECT OptiCraft)
 endif()

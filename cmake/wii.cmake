@@ -394,11 +394,25 @@ if(OPTICRAFT_ENABLE_MULTIVERSION AND EXISTS "${CMAKE_SOURCE_DIR}/resources/proto
     )
 endif()
 
+if(EXISTS "${CMAKE_SOURCE_DIR}/data/.version")
+    add_custom_target(wii-version ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${WII_APP_DIR}/data"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/data/.version" "${WII_APP_DIR}/data/.version"
+        COMMENT "Packaging ${WII_APP_DIR}/data/.version"
+        VERBATIM
+    )
+    add_dependencies(OptiCraft wii-version)
+endif()
+
 # Staging data/ is a few thousand file copies, far slower than the link itself,
 # so it is a separate target instead of a POST_BUILD step. Run it once, and again
 # whenever the assets change:
 #     cmake --build build/wii-release --target wii-data
 add_custom_target(wii-data
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${WII_APP_DIR}/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/data/.version" "${WII_APP_DIR}/data/.version"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/data/assets" "${WII_APP_DIR}/data/assets"
     COMMAND ${CMAKE_COMMAND} -E copy_directory

@@ -271,6 +271,17 @@ cmake --build --preset ps2-release --target ps2-data
 
 The maintained wrapper `build ps2.bat` drives the same flow (`build ps2.bat data` stages the assets). The ps2dev toolchain is expected at `./psdevwindows/`; the preset exports `PS2DEV`/`PS2SDK` itself.
 
+The build version shown on the title screen is read at runtime from the internal `data/.version` label, not compiled into the executable. The source label is `OCH PS2 112.1 ELF`; each ELF build stages it as `data/.version`, while the ISO package carries the matching label `OCH PS2 112.1 ISO` in `DATA/VERSION.TXT` (ISO-9660 cannot store the leading-dot filename).
+
+Clean PS2 release packages can be built from `bin/ps2/usb/MCBETA` with the OCH-EX-style packagers (they stage only the ELF, `assets.pak`, `newfeatures.pak`, `proto.pak`, `data/.version` and `data/irx/`, excluding saves, settings, configs, user music, user packs, logs and old archives):
+
+```text
+python3 scripts/package_ps2_7z.py
+python3 scripts/package_ps2_iso.py
+```
+
+The version and archive names come from `data/.version`: `package_ps2_7z.py` writes `<version> ELF.7z` to the desktop (or `--output`), e.g. `OCH PS2 112.1 ELF.7z`. `package_ps2_iso.py` builds the equivalent bootable ISO-9660 image as `<version>.iso` (e.g. `OCH PS2 112.1 ISO.iso`; options `--video-mode NTSC|PAL`, `--output`); it uses `xorriso`/`mkisofs`/`genisoimage` when available, otherwise `pycdlib`.
+
 ### Nintendo Wii
 
 ```text

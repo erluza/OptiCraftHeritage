@@ -443,7 +443,21 @@ if(OPTICRAFT_ENABLE_MULTIVERSION AND EXISTS "${CMAKE_SOURCE_DIR}/resources/proto
     )
 endif()
 
+if(EXISTS "${CMAKE_SOURCE_DIR}/data/.version")
+    add_custom_target(3ds-version ALL
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${3DS_APP_DIR}/data"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/data/.version" "${3DS_APP_DIR}/data/.version"
+        COMMENT "Packaging ${3DS_APP_DIR}/data/.version"
+        VERBATIM
+    )
+    add_dependencies(OptiCraft 3ds-version)
+endif()
+
 add_custom_target(3ds-data
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${3DS_APP_DIR}/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_SOURCE_DIR}/data/.version" "${3DS_APP_DIR}/data/.version"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/data/assets" "${3DS_APP_DIR}/data/assets"
     COMMAND ${CMAKE_COMMAND} -E copy_directory
