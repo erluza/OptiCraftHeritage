@@ -61,6 +61,8 @@ mass:/OptiCraftHeritage/
 
 The folder name is flexible: `MCBETA/` at the drive root -- what the Windows build scripts stage under `bin\ps2\usb\` -- and the same contents nested one level deeper (for example `mass:/OptiCraftHeritage/MCBETA/`) are found as well. The boot search probes these names directly before falling back to scanning the device.
 
+The **USB Worlds** browser opens worlds directly from `mass:/` (or the memory card) instead of copying them first. Choosing a world folder opens a prompt before entering: when the boot save location is **USB**, it offers **Import World** (copies the complete world into the normal save storage so it appears in the regular world list and can be played and saved normally) as well as **Play Read-Only** (opens the folder where it is without writing changes). When saving to **Memory Card**, only **Play Read-Only** is offered. Importing requires USB save mode; read-only works from either device.
+
 #### PS2 USB keyboard, mouse and chat
 
 A USB keyboard and mouse plugged into the console work alongside the pad, with no setup and no toggles: `usbd.irx`, `ps2kbd.irx` and `ps2mouse.irx` ship in `data/irx` and come up at boot (the USB stack is only loaded when it is not already running, so a USB boot keeps the launcher's system-wide stack untouched). The keyboard is read raw and mapped to the US layout — letters with Shift and Caps Lock, the number row, symbols and the keypad, Backspace/Delete/arrows with auto-repeat — and feeds the same event queue the pad and the on-screen keyboard use. While playing, WASD/Space/Shift and E/Q/C are sent as whatever the Controls screen has bound to the matching action, so keyboard play follows the pad's bindings, and T opens the chat. The mouse drives the same two paths the right stick drives: the menu cursor while a screen is open and the camera while playing, with left/right click matching R2/L2 and the wheel matching L1/R1.
@@ -271,7 +273,7 @@ cmake --build --preset ps2-release --target ps2-data
 
 The maintained wrapper `build ps2.bat` drives the same flow (`build ps2.bat data` stages the assets). The ps2dev toolchain is expected at `./psdevwindows/`; the preset exports `PS2DEV`/`PS2SDK` itself.
 
-The build version shown on the title screen is read at runtime from the internal `data/.version` label, not compiled into the executable. The source label is `OCH PS2 112.1 ELF`; each ELF build stages it as `data/.version`, while the ISO package carries the matching label `OCH PS2 112.1 ISO` in `DATA/VERSION.TXT` (ISO-9660 cannot store the leading-dot filename).
+The build version shown on the title screen is read at runtime from the internal `data/.version` label, not compiled into the executable. The source label is `OCH PS2 112.2 ELF`; each ELF build stages it as `data/.version`, while the ISO package carries the matching label `OCH PS2 112.2 ISO` in `DATA/VERSION.TXT` (ISO-9660 cannot store the leading-dot filename).
 
 Clean PS2 release packages can be built from `bin/ps2/usb/MCBETA` with the OCH-EX-style packagers (they stage only the ELF, `assets.pak`, `newfeatures.pak`, `proto.pak`, `data/.version` and `data/irx/`, excluding saves, settings, configs, user music, user packs, logs and old archives):
 
@@ -280,7 +282,7 @@ python3 scripts/package_ps2_7z.py
 python3 scripts/package_ps2_iso.py
 ```
 
-The version and archive names come from `data/.version`: `package_ps2_7z.py` writes `<version> ELF.7z` to the desktop (or `--output`), e.g. `OCH PS2 112.1 ELF.7z`. `package_ps2_iso.py` builds the equivalent bootable ISO-9660 image as `<version>.iso` (e.g. `OCH PS2 112.1 ISO.iso`; options `--video-mode NTSC|PAL`, `--output`); it uses `xorriso`/`mkisofs`/`genisoimage` when available, otherwise `pycdlib`.
+The version and archive names come from `data/.version`: `package_ps2_7z.py` writes `<version> ELF.7z` to the desktop (or `--output`), e.g. `OCH PS2 112.2 ELF.7z`. `package_ps2_iso.py` builds the equivalent bootable ISO-9660 image as `<version>.iso` (e.g. `OCH PS2 112.2 ISO.iso`; options `--video-mode NTSC|PAL`, `--output`); it uses `xorriso`/`mkisofs`/`genisoimage` when available, otherwise `pycdlib`.
 
 ### Nintendo Wii
 
@@ -299,6 +301,15 @@ cmake --build --preset 3ds-release
 ```
 
 Use `3ds-debug` for a debug build and `3ds-bringup` for the minimal toolchain bring-up smoke test. The maintained wrapper `build 3ds.bat` drives the release build and packages the installable `OptiCraft.cia` with `makerom`. devkitARM is found at `C:\devkitPro` or via `DEVKITPRO`.
+
+## Tourmaline SMP Utils
+
+`Tourmaline SMP Utils` is a built-in multiplayer-only toolkit opened with **L1+R2** on PS2 or **F10** on PC, or from Mods & Textures → Options. It never opens or applies its tools in singleplayer. Its Legacy-style panel has four tabs:
+
+- **Players** — scrollable connected-player list with counts, ping bars, `(You)` marker, nearby distance/direction when the player is in tracking range, and quick actions to whisper (`/msg <name> `) or mention a player in chat.
+- **Server** — server address, online/max players, session timer, own coordinates/dimension/facing/biome, world day/time, weather and difficulty, plus a prefilled chat action to share coordinates.
+- **Tools** — persisted connection join/leave alerts (local chat only), quick SMP chat messages (share location, on my way, need help, anyone nearby?) and a per-server last-death marker that can be shared to chat.
+- **Skins** — **Skin Restorer** (off by default; toggles persisted in `mods/tourmalinesmp/config.txt`). It resolves premium Minecraft skins by username through the Mojang profile API (with a minotar fallback), caches the PNG/model metadata under `mods/tourmalinesmp/skin_cache/` (on PS2 memory cards, `tourmalinesmp_skins/` at the card root because card file names are limited to 32 characters), and restores other players' skins automatically. A second toggle selects whether your own player wears your **Heritage** skin (local only) or your **Premium** skin for your username. Modern 64×64 skins are rendered with dedicated overlays and the correct **Slim (3 px)** or **Classic (4 px)** arm model; legacy 64×32 skins stay on the classic model.
 
 ## Development notes
 

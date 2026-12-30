@@ -7,6 +7,7 @@
 #include "ps2/input/Ps2Pointer.h"
 #include "ps2/input/Ps2UsbInput.h"
 #include "net/minecraft/src/XRayMode.h"
+#include "mods/tourmalinesmp/TourmalineSmpMode.h"
 #include "ps2/render/Ps2Tuning.h"
 #include "platform/Input.h"
 #include "ps2/input/Ps2PadKeyCodes.h"
@@ -339,10 +340,15 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     // XRayMod reads the same raw held mask and toggles on its press edge.
     const bool xrayChord = XRayMode::comboEnabled() &&
         (p.held & (PAD_L1 | PAD_R1 | PAD_L2 | PAD_R2)) == (PAD_L1 | PAD_R1 | PAD_L2 | PAD_R2);
-    setKey(PS2_KEY_L1, !xrayChord && (p.held & PAD_L1) != 0);
+    // Tourmaline SMP Utils opens on L1+R2. Only reserve those buttons while
+    // the mod has reported a live multiplayer session, so singleplayer play
+    // and normal L1/R2 use stay untouched otherwise.
+    const bool tourmalineChord = TourmalineSmpMode::chordEnabled() &&
+        (p.held & (PAD_L1 | PAD_R2)) == (PAD_L1 | PAD_R2);
+    setKey(PS2_KEY_L1, !xrayChord && !tourmalineChord && (p.held & PAD_L1) != 0);
     setKey(PS2_KEY_R1, !xrayChord && (p.held & PAD_R1) != 0);
     setKey(PS2_KEY_L2, !xrayChord && (p.held & PAD_L2) != 0);
-    setKey(PS2_KEY_R2, !xrayChord && (p.held & PAD_R2) != 0);
+    setKey(PS2_KEY_R2, !xrayChord && !tourmalineChord && (p.held & PAD_R2) != 0);
     setKey(PS2_KEY_L3, (p.held & PAD_L3) != 0);
     setKey(PS2_KEY_R3, (p.held & PAD_R3) != 0);
 
@@ -359,7 +365,7 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     if (musicChord)
         s_selectComboUsed = true;
 
-    if ((p.pressed & PAD_R2) && !selectHeld && !xrayChord) lwjgl::Mouse::detail::pushButton(0, true, 0, 0);
+    if ((p.pressed & PAD_R2) && !selectHeld && !xrayChord && !tourmalineChord) lwjgl::Mouse::detail::pushButton(0, true, 0, 0);
     if (p.released & PAD_R2) lwjgl::Mouse::detail::pushButton(0, false, 0, 0);
     if ((p.pressed & PAD_L2) && !selectHeld && !xrayChord) lwjgl::Mouse::detail::pushButton(1, true, 0, 0);
     if (p.released & PAD_L2) lwjgl::Mouse::detail::pushButton(1, false, 0, 0);
@@ -396,7 +402,7 @@ void updateGameplay(const Ps2PadSnapshot& p) {
     }
     if (p.pressed & (PAD_SQUARE | PAD_TRIANGLE)) ps2SetMenuPad(0);
     if (!xrayChord && (p.pressed & PAD_R1)) lwjgl::Mouse::detail::pushWheel(-1, 0, 0);
-    if (!xrayChord && (p.pressed & PAD_L1)) lwjgl::Mouse::detail::pushWheel(1, 0, 0);
+    if (!xrayChord && !tourmalineChord && (p.pressed & PAD_L1)) lwjgl::Mouse::detail::pushWheel(1, 0, 0);
     if (p.pressed & PAD_R3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, true);
     if (p.released & PAD_R3) lwjgl::Keyboard::detail::pushKey(lwjgl::Keyboard::KEY_F5, false);
     if (p.released & PAD_SELECT) {

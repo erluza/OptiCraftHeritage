@@ -105,6 +105,7 @@ void RenderPlayer::renderPlayer(EntityPlayer* entityPlayer, double d, double d1,
     modelArmorChestplate->aimedBow = modelArmor->aimedBow = modelBipedMain->aimedBow = aimedBow;
     modelArmorChestplate->isSneak = modelArmor->isSneak = modelBipedMain->isSneak = entityPlayer->isSneaking();
 
+    modelBipedMain->setModernSkin(entityPlayer->skinModern, entityPlayer->skinSlim);
     const PlayerGenderConfig* genderCfg = entityPlayer->resolveGenderConfig();
     const BreastArmorProfile chestArmor = entityPlayer->getChestplateArmorProfile();
     modelBipedMain->setGenderFromConfig(genderCfg, &entityPlayer->breastLeftPhysics, &entityPlayer->breastRightPhysics,
@@ -129,9 +130,14 @@ void RenderPlayer::renderPlayer(EntityPlayer* entityPlayer, double d, double d1,
 
 void RenderPlayer::drawFirstPersonHand()
 {
+	Minecraft *mc = Minecraft::getMinecraft();
+	if (mc != nullptr && mc->thePlayer != nullptr)
+		modelBipedMain->setModernSkin(mc->thePlayer->skinModern, mc->thePlayer->skinSlim);
 	modelBipedMain->onGround = 0.0f;
 	modelBipedMain->setRotationAngles(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0625f);
-	modelBipedMain->bipedRightArm->render(0.0625f);
+	ModelRenderer *arm = modelBipedMain->getRightArmRenderer();
+	if (arm != nullptr)
+		arm->render(0.0625f);
 }
 
 void RenderPlayer::doRenderLiving(EntityLiving* entityLiving, double d, double d1, double d2, float f, float f1) {

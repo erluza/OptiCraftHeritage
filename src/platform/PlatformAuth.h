@@ -37,6 +37,12 @@ namespace PlatformAuth
 		std::string method; // "GET" or "POST"
 		std::vector<std::pair<std::string, std::string>> headers;
 		std::string body;
+		// True for account/login traffic: chain, hostname and clock are
+		// verified against the embedded CA bundle. Public read-only lookups
+		// (e.g. skin/profile JSON and PNGs) may opt out on consoles without a
+		// reliable clock or trust store; this only disables certificate
+		// validation for that specific request.
+		bool verifyCertificate = true;
 	};
 
 	struct HttpResponse

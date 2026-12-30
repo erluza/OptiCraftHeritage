@@ -1,9 +1,11 @@
 // MbedtlsAuthTransport.cpp -- the platform-neutral Mbed TLS login transport
 // core (spec 012). Lifted from the desktop backend (AuthBackend_PC.cpp):
 // with a user-provided socket BIO the same code drives the consoles' own
-// network stacks. The verification posture is non-negotiable on every
-// backend: full chain + hostname against the embedded Mozilla CA bundle,
-// MBEDTLS_SSL_VERIFY_REQUIRED -- this channel carries account tokens.
+// network stacks. Account/login requests keep full chain + hostname
+// verification against the embedded Mozilla CA bundle
+// (MBEDTLS_SSL_VERIFY_REQUIRED); public read-only requests may set
+// HttpRequest::verifyCertificate=false on consoles whose clock/CA chain is
+// not usable. This never affects a verified login request.
 //
 // The whole file compiles to an empty translation unit where the login
 // transport is not wired (the 3DS uses its curl transport instead, see
@@ -207,7 +209,8 @@ bool httpsRequest(const PlatformAuth::HttpRequest &request,
 		response.transportDetail = "not an https url";
 		return false;
 	}
-	if (!ensureCaBundle(logTag, caBundlePem, caBundlePemLength))
+	const bool verifyCertificate = request.verifyCertificate;
+	if (verifyCertificate && !ensureCaBundle(logTag, caBundlePem, caBundlePemLength))
 	{
 		response.transportError = PlatformAuth::TransportError::CaBundleUnavailable;
 		response.transportDetail = "the embedded CA bundle could not be parsed";
@@ -263,8 +266,18 @@ bool httpsRequest(const PlatformAuth::HttpRequest &request,
 		return false;
 	}
 	// Mbed TLS 3.x returns void here (it was int in 2.x).
-	mbedtls_ssl_conf_ca_chain(&conf, &caBundle, nullptr);
-	mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+	if (verifyCertificate)
+	{
+		mbedtls_ssl_conf_ca_chain(&conf, &caBundle, nullptr);
+		mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+	}
+	else
+	{
+		// Public skin/profile lookup only; still sends SNI below, but skips
+		// chain/date validation so a console with an unset RTC or stale CA
+		// bundle can still reach the public HTTPS endpoint.
+		mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);
+	}
 	mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &drbg);
 	mbedtls_ssl_conf_read_timeout(&conf, kReadTimeoutMs);
 

@@ -1,6 +1,9 @@
 #include "GuiReadOnlyWorldBrowser.h"
 
+#include "GuiReadOnlyWorldPrompt.h"
 #include "LegacyReadOnlyWorld.h"
+#include "WorldPackReader.h"
+#include "net/minecraft/src/Minecraft.h"
 #include "platform/PlatformConfig.h"
 
 #if PLATFORM_PS2
@@ -22,19 +25,41 @@ std::string usbRoot()
 }
 
 GuiReadOnlyWorldBrowser::GuiReadOnlyWorldBrowser(GuiScreen *parent)
-    : GuiFileBrowser(parent, nullptr, nullptr, {}, "USB Worlds (Read-Only)",
+    : GuiFileBrowser(parent, nullptr, nullptr, {},
+                     LegacyReadOnlyWorld::canImportToActiveStorage()
+                         ? "USB Worlds" : "USB Worlds (Read-Only)",
                      FileBrowserMode::WorldFolders, usbRoot())
+    , worldListScreen(parent)
 {
+}
+
+void GuiReadOnlyWorldBrowser::initGui()
+{
+    GuiFileBrowser::initGui();
+    if (!restoreFolder.empty())
+    {
+        const std::string folder = restoreFolder;
+        restoreFolder.clear();
+        showFolder(folder);
+    }
 }
 
 bool GuiReadOnlyWorldBrowser::onWorldFolderChosen(const std::string &path)
 {
-    std::string error;
-    if (!LegacyReadOnlyWorld::play(mc, path, error))
+    WorldPackInfo world;
+    if (!WorldPackReader::readDirectoryInfo(path, world))
     {
-        setStatusMessage(error.empty() ? "This world could not be opened." : error, true);
+        setStatusMessage(world.error.empty() ? "This world could not be opened." : world.error, true);
+        return true;
     }
-    // Always handled: a world folder is not a directory to browse into. On
-    // success the screen has already been replaced by gameplay.
+
+    // Keep the folder so Cancel/Back from the prompt lands back where the
+    // player was instead of resetting the browser to the location list.
+    restoreFolder = currentFolderPath();
+    mc->displayGuiScreen(new GuiReadOnlyWorldPrompt(this, worldListScreen, world));
+
+    // Always handled: a world folder is not a directory to browse into. The
+    // prompt replaces this screen until the player chooses an action or goes
+    // back to it.
     return true;
 }

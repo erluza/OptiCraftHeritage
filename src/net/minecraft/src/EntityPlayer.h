@@ -223,6 +223,10 @@ public:
 	int_t   swingProgressInt;
 	jstring username;
 	int_t   dimension;
+	// Modern player skin layout: 64x64 texture with dedicated left limbs and
+	// overlay layers; slim selects 3px arms instead of the classic 4px arms.
+	bool    skinModern = false;
+	bool    skinSlim = false;
 	jstring playerCloakUrl;
 	double  field_20066_r;
 	double  field_20065_s;

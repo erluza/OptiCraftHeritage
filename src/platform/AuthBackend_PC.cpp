@@ -193,7 +193,8 @@ bool PlatformAuth::httpsRequest(const HttpRequest &request, HttpResponse &respon
 {
 	response = HttpResponse();
 	UrlParts url;
-	if (!parseHttpsUrl(request.url, url) || !ensureCaBundle())
+	const bool verifyCertificate = request.verifyCertificate;
+	if (!parseHttpsUrl(request.url, url) || (verifyCertificate && !ensureCaBundle()))
 		return false;
 
 	mbedtls_net_context serverFd;
@@ -242,8 +243,18 @@ bool PlatformAuth::httpsRequest(const HttpRequest &request, HttpResponse &respon
 		return false;
 	}
 	// Mbed TLS 3.x returns void here (it was int in 2.x).
-	mbedtls_ssl_conf_ca_chain(&conf, &caBundle, nullptr);
-	mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+	if (verifyCertificate)
+	{
+		mbedtls_ssl_conf_ca_chain(&conf, &caBundle, nullptr);
+		mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+	}
+	else
+	{
+		// Public read-only lookups can skip certificate/date validation; the
+		// Microsoft/Mojang account flow leaves verifyCertificate at its
+		// default (true) and keeps full chain + hostname verification.
+		mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_NONE);
+	}
 	mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &drbg);
 	mbedtls_ssl_conf_read_timeout(&conf, kReadTimeoutMs);
 

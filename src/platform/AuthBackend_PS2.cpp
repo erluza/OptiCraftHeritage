@@ -49,6 +49,7 @@
 #include <ctime>
 #include <new>
 #include <string>
+#include <vector>
 
 #include "java/System.h"
 #include "platform/MbedtlsAuthTransport.h"
@@ -65,6 +66,37 @@ struct Ps2BioHandle
 	int fd;
 };
 
+void addFallbackAddresses(const std::string &host, std::vector<in_addr> &out)
+{
+	// Known public endpoints the game talks to. These are only tried when DNS
+	// fails or returns no usable address, so a PS2 whose DHCP lease did not
+	// carry a DNS server can still reach Mojang's profile/skin APIs and the
+	// minotar fallback.
+	static const struct { const char *host; const char *ip; } kFallbacks[] = {
+		{"api.mojang.com", "150.171.110.42"},
+		{"sessionserver.mojang.com", "150.171.110.42"},
+		{"textures.minecraft.net", "150.171.110.42"},
+		{"minotar.net", "104.21.0.224"},
+		{"minotar.net", "172.67.128.88"},
+		{"minotar.net", "104.21.61.168"},
+	};
+	for (const auto &entry : kFallbacks)
+	{
+		if (host != entry.host)
+			continue;
+		in_addr address{};
+		if (inet_aton(entry.ip, &address) != 0)
+		{
+			bool duplicate = false;
+			for (const in_addr &existing : out)
+				if (existing.s_addr == address.s_addr)
+					duplicate = true;
+			if (!duplicate)
+				out.push_back(address);
+		}
+	}
+}
+
 void *ps2Connect(const std::string &host, const std::string &port, std::string &errorDetail)
 {
 	if (!Ps2Network::initialize())
@@ -73,58 +105,93 @@ void *ps2Connect(const std::string &host, const std::string &port, std::string &
 		return nullptr;
 	}
 
-	sockaddr_in target{};
-	target.sin_family = AF_INET;
-	target.sin_port = htons(static_cast<unsigned short>(std::atoi(port.c_str())));
-
-	if (inet_aton(host.c_str(), &target.sin_addr) == 0)
+	std::vector<in_addr> candidates;
+	in_addr literal{};
+	if (inet_aton(host.c_str(), &literal) != 0)
+	{
+		candidates.push_back(literal);
+	}
+	else
 	{
 		hostent *resolved = gethostbyname(host.c_str());
-		if (resolved == nullptr || resolved->h_addr_list == nullptr ||
-		    resolved->h_addr_list[0] == nullptr)
+		if (resolved != nullptr && resolved->h_addr_list != nullptr)
 		{
-			errorDetail = "DNS resolve failed";
+			for (char **entry = resolved->h_addr_list; *entry != nullptr; ++entry)
+			{
+				in_addr address{};
+				std::memcpy(&address, *entry, sizeof address);
+				bool duplicate = false;
+				for (const in_addr &existing : candidates)
+					if (existing.s_addr == address.s_addr)
+						duplicate = true;
+				if (!duplicate)
+					candidates.push_back(address);
+			}
+		}
+	}
+	addFallbackAddresses(host, candidates);
+	if (candidates.empty())
+	{
+		errorDetail = "DNS resolve failed for " + host;
+		return nullptr;
+	}
+
+	const unsigned short portNumber = static_cast<unsigned short>(std::atoi(port.c_str()));
+	int lastErrno = 0;
+	for (const in_addr &address : candidates)
+	{
+		sockaddr_in target{};
+		target.sin_family = AF_INET;
+		target.sin_port = htons(portNumber);
+		target.sin_addr = address;
+
+		const int socketFd = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+		if (socketFd < 0)
+		{
+			lastErrno = errno;
+			continue;
+		}
+		if (::connect(socketFd, reinterpret_cast<sockaddr *>(&target), sizeof target) < 0)
+		{
+			lastErrno = errno;
+			::close(socketFd);
+			continue;
+		}
+
+		Ps2BioHandle *handle = new (std::nothrow) Ps2BioHandle{socketFd};
+		if (handle == nullptr)
+		{
+			::close(socketFd);
+			errorDetail = "out of memory";
 			return nullptr;
 		}
-		std::memcpy(&target.sin_addr, resolved->h_addr_list[0], sizeof target.sin_addr);
+		return handle;
 	}
 
-	const int socketFd = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-	if (socketFd < 0)
-	{
-		errorDetail = "socket creation failed";
-		return nullptr;
-	}
-	if (::connect(socketFd, reinterpret_cast<sockaddr *>(&target), sizeof target) < 0)
-	{
-		errorDetail = "connect failed, errno " + std::to_string(errno);
-		::close(socketFd);
-		return nullptr;
-	}
-
-	Ps2BioHandle *handle = new (std::nothrow) Ps2BioHandle{socketFd};
-	if (handle == nullptr)
-	{
-		::close(socketFd);
-		errorDetail = "out of memory";
-	}
-	return handle;
+	errorDetail = "connect failed for " + host + ", errno " + std::to_string(lastErrno);
+	return nullptr;
 }
 
 int ps2Send(void *context, const unsigned char *buffer, std::size_t length)
 {
 	Ps2BioHandle *handle = static_cast<Ps2BioHandle *>(context);
 	std::size_t sent = 0;
+	const long_t deadline = System::nanoTime() / 1000000LL + 30000LL;
 	while (sent < length)
 	{
-		const int rc = ::send(handle->fd, buffer + sent, length - sent, 0);
+		const int rc = ::send(handle->fd, buffer + sent, length - sent, MSG_DONTWAIT);
 		if (rc > 0)
 		{
 			sent += static_cast<std::size_t>(rc);
 			continue;
 		}
-		if (rc < 0 && errno == EINTR)
+		if (rc < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+		{
+			if (System::nanoTime() / 1000000LL >= deadline)
+				return MBEDTLS_ERR_SSL_TIMEOUT;
+			DelayThread(2000);
 			continue;
+		}
 		return MBEDTLS_ERR_NET_SEND_FAILED;
 	}
 	return static_cast<int>(sent);

@@ -10,12 +10,12 @@ texturepacks, skinpacks, mundos, logs y archivos .7z viejos).
 Uso:
     python3 scripts/package_ps2_7z.py
     python3 scripts/package_ps2_7z.py --output /ruta/paquete.7z
-    python3 scripts/package_ps2_7z.py --app-dir bin/ps2/usb/MCBETA --version "OCH PS2 112.1"
+    python3 scripts/package_ps2_7z.py --app-dir bin/ps2/usb/MCBETA --version "OCH PS2 112.2"
 
 La versión se lee de data/.version (etiqueta interna de la build).
 Nombre por defecto:
     <version> ELF.7z en el escritorio (DESKTOP_DIR o xdg-user-dir).
-    Ej.: data/.version = "OCH PS2 112.1 ELF" -> "OCH PS2 112.1 ELF.7z"
+    Ej.: data/.version = "OCH PS2 112.2 ELF" -> "OCH PS2 112.2 ELF.7z"
 """
 
 import argparse

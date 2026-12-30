@@ -119,16 +119,21 @@ bool PlatformAuth::httpsRequest(const HttpRequest &request, HttpResponse &respon
 	if (!curlReady.load())
 		return false;
 
-	// There is no system cert store on the console: verification is only
-	// possible against the staged Mozilla bundle. A missing bundle is a
-	// deployment error, never a reason to fall back to VERIFY off.
-	const std::string caPath = PlatformResources::resolveExisting("cacert.pem");
-	if (caPath.empty())
+	// Account/login requests keep full verification against the staged Mozilla
+	// bundle. Public read-only lookups may explicitly opt out and then need no
+	// CA file.
+	const bool verifyCertificate = request.verifyCertificate;
+	std::string caPath;
+	if (verifyCertificate)
 	{
-		MC_LOG_ERROR("auth",
-		             "3ds: cacert.pem is missing from the app dir; re-run 'build 3ds.bat data' "
-		             "(the 3ds-data target) and recopy the SD tree\n");
-		return false;
+		caPath = PlatformResources::resolveExisting("cacert.pem");
+		if (caPath.empty())
+		{
+			MC_LOG_ERROR("auth",
+			             "3ds: cacert.pem is missing from the app dir; re-run 'build 3ds.bat data' "
+			             "(the 3ds-data target) and recopy the SD tree\n");
+			return false;
+		}
 	}
 
 	CURL *easy = curl_easy_init();
@@ -150,9 +155,10 @@ bool PlatformAuth::httpsRequest(const HttpRequest &request, HttpResponse &respon
 	curl_easy_setopt(easy, CURLOPT_URL, request.url.c_str());
 	curl_easy_setopt(easy, CURLOPT_HTTPHEADER, headers);
 	curl_easy_setopt(easy, CURLOPT_USERAGENT, "OptiCraft-Heritage/3DS");
-	curl_easy_setopt(easy, CURLOPT_SSL_VERIFYPEER, 1L);
-	curl_easy_setopt(easy, CURLOPT_SSL_VERIFYHOST, 2L);
-	curl_easy_setopt(easy, CURLOPT_CAINFO, caPath.c_str());
+	curl_easy_setopt(easy, CURLOPT_SSL_VERIFYPEER, verifyCertificate ? 1L : 0L);
+	curl_easy_setopt(easy, CURLOPT_SSL_VERIFYHOST, verifyCertificate ? 2L : 0L);
+	if (verifyCertificate)
+		curl_easy_setopt(easy, CURLOPT_CAINFO, caPath.c_str());
 	curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT, kConnectTimeoutSecs);
 	curl_easy_setopt(easy, CURLOPT_LOW_SPEED_LIMIT, kLowSpeedLimit);
 	curl_easy_setopt(easy, CURLOPT_LOW_SPEED_TIME, kLowSpeedTimeSecs);

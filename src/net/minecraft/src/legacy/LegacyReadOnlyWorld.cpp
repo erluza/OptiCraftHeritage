@@ -6,11 +6,16 @@
 #include "net/minecraft/src/PlayerControllerSP.h"
 #include "net/minecraft/src/RegionFileCache.h"
 #include "net/minecraft/src/WorldInfo.h"
+#include "net/minecraft/src/WorldPackReader.h"
 #include "net/minecraft/src/WorldSettings.h"
 #include "net/minecraft/src/WorldType.h"
 #include "platform/Log.h"
 #include "platform/Storage.h"
 #include "platform/storage/PathUtils.h"
+
+#if PLATFORM_PS2
+#include "ps2/storage/save/Ps2SaveStorage.h"
+#endif
 
 #include <memory>
 #include <string>
@@ -151,6 +156,87 @@ bool play(Minecraft *mc, const std::string &worldPath, std::string &outError)
 
     MC_LOG_INFO("world", "Opened read-only world '%s' from '%s'\n",
                 resolved.displayName.c_str(), sourcePath.c_str());
+    return true;
+}
+
+bool canImportToActiveStorage()
+{
+#if PLATFORM_PS2
+    // Importing into a PS2 memory card is deliberately not offered: the card
+    // is tiny and the USB browser exists to play USB worlds in place. When the
+    // boot save choice is USB, the normal world list already lives on the same
+    // device, so the world can be copied there and played/saved normally.
+    return Ps2SaveStorage::target() == Ps2SaveStorage::Target::MassStorage;
+#elif PLATFORM_PC
+    // Desktop saves always live in the normal writable .minecraft/saves tree.
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool importToActiveStorage(Minecraft *mc, const std::string &worldPath,
+                           std::string &outWorldDir, std::string &outError)
+{
+    outWorldDir.clear();
+    outError.clear();
+    if (mc == nullptr)
+    {
+        outError = "The game is not ready.";
+        return false;
+    }
+    if (!canImportToActiveStorage())
+    {
+#if PLATFORM_PS2
+        outError = "Import is only available when saving worlds to USB.";
+#else
+        outError = "Import is not available with the current save storage.";
+#endif
+        return false;
+    }
+
+    // Read the folder through the same metadata path the importer uses so the
+    // copy gets the full world (overworld, dimensions, players, data files)
+    // and never silently accepts a folder that has no level.dat.
+    WorldPackInfo info;
+    if (!WorldPackReader::readDirectoryInfo(worldPath, info))
+    {
+        outError = info.error.empty() ? "This world could not be read." : info.error;
+        return false;
+    }
+
+    std::string dataDir;
+#if PLATFORM_PS2
+    dataDir = Ps2SaveStorage::rootFor(Ps2SaveStorage::Target::MassStorage);
+#else
+    File *directory = Minecraft::getMinecraftDir();
+    if (directory != nullptr)
+        dataDir = directory->toString();
+#endif
+    if (dataDir.empty() || PlatformStorage::hasPrefix(dataDir, "nosave:"))
+    {
+        outError = "Save storage is not available.";
+        return false;
+    }
+
+    const std::string savesDir = WorldPackReader::savesDirectory(dataDir);
+    if (savesDir.empty())
+    {
+        outError = "Save storage is not available.";
+        return false;
+    }
+    const std::string desiredName = info.levelName.empty() ? info.name : info.levelName;
+    std::string worldDir;
+    std::string error;
+    if (!WorldPackReader::importDirectoryTo(info, savesDir, desiredName, worldDir, error))
+    {
+        outError = error.empty() ? "Could not import the world." : error;
+        return false;
+    }
+
+    outWorldDir = worldDir;
+    MC_LOG_INFO("worldimport", "Imported USB world '%s' -> '%s'\n",
+                worldPath.c_str(), worldDir.c_str());
     return true;
 }
 }

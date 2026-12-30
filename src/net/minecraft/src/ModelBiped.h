@@ -43,6 +43,12 @@ public:
 	void renderEars(float f);
 	void renderCloak(float f);
 	void configureBreastBoxes(bool armorUVs);
+	// Switches the player model between the classic 64x32 layout and the
+	// modern 64x64 layout (with optional slim 3px arms).
+	void setModernSkin(bool modern, bool slim);
+	ModelRenderer *getHeadRenderer() const;
+	ModelRenderer *getBodyRenderer() const;
+	ModelRenderer *getRightArmRenderer() const;
 	void setGenderFromConfig(const PlayerGenderConfig *cfg,
 	                         const BreastPhysicsState *leftPhys,
 	                         const BreastPhysicsState *rightPhys,
@@ -51,6 +57,7 @@ public:
 
 private:
 	void renderBreasts(float ageInTicks, float scale);
+	void syncModernParts();
 
 public:
 	ModelRenderer *bipedHead;
@@ -64,6 +71,30 @@ public:
 	ModelRenderer *bipedCloak;
 	ModelRenderer *bipedBreastLeft;
 	ModelRenderer *bipedBreastRight;
+	ModelRenderer *bipedBreastLeftModern;
+	ModelRenderer *bipedBreastRightModern;
+
+	// Modern 64x64 player layout (all texture height 64). Kept separate from
+	// the legacy boxes so mobs/subclasses and armor models keep their 64x32
+	// UV mapping untouched.
+	bool modernSkin;
+	bool slimSkin;
+	ModelRenderer *modernHead;
+	ModelRenderer *modernHeadwear;
+	ModelRenderer *modernBody;
+	ModelRenderer *modernBodyOverlay;
+	ModelRenderer *modernRightArm;
+	ModelRenderer *modernLeftArm;
+	ModelRenderer *modernRightArmSlim;
+	ModelRenderer *modernLeftArmSlim;
+	ModelRenderer *modernRightArmOverlay;
+	ModelRenderer *modernLeftArmOverlay;
+	ModelRenderer *modernRightArmOverlaySlim;
+	ModelRenderer *modernLeftArmOverlaySlim;
+	ModelRenderer *modernRightLeg;
+	ModelRenderer *modernLeftLeg;
+	ModelRenderer *modernRightLegOverlay;
+	ModelRenderer *modernLeftLegOverlay;
 	BipedGenderRenderParams genderParams;
 	int heldItemLeft;
 	int heldItemRight;

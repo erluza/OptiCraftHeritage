@@ -19,7 +19,7 @@ Uso:
 
 La versión se lee de data/.version (etiqueta interna de la build).
 Por defecto genera <version>.iso en el escritorio;
-Ej.: data/.version = "OCH PS2 112.1 ELF" -> "OCH PS2 112.1 ISO.iso".
+Ej.: data/.version = "OCH PS2 112.2 ELF" -> "OCH PS2 112.2 ISO.iso".
 """
 
 import argparse

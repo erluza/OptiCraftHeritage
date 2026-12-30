@@ -25,4 +25,16 @@ namespace LegacyReadOnlyWorld
     // explain why a folder cannot be opened before they act on it.
     bool isPlayable(const std::string &worldPath, std::string &outWorldName,
                     std::string &outError);
+
+    // True when the active save storage can receive an imported world. The
+    // console prompt only offers Import while saving worlds to USB; a memory
+    // card keeps the read-only path because it cannot hold arbitrary saves.
+    bool canImportToActiveStorage();
+
+    // Copies a 1.2.5 world folder into the active save storage as a normal,
+    // fully writable save. The source folder is left untouched. Used by the
+    // USB Worlds prompt's Import action; the caller returns to the normal
+    // world list after this succeeds.
+    bool importToActiveStorage(Minecraft *mc, const std::string &worldPath,
+                               std::string &outWorldDir, std::string &outError);
 }

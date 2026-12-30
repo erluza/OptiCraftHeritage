@@ -48,6 +48,8 @@ bool RenderEngine::useMipmaps = false;
 static std::string normalizedTexturePath(const std::string &name)
 {
 	std::string path = name;
+	if (path.rfind("%raw%", 0) == 0)
+		path.erase(0, 5);
 	if (path.rfind("%clamp%", 0) == 0)
 		path.erase(0, 7);
 	else if (path.rfind("%blur%", 0) == 0)
@@ -380,7 +382,10 @@ bool RenderEngine::loadTextureStreamInto(const std::string &s, int_t texture, st
 		// Minecraft 1.2.5 player/biped models use 64x32 texture format.
 		// Convert only player-skin resources: several mob models (notably villagers)
 		// legitimately use 64x64 textures and must retain their full image/UV space.
-		if (image && image->getWidth() == 64 && (image->getHeight() == 64 || image->getHeight() == 32))
+		// %raw% marks a modern 64x64 player skin whose modern model path consumes
+		// the texture directly (including slim arms and overlay layers).
+		const bool rawTextureRequest = s.rfind("%raw%", 0) == 0;
+		if (!rawTextureRequest && image && image->getWidth() == 64 && (image->getHeight() == 64 || image->getHeight() == 32))
 		{
 			std::string lowerPath = normalizedPath;
 			for (char &c : lowerPath)
@@ -572,6 +577,8 @@ bool RenderEngine::loadTextureStreamInto(const std::string &s, int_t texture, st
 bool RenderEngine::shouldLoadTextureAsync(const std::string &s) const
 {
 #if PLATFORM_PS2
+	if (s.rfind("%raw%", 0) == 0)
+		return false;
 	if (s.find(':') != std::string::npos || s.rfind("./", 0) == 0)
 		return false;
 	if (!backgroundTextureLoadingEnabled || Ps2Assets::source() != Ps2Assets::Source::UsbMass)

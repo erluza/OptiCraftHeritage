@@ -21,6 +21,24 @@ ModelBiped::~ModelBiped()
 	delete bipedCloak;
 	delete bipedBreastLeft;
 	delete bipedBreastRight;
+	delete bipedBreastLeftModern;
+	delete bipedBreastRightModern;
+	delete modernHead;
+	delete modernHeadwear;
+	delete modernBody;
+	delete modernBodyOverlay;
+	delete modernRightArm;
+	delete modernLeftArm;
+	delete modernRightArmSlim;
+	delete modernLeftArmSlim;
+	delete modernRightArmOverlay;
+	delete modernLeftArmOverlay;
+	delete modernRightArmOverlaySlim;
+	delete modernLeftArmOverlaySlim;
+	delete modernRightLeg;
+	delete modernLeftLeg;
+	delete modernRightLegOverlay;
+	delete modernLeftLegOverlay;
 }
 
 ModelBiped::ModelBiped() : ModelBiped(0.0f)
@@ -65,15 +83,166 @@ ModelBiped::ModelBiped(float f, float f1)
 	bipedLeftLeg->addBox(-2.0f, 0.0f, -2.0f, 4, 12, 4, f);
 	bipedLeftLeg->setRotationPoint(2.0f, 12.0f + f1, 0.0f);
 
+	modernSkin = false;
+	slimSkin = false;
+	modernHead = nullptr;
+	modernHeadwear = nullptr;
+	modernBody = nullptr;
+	modernBodyOverlay = nullptr;
+	modernRightArm = nullptr;
+	modernLeftArm = nullptr;
+	modernRightArmSlim = nullptr;
+	modernLeftArmSlim = nullptr;
+	modernRightArmOverlay = nullptr;
+	modernLeftArmOverlay = nullptr;
+	modernRightArmOverlaySlim = nullptr;
+	modernLeftArmOverlaySlim = nullptr;
+	modernRightLeg = nullptr;
+	modernLeftLeg = nullptr;
+	modernRightLegOverlay = nullptr;
+	modernLeftLegOverlay = nullptr;
+
+	// Modern 64x64 player layout. The extra boxes stay hidden while
+	// modernSkin is false, so legacy models and armor use exactly the old
+	// 64x32 geometry below.
+	const auto makeModern = [](int u, int v) -> ModelRenderer *
+	{
+		ModelRenderer *part = new ModelRenderer(u, v);
+		part->setTextureSize(64, 64);
+		return part;
+	};
+
+	modernHead = makeModern(0, 0);
+	modernHead->addBox(-4.0f, -8.0f, -4.0f, 8, 8, 8, f);
+	modernHead->setRotationPoint(0.0f, 0.0f + f1, 0.0f);
+	modernHeadwear = makeModern(32, 0);
+	modernHeadwear->addBox(-4.0f, -8.0f, -4.0f, 8, 8, 8, f + 0.5f);
+	modernHeadwear->setRotationPoint(0.0f, 0.0f + f1, 0.0f);
+
+	modernBody = makeModern(16, 16);
+	modernBody->addBox(-4.0f, 0.0f, -2.0f, 8, 12, 4, f);
+	modernBody->setRotationPoint(0.0f, 0.0f + f1, 0.0f);
+	modernBodyOverlay = makeModern(16, 32);
+	modernBodyOverlay->addBox(-4.0f, 0.0f, -2.0f, 8, 12, 4, f + 0.25f);
+	modernBodyOverlay->setRotationPoint(0.0f, 0.0f + f1, 0.0f);
+
+	modernRightArm = makeModern(40, 16);
+	modernRightArm->addBox(-3.0f, -2.0f, -2.0f, 4, 12, 4, f);
+	modernRightArm->setRotationPoint(-5.0f, 2.0f + f1, 0.0f);
+	modernLeftArm = makeModern(32, 48);
+	modernLeftArm->addBox(-1.0f, -2.0f, -2.0f, 4, 12, 4, f);
+	modernLeftArm->setRotationPoint(5.0f, 2.0f + f1, 0.0f);
+
+	modernRightArmSlim = makeModern(40, 16);
+	modernRightArmSlim->addBox(-2.0f, -2.0f, -2.0f, 3, 12, 4, f);
+	modernRightArmSlim->setRotationPoint(-5.0f, 2.0f + f1, 0.0f);
+	modernLeftArmSlim = makeModern(32, 48);
+	modernLeftArmSlim->addBox(-1.0f, -2.0f, -2.0f, 3, 12, 4, f);
+	modernLeftArmSlim->setRotationPoint(5.0f, 2.0f + f1, 0.0f);
+
+	modernRightArmOverlay = makeModern(40, 32);
+	modernRightArmOverlay->addBox(-3.0f, -2.0f, -2.0f, 4, 12, 4, f + 0.25f);
+	modernRightArmOverlay->setRotationPoint(-5.0f, 2.0f + f1, 0.0f);
+	modernLeftArmOverlay = makeModern(48, 48);
+	modernLeftArmOverlay->addBox(-1.0f, -2.0f, -2.0f, 4, 12, 4, f + 0.25f);
+	modernLeftArmOverlay->setRotationPoint(5.0f, 2.0f + f1, 0.0f);
+	modernRightArmOverlaySlim = makeModern(40, 32);
+	modernRightArmOverlaySlim->addBox(-2.0f, -2.0f, -2.0f, 3, 12, 4, f + 0.25f);
+	modernRightArmOverlaySlim->setRotationPoint(-5.0f, 2.0f + f1, 0.0f);
+	modernLeftArmOverlaySlim = makeModern(48, 48);
+	modernLeftArmOverlaySlim->addBox(-1.0f, -2.0f, -2.0f, 3, 12, 4, f + 0.25f);
+	modernLeftArmOverlaySlim->setRotationPoint(5.0f, 2.0f + f1, 0.0f);
+
+	modernRightLeg = makeModern(0, 16);
+	modernRightLeg->addBox(-2.0f, 0.0f, -2.0f, 4, 12, 4, f);
+	modernRightLeg->setRotationPoint(-2.0f, 12.0f + f1, 0.0f);
+	modernLeftLeg = makeModern(16, 48);
+	modernLeftLeg->addBox(-2.0f, 0.0f, -2.0f, 4, 12, 4, f);
+	modernLeftLeg->setRotationPoint(2.0f, 12.0f + f1, 0.0f);
+
+	modernRightLegOverlay = makeModern(0, 32);
+	modernRightLegOverlay->addBox(-2.0f, 0.0f, -2.0f, 4, 12, 4, f + 0.25f);
+	modernRightLegOverlay->setRotationPoint(-2.0f, 12.0f + f1, 0.0f);
+	modernLeftLegOverlay = makeModern(0, 48);
+	modernLeftLegOverlay->addBox(-2.0f, 0.0f, -2.0f, 4, 12, 4, f + 0.25f);
+	modernLeftLegOverlay->setRotationPoint(2.0f, 12.0f + f1, 0.0f);
+
 	bipedBreastLeft = nullptr;
 	bipedBreastRight = nullptr;
+	bipedBreastLeftModern = nullptr;
+	bipedBreastRightModern = nullptr;
 	configureBreastBoxes(false);
+}
+
+void ModelBiped::setModernSkin(bool modern, bool slim)
+{
+	slim = slim && modern;
+	if (modernSkin == modern && slimSkin == slim)
+		return;
+	modernSkin = modern;
+	slimSkin = slim;
+}
+
+ModelRenderer *ModelBiped::getHeadRenderer() const
+{
+	return modernSkin ? modernHead : bipedHead;
+}
+
+ModelRenderer *ModelBiped::getBodyRenderer() const
+{
+	return modernSkin ? modernBody : bipedBody;
+}
+
+ModelRenderer *ModelBiped::getRightArmRenderer() const
+{
+	if (!modernSkin)
+		return bipedRightArm;
+	return slimSkin ? modernRightArmSlim : modernRightArm;
+}
+
+void ModelBiped::syncModernParts()
+{
+	auto copy = [](ModelRenderer *dst, const ModelRenderer *src)
+	{
+		if (dst == nullptr || src == nullptr)
+			return;
+		dst->rotationPointX = src->rotationPointX;
+		dst->rotationPointY = src->rotationPointY;
+		dst->rotationPointZ = src->rotationPointZ;
+		dst->rotateAngleX = src->rotateAngleX;
+		dst->rotateAngleY = src->rotateAngleY;
+		dst->rotateAngleZ = src->rotateAngleZ;
+	};
+
+	copy(modernHead, bipedHead);
+	copy(modernHeadwear, bipedHeadwear);
+	// Keep the overcap glued to the head while sneaking (legacy skips this).
+	modernHeadwear->rotationPointY = modernHead->rotationPointY;
+	modernHeadwear->rotationPointX = modernHead->rotationPointX;
+	modernHeadwear->rotationPointZ = modernHead->rotationPointZ;
+	copy(modernBody, bipedBody);
+	copy(modernRightArm, bipedRightArm);
+	copy(modernLeftArm, bipedLeftArm);
+	copy(modernRightArmSlim, bipedRightArm);
+	copy(modernLeftArmSlim, bipedLeftArm);
+	copy(modernRightLeg, bipedRightLeg);
+	copy(modernLeftLeg, bipedLeftLeg);
+
+	copy(modernBodyOverlay, modernBody);
+	copy(modernRightArmOverlay, modernRightArm);
+	copy(modernLeftArmOverlay, modernLeftArm);
+	copy(modernRightArmOverlaySlim, modernRightArmSlim);
+	copy(modernLeftArmOverlaySlim, modernLeftArmSlim);
+	copy(modernRightLegOverlay, modernRightLeg);
+	copy(modernLeftLegOverlay, modernLeftLeg);
 }
 
 void ModelBiped::configureBreastBoxes(bool armorUVs)
 {
 	delete bipedBreastLeft;
 	delete bipedBreastRight;
+	delete bipedBreastLeftModern;
+	delete bipedBreastRightModern;
 
 	static const CustomBoxFaceUV kSkinLeftUVs[5] = {
 		{ 24, 21, 27, 26 }, // +X inner
@@ -113,6 +282,15 @@ void ModelBiped::configureBreastBoxes(bool armorUVs)
 	bipedBreastRight->setTextureSize(64, 32);
 	bipedBreastRight->addCustomUVBox(0.0f, 0.0f, 0.0f, 4, 5, 3, 0.0f,
 	                                 armorUVs ? kArmorRightUVs : kSkinRightUVs, true);
+
+	bipedBreastLeftModern = new ModelRenderer(0, 0);
+	bipedBreastLeftModern->setTextureSize(64, 64);
+	bipedBreastLeftModern->addCustomUVBox(-4.0f, 0.0f, 0.0f, 4, 5, 3, 0.0f,
+	                                      armorUVs ? kArmorLeftUVs : kSkinLeftUVs, true);
+	bipedBreastRightModern = new ModelRenderer(0, 0);
+	bipedBreastRightModern->setTextureSize(64, 64);
+	bipedBreastRightModern->addCustomUVBox(0.0f, 0.0f, 0.0f, 4, 5, 3, 0.0f,
+	                                       armorUVs ? kArmorRightUVs : kSkinRightUVs, true);
 }
 
 void ModelBiped::setGenderFromConfig(const PlayerGenderConfig *cfg,
@@ -176,18 +354,21 @@ void ModelBiped::clearGenderParams()
 
 void ModelBiped::renderBreasts(float ageInTicks, float scale)
 {
-	if (!genderParams.active || bipedBody == nullptr || !bipedBody->showModel)
+	ModelRenderer *bodyPart = getBodyRenderer();
+	if (!genderParams.active || bodyPart == nullptr || !bodyPart->showModel)
 		return;
 
 	const float outwardDeg = std::min(static_cast<float>(std::round(genderParams.cleavage * 100.0f)), 10.0f);
 
 	renderPushMatrix();
-	bipedBody->postRender(scale);
+	bodyPart->postRender(scale);
 
 	for (int side = 0; side < 2; ++side)
 	{
 		const bool isLeft = (side == 0);
-		ModelRenderer *boxPart = isLeft ? bipedBreastLeft : bipedBreastRight;
+		ModelRenderer *boxPart = modernSkin
+			? (isLeft ? bipedBreastLeftModern : bipedBreastRightModern)
+			: (isLeft ? bipedBreastLeft : bipedBreastRight);
 		if (boxPart == nullptr || !boxPart->showModel)
 			continue;
 
@@ -260,6 +441,40 @@ void ModelBiped::renderBreasts(float ageInTicks, float scale)
 void ModelBiped::render(float f, float f1, float f2, float f3, float f4, float f5)
 {
 	setRotationAngles(f, f1, f2, f3, f4, f5);
+	if (modernSkin)
+	{
+		syncModernParts();
+		modernHead->render(f5);
+		modernBody->render(f5);
+		renderBreasts(f2, f5);
+		if (slimSkin)
+		{
+			modernRightArmSlim->render(f5);
+			modernLeftArmSlim->render(f5);
+		}
+		else
+		{
+			modernRightArm->render(f5);
+			modernLeftArm->render(f5);
+		}
+		modernRightLeg->render(f5);
+		modernLeftLeg->render(f5);
+		modernHeadwear->render(f5);
+		modernBodyOverlay->render(f5);
+		if (slimSkin)
+		{
+			modernRightArmOverlaySlim->render(f5);
+			modernLeftArmOverlaySlim->render(f5);
+		}
+		else
+		{
+			modernRightArmOverlay->render(f5);
+			modernLeftArmOverlay->render(f5);
+		}
+		modernRightLegOverlay->render(f5);
+		modernLeftLegOverlay->render(f5);
+		return;
+	}
 	bipedHead->render(f5);
 	bipedBody->render(f5);
 	renderBreasts(f2, f5);
@@ -367,6 +582,7 @@ void ModelBiped::setRotationAngles(float f, float f1, float f2, float f3, float 
 		bipedRightArm->rotateAngleX += MathHelper::sin(f2 * 0.067f) * 0.05f;
 		bipedLeftArm->rotateAngleX -= MathHelper::sin(f2 * 0.067f) * 0.05f;
 	}
+	syncModernParts();
 }
 
 void ModelBiped::renderEars(float f)

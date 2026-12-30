@@ -84,6 +84,10 @@ protected:
     // the importer uses to copy a world the player picked.
     virtual bool onWorldFolderChosen(const std::string &path);
     void setStatusMessage(const std::string &message, bool isError);
+    // The folder the browser is showing (empty on the location list), and a
+    // way for a modal child screen to restore that folder when it returns.
+    std::string currentFolderPath() const { return showingLocations ? std::string() : currentPath; }
+    void showFolder(const std::string &path) { if (path.empty()) listLocations(); else listFolder(path); }
 
 private:
     // The first two rows are the fixed ones; the entries start right after.

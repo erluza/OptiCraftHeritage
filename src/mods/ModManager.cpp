@@ -12,6 +12,7 @@
 #include "villagelocator/VillageLocatorMod.h"
 #include "autologin/AutoLoginMod.h"
 #include "serverutils/ServerUtilsMod.h"
+#include "tourmalinesmp/TourmalineSmpMod.h"
 #include "xray/XRayMod.h"
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
 #include "oomtest/OomTestMod.h"
@@ -39,6 +40,8 @@ std::unique_ptr<IMod> createCompiledMod(const std::string &id)
         return std::make_unique<AutoLoginMod>();
     if (id == "serverutils")
         return std::make_unique<ServerUtilsMod>();
+    if (id == "tourmalinesmp")
+        return std::make_unique<TourmalineSmpMod>();
     if (id == "xray_compiled")
         return std::make_unique<XRayMod>();
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
@@ -55,7 +58,7 @@ std::unique_ptr<IMod> createCompiledMod(const std::string &id)
 const std::vector<std::string> &compiledModIds()
 {
     static const std::vector<std::string> ids = {
-        "reiminimap", "toomanyitems", "xray_compiled", "strongholdlocator", "villagelocator", "serverutils", "autologin",
+        "reiminimap", "toomanyitems", "xray_compiled", "strongholdlocator", "villagelocator", "serverutils", "tourmalinesmp", "autologin",
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
         "oomtest",
 #endif
@@ -68,7 +71,7 @@ const std::vector<std::string> &compiledModIds()
 
 bool isAlwaysRegisteredCompiledMod(const std::string &id)
 {
-    if (id == "strongholdlocator" || id == "serverutils")
+    if (id == "strongholdlocator" || id == "serverutils" || id == "tourmalinesmp")
         return true;
 #if defined(PS2_PLATFORM) || defined(WII_PLATFORM)
     if (id == "oomtest")
